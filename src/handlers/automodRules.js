@@ -105,21 +105,36 @@ function exclu(r, message) {
 function domainsOf(t) { const out = []; const re = /https?:\/\/([^\s\/?#]+)/gi; let m; while ((m = re.exec(t))) out.push(m[1].toLowerCase().replace(/^www\./, '')); return out; }
 const inList = (d, list) => list.some(x => d === x || d.endsWith('.' + x));
 
+// Diagnostic : explique dans la console pourquoi un message qui correspond à une règle n'a pas été traité
+// (une ligne par serveur, règle et raison toutes les 10 minutes, pour ne pas inonder les logs)
+const diagIgnores = new Map();
+function diagIgnore(message, rule, raison) {
+  const cle = `${message.guild.id}:${rule.id}:${raison}`, now = Date.now();
+  if (now - (diagIgnores.get(cle) || 0) < 10 * 60_000) return;
+  diagIgnores.set(cle, now);
+  console.warn(`[AutomodRules] ${message.guild.name || message.guild.id} : message de ${message.author.tag} correspondant à « ${rule.name} » ignoré : ${raison}.`);
+}
+
 async function traiter(message) {
   if (!message.guild || !message.member || message.author.bot || message.webhookId) return;
   const cfg = obtenirConfigGuilde(message.guild.id);
-  // Les administrateurs et modérateurs sont ignorés, sauf si l'option « Appliquer aussi aux administrateurs » est activée (dashboard)
-  const staff = message.member.permissions.has(PermissionFlagsBits.Administrator) || message.member.permissions.has(PermissionFlagsBits.ManageMessages);
-  if (staff && cfg.automod_apply_staff !== true) return;
   const text = String(message.content || '');
   const now = Date.now();
+  const rules = text ? AM.readRules(cfg) : [];
+  // Les administrateurs et modérateurs sont ignorés, sauf si l'option « Appliquer aussi aux administrateurs » est activée (dashboard)
+  const staff = message.member.permissions.has(PermissionFlagsBits.Administrator) || message.member.permissions.has(PermissionFlagsBits.ManageMessages);
+  if (staff && cfg.automod_apply_staff !== true) {
+    const r = rules.find(x => x.enabled && !AM.FLAG[x.id] && AM.matchRule(x, text));
+    if (r) diagIgnore(message, r, 'le membre est administrateur ou a « Gérer les messages » (active « Appliquer aussi aux administrateurs et modérateurs » sur le dashboard pour tester avec ce compte)');
+    return;
+  }
 
   // 1) Règles du dashboard gérées ici (les autres le sont par leurs handlers historiques)
-  if (text) {
-    for (const r of AM.readRules(cfg)) {
-      if (!r.enabled || AM.FLAG[r.id] || exclu(r, message)) continue;
-      if (AM.matchRule(r, text)) { await appliquer(message, cfg, { id: r.id, name: r.name, action: r.action, heat: r.heat, timeoutMin: r.timeout_min }); return; }
-    }
+  for (const r of rules) {
+    if (AM.FLAG[r.id] || !AM.matchRule(r, text)) continue;
+    if (!r.enabled) { diagIgnore(message, r, 'la règle est désactivée sur le dashboard (ou la sauvegarde du dashboard n’a pas été conservée par le bot)'); continue; }
+    if (exclu(r, message)) { diagIgnore(message, r, 'salon ou rôle exclu de cette règle'); continue; }
+    await appliquer(message, cfg, { id: r.id, name: r.name, action: r.action, heat: r.heat, timeoutMin: r.timeout_min }); return;
   }
 
   // 2) Filtre de liens
