@@ -1827,20 +1827,30 @@ async function route(req, res, { client }, url) {
       const label = str(b && b.label, 80);
       if (!label || !isUrl(b && b.url) || b.url.trim().length > 512) return null;
       const btn = { type: 2, style: 5, label, url: b.url.trim() };
-      const emoji = b.emoji && typeof b.emoji.name === 'string' ? b.emoji.name.trim() : '';
-      if (emoji && emoji.length <= 16 && /^\p{Extended_Pictographic}/u.test(emoji)) btn.emoji = { name: emoji };
+      const em = b.emoji && typeof b.emoji === 'object' ? b.emoji : null;
+      if (em) {
+        const nm = typeof em.name === 'string' ? em.name.trim() : '';
+        if (typeof em.id === 'string' && /^\d{17,20}$/.test(em.id) && /^\w{2,32}$/.test(nm)) {
+          btn.emoji = { id: em.id, name: nm, animated: !!em.animated }; // emoji personnalisé du serveur
+        } else if (nm && nm.length <= 32 && /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3)/u.test(nm)) {
+          btn.emoji = { name: nm }; // emoji Unicode (drapeaux et touches comprises)
+        }
+      }
       return btn;
     }).filter(Boolean);
     const components = buttons.length ? [{ type: 1, components: buttons }] : [];
 
     const content = str(msgIn.content, 2000);
     if (!content && !embeds.length) return J(400, { error: 'invalid', reason: 'Ajoute du texte ou un embed avant de publier.' });
+    // Format d'envoi : embed classique ou Components V2 (conteneur). En V2, le texte total est limité à 4 000 caractères.
+    const v2 = body.format === 'v2';
+    if (v2 && content.length + chars > 4000) return J(400, { error: 'invalid', reason: 'En Components V2, le texte total est limité à 4 000 caractères.' });
 
     const channel = guild.channels.cache.get(String(body.channelId || ''));
     if (!channel || !TEXT_CHANNEL_TYPES.includes(channel.type)) return J(400, { error: 'invalid', reason: 'Choisis un salon textuel de ce serveur.' });
     const perms = guild.members.me ? channel.permissionsFor(guild.members.me) : null;
     const need = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
-    if (embeds.length) need.push(PermissionFlagsBits.EmbedLinks);
+    if (embeds.length && !v2) need.push(PermissionFlagsBits.EmbedLinks);
     if (!perms || !perms.has(need)) return J(403, { error: 'missing_permissions' });
 
     // Mentions autorisées : calculées à partir du texte seul (les embeds ne mentionnent personne)
@@ -1853,13 +1863,23 @@ async function route(req, res, { client }, url) {
 
     ANN_SEND_LAST.set(lastKey, Date.now());
     try {
-      const sent = await channel.send({
-        content: content || undefined,
-        embeds,
-        components,
-        allowedMentions: { parse: wantsEveryone ? ['users', 'everyone'] : ['users'], roles: roleIds }
-      });
-      console.log(`[WebDashboard] ${sess.user.username} a publié un embed sur ${guild.name} (#${channel.name})`);
+      const allowedMentions = { parse: wantsEveryone ? ['users', 'everyone'] : ['users'], roles: roleIds };
+      let outgoing;
+      if (v2) {
+        // Components V2 : le texte du dessus devient un TextDisplay, chaque embed un Container (barre colorée conservée),
+        // les boutons-liens passent dans une rangée sous le conteneur.
+        const { TextDisplayBuilder, ActionRowBuilder, ButtonBuilder, MessageFlags } = require('discord.js');
+        const { containerFromEmbed } = require('./componentsV2');
+        const top = [];
+        if (content) top.push(new TextDisplayBuilder().setContent(content));
+        for (const e of embeds) top.push(containerFromEmbed(e, { inlineFields: true }));
+        if (buttons.length) top.push(new ActionRowBuilder().addComponents(buttons.map(b => new ButtonBuilder(b))));
+        outgoing = { components: top, flags: MessageFlags.IsComponentsV2, allowedMentions };
+      } else {
+        outgoing = { content: content || undefined, embeds, components, allowedMentions };
+      }
+      const sent = await channel.send(outgoing);
+      console.log(`[WebDashboard] ${sess.user.username} a publié un message ${v2 ? 'Components V2' : 'embed'} sur ${guild.name} (#${channel.name})`);
       return J(200, { ok: true, messageId: sent.id, warnings });
     } catch (e) {
       console.error('[WebDashboard] Publication d’embed impossible:', e.message);
