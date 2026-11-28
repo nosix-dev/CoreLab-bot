@@ -1387,6 +1387,7 @@ registerStarboardHandlers(client);
 registerModmailHandler(client);
 registerAntiScamHandler(client);
 try { require('./src/handlers/automodRules').registerAutomodRules(client); } catch (e) { console.error('❌ AutomodRules:', e.message); }
+try { require('./src/handlers/aiModeration').registerAiModerationHandler(client); } catch (e) { console.error('❌ Modération IA:', e.message); }
 registerNightModeHandler(client);
 registerSensitivePermsHandler(client);
 registerNetworkAlertsHandler(client);

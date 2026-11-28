@@ -158,7 +158,7 @@ const TOGGLES = {
     { key: 'anti_ghost', label: 'Anti-Ghostping', desc: 'Mentions supprimées', get: c => c.anti_ghostping_enabled, set: (c, v) => { c.anti_ghostping_enabled = v; } },
     { key: 'anti_phishing', label: 'Anti-phishing', desc: 'Liens frauduleux', get: c => c.anti_phishing, set: (c, v) => { c.anti_phishing = v; } },
     { key: 'anti_scam', label: 'Anti-arnaque (OCR)', desc: 'Images d\'arnaque (crypto…)', get: c => c.anti_scam_image, set: (c, v) => { c.anti_scam_image = v; } },
-    { key: 'anti_scam_ai', label: 'Anti-arnaque IA', desc: 'Analyse intelligente (Gemini)', get: c => c.anti_scam_ai, set: (c, v) => { c.anti_scam_ai = v; } },
+    { key: 'anti_scam_ai', label: 'Anti-arnaque IA', desc: 'Arnaques + harcèlement et insultes déguisées (Gemini)', get: c => c.anti_scam_ai, set: (c, v) => { c.anti_scam_ai = v; } },
     { key: 'anti_token', label: 'Anti-token', desc: 'Tokens, clés et secrets', get: c => c.anti_token_enabled, set: (c, v) => { c.anti_token_enabled = v; } },
     { key: 'dangerous_files', label: 'Fichiers dangereux', desc: '.exe, .bat, .scr, macros…', get: c => c.dangerous_files_enabled, set: (c, v) => { c.dangerous_files_enabled = v; } },
     { key: 'compromised_account', label: 'Compte piraté', desc: 'Spam de liens multi-salons', get: c => c.compromised_account_enabled, set: (c, v) => { c.compromised_account_enabled = v; } }

@@ -65,7 +65,7 @@ function diagSuppression(message, err) {
 }
 
 /* Applique l'action d'une règle ; retourne true si le message a été supprimé */
-async function appliquer(message, cfg, { id, name, action, heat: pts, timeoutMin }) {
+async function appliquer(message, cfg, { id, name, action, heat: pts, timeoutMin, noLog }) {
   const key = `${message.guild.id}:${message.author.id}`;
   let deleted = false, done = [];
   if (action !== 'alert') {
@@ -94,7 +94,7 @@ async function appliquer(message, cfg, { id, name, action, heat: pts, timeoutMin
     if (note) setTimeout(() => note.delete().catch(() => {}), 6000);
   }
   addStat(cfg, id);
-  await sendLog(message, cfg, 'Automodération', name, done.join(' · ') || 'alerte seule');
+  if (!noLog) await sendLog(message, cfg, 'Automodération', name, done.join(' · ') || 'alerte seule');
   return deleted;
 }
 
@@ -163,4 +163,4 @@ function registerAutomodRules(client) {
   console.log('✅ Automodération (règles du dashboard) initialisée.');
 }
 
-module.exports = { registerAutomodRules };
+module.exports = { registerAutomodRules, appliquer };
