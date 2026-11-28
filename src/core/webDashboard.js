@@ -1769,6 +1769,104 @@ async function route(req, res, { client }, url) {
     }
   }
 
+  // ---------- Publication d'un embed depuis la page « Embeds » du dashboard ----------
+  //   POST /api/guilds/:id/embeds/publish   { channelId, message: { content?, embeds?, components? } }
+  //   Tout est re-validé ici : on ne fait pas confiance au client (limites Discord, liens http(s), boutons-liens uniquement).
+  const embPub = p.match(/^\/api\/guilds\/(\d+)\/embeds\/publish$/);
+  if (embPub) {
+    const guildId = embPub[1];
+    if (req.method !== 'POST') return J(405, { error: 'method' });
+    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) return J(404, { error: 'bot_absent' });
+
+    const lastKey = `emb:${sess.user.id}:${guildId}`;
+    if (Date.now() - (ANN_SEND_LAST.get(lastKey) || 0) < 3000) return J(429, { error: 'too_fast' });
+
+    let body = {};
+    try { body = await readBody(req, 60000); } catch (e) {
+      return e && e.message === 'trop gros' ? J(413, { error: 'too_big' }) : J(400, { error: 'invalid' });
+    }
+    const msgIn = body && typeof body === 'object' && body.message && typeof body.message === 'object' ? body.message : null;
+    if (!msgIn) return J(400, { error: 'invalid', reason: 'Données invalides.' });
+
+    const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const isUrl = v => typeof v === 'string' && /^https?:\/\/\S{1,2000}$/i.test(v.trim());
+    let chars = 0;
+    const cleanEmbed = e => {
+      if (!e || typeof e !== 'object') return null;
+      const out = {};
+      const author = str(e.author && e.author.name, 256);
+      const title = str(e.title, 256);
+      const description = str(e.description, 4096);
+      const footer = str(e.footer && e.footer.text, 2048);
+      if (author) out.author = { name: author };
+      if (title) out.title = title;
+      if (description) out.description = description;
+      if (footer) out.footer = { text: footer };
+      if (e.image && isUrl(e.image.url)) out.image = { url: e.image.url.trim() };
+      if (e.thumbnail && isUrl(e.thumbnail.url)) out.thumbnail = { url: e.thumbnail.url.trim() };
+      const fields = (Array.isArray(e.fields) ? e.fields : []).slice(0, 25).map(f => ({
+        name: str(f && f.name, 256), value: str(f && f.value, 1024), inline: !!(f && f.inline)
+      })).filter(f => f.name && f.value);
+      if (fields.length) out.fields = fields;
+      chars += author.length + title.length + description.length + footer.length
+        + fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
+      if (!Object.keys(out).length) return null;
+      out.color = Number.isInteger(e.color) && e.color >= 0 && e.color <= 0xFFFFFF ? e.color : 0xE8510D;
+      if (e.timestamp) out.timestamp = new Date().toISOString();
+      return out;
+    };
+    const embeds = (Array.isArray(msgIn.embeds) ? msgIn.embeds : []).slice(0, 10).map(cleanEmbed).filter(Boolean);
+    if (chars > 6000) return J(400, { error: 'invalid', reason: 'L’embed dépasse 6 000 caractères au total.' });
+
+    // Boutons : uniquement des boutons-liens (max 5, une seule rangée)
+    const rawButtons = Array.isArray(msgIn.components) && msgIn.components[0] && Array.isArray(msgIn.components[0].components)
+      ? msgIn.components[0].components : [];
+    const buttons = rawButtons.slice(0, 5).map(b => {
+      const label = str(b && b.label, 80);
+      if (!label || !isUrl(b && b.url) || b.url.trim().length > 512) return null;
+      const btn = { type: 2, style: 5, label, url: b.url.trim() };
+      const emoji = b.emoji && typeof b.emoji.name === 'string' ? b.emoji.name.trim() : '';
+      if (emoji && emoji.length <= 16 && /^\p{Extended_Pictographic}/u.test(emoji)) btn.emoji = { name: emoji };
+      return btn;
+    }).filter(Boolean);
+    const components = buttons.length ? [{ type: 1, components: buttons }] : [];
+
+    const content = str(msgIn.content, 2000);
+    if (!content && !embeds.length) return J(400, { error: 'invalid', reason: 'Ajoute du texte ou un embed avant de publier.' });
+
+    const channel = guild.channels.cache.get(String(body.channelId || ''));
+    if (!channel || !TEXT_CHANNEL_TYPES.includes(channel.type)) return J(400, { error: 'invalid', reason: 'Choisis un salon textuel de ce serveur.' });
+    const perms = guild.members.me ? channel.permissionsFor(guild.members.me) : null;
+    const need = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
+    if (embeds.length) need.push(PermissionFlagsBits.EmbedLinks);
+    if (!perms || !perms.has(need)) return J(403, { error: 'missing_permissions' });
+
+    // Mentions autorisées : calculées à partir du texte seul (les embeds ne mentionnent personne)
+    const roleIds = [...new Set([...content.matchAll(/<@&(\d{17,20})>/g)].map(m => m[1]))].filter(id => guild.roles.cache.has(id));
+    const wantsEveryone = /(^|\s)@(everyone|here)(?=\s|$|[.,!?;:])/.test(content);
+    const canPingAll = perms.has(PermissionFlagsBits.MentionEveryone);
+    const warnings = [];
+    if (wantsEveryone && !canPingAll) warnings.push('everyone');
+    if (roleIds.some(id => !guild.roles.cache.get(id).mentionable) && !canPingAll) warnings.push('roles');
+
+    ANN_SEND_LAST.set(lastKey, Date.now());
+    try {
+      const sent = await channel.send({
+        content: content || undefined,
+        embeds,
+        components,
+        allowedMentions: { parse: wantsEveryone ? ['users', 'everyone'] : ['users'], roles: roleIds }
+      });
+      console.log(`[WebDashboard] ${sess.user.username} a publié un embed sur ${guild.name} (#${channel.name})`);
+      return J(200, { ok: true, messageId: sent.id, warnings });
+    } catch (e) {
+      console.error('[WebDashboard] Publication d’embed impossible:', e.message);
+      return J(502, { error: 'send_failed', reason: 'Discord a refusé le message.' });
+    }
+  }
+
   // ---------- Annonces programmées (même stockage que /planifier) ----------
   // ---------- Image d'une annonce (envoyée depuis le PC) ----------
   const annImg = p.match(/^\/api\/guilds\/(\d+)\/announcements\/([\w-]{1,40})\/image$/);
