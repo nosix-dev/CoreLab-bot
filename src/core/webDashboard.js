@@ -408,7 +408,7 @@ const MODULES = [
   // Mêmes clés que le module « automod » ci-dessus : /protect, l'automodération et cette page restent alignés.
   {
     id: 'filters', name: '🚫 Filtres de protection', group: 'Protection', toggle: null,
-    desc: 'Tous les filtres de /protect : spam, liens, arnaques, fuites de secrets, fichiers dangereux et comptes suspects.',
+    desc: 'Tous les filtres de /protect : spam, liens, arnaques, fuites de secrets, fichiers dangereux, comptes suspects, anti-raid, anti-nuke et anti-flood.',
     fields: [
       CH('protection_log_channel_id', 'Salon des logs de protection'),
       B('antispam', 'Anti-spam', false, { section: 'Messages' }),
@@ -425,6 +425,29 @@ const MODULES = [
       B('anti_alt_enabled', 'Anti-alt (comptes trop récents)', false),
       N('anti_alt_min_days', 'Âge minimum anti-alt (jours)', 7, 1, 365, { dep: 'anti_alt_enabled' }),
       N('min_account_age_days', 'Âge minimum du compte pour rejoindre (jours)', 0, 0, 365, { hint: '0 = désactivé. Les comptes plus récents sont expulsés.' }),
+      // Anti-raid, Anti-nuke et Anti-flood : mêmes clés que les pages dédiées (#/g/<id>/raid, /antinuke, /ddos)
+      B('raidmode_enabled', 'Anti-raid (arrivées massives de membres)', false, { section: 'Anti-raid' }),
+      N('raidmode_threshold', 'Arrivées avant déclenchement', 10, 2, 200, { dep: 'raidmode_enabled' }),
+      N('raidmode_window_seconds', 'Fenêtre de détection (secondes)', 30, 5, 600, { dep: 'raidmode_enabled' }),
+      S('raidmode_action', 'Action', 'kick', ACTIONS, { dep: 'raidmode_enabled' }),
+      N('raidmode_duration_minutes', 'Durée de la sanction (minutes)', 15, 1, 10080, { dep: 'raidmode_enabled', hint: 'Pour le timeout.' }),
+      B('dm_lock_enabled', 'Verrouiller les MP des membres entrants', false, { dep: 'raidmode_enabled' }),
+      B('anti_nuke_enabled', 'Anti-nuke (suppressions massives de salons, rôles et membres)', false, { section: 'Anti-nuke' }),
+      N('anti_nuke_threshold', 'Actions tolérées', 3, 1, 50, { dep: 'anti_nuke_enabled' }),
+      N('anti_nuke_window_seconds', 'Fenêtre de détection (secondes)', 10, 1, 300, { dep: 'anti_nuke_enabled' }),
+      B('anti_perm_escalation_enabled', 'Bloquer l’escalade de permissions', false),
+      B('anti_ddos_enabled', 'Anti-flood des salons textuels (vagues de messages)', false, { section: 'Anti-flood' }),
+      N('anti_ddos_threshold', 'Messages avant déclenchement', 30, 5, 1000, { dep: 'anti_ddos_enabled' }),
+      N('anti_ddos_window_seconds', 'Fenêtre (secondes)', 10, 1, 300, { dep: 'anti_ddos_enabled' }),
+      N('anti_ddos_min_users', 'Membres différents minimum', 5, 1, 100, { dep: 'anti_ddos_enabled' }),
+      N('anti_ddos_duration_minutes', 'Durée de la protection (minutes)', 10, 1, 1440, { dep: 'anti_ddos_enabled' }),
+      S('anti_ddos_action', 'Action', 'slowmode', O(['slowmode', 'Mode lent'], ['lock', 'Verrouiller le salon']), { dep: 'anti_ddos_enabled' }),
+      B('anti_ddos_voice_enabled', 'Anti-flood des salons vocaux (vagues de connexions)', false),
+      N('anti_ddos_voice_threshold', 'Connexions avant déclenchement', 15, 3, 500, { dep: 'anti_ddos_voice_enabled' }),
+      N('anti_ddos_voice_window_seconds', 'Fenêtre vocal (secondes)', 10, 1, 300, { dep: 'anti_ddos_voice_enabled' }),
+      N('anti_ddos_voice_min_users', 'Membres différents minimum (vocal)', 6, 1, 100, { dep: 'anti_ddos_voice_enabled' }),
+      N('anti_ddos_voice_duration_minutes', 'Durée de la protection vocale (minutes)', 10, 1, 1440, { dep: 'anti_ddos_voice_enabled' }),
+      S('anti_ddos_voice_action', 'Action vocal', 'lock', O(['lock', 'Verrouiller le salon'], ['slowmode', 'Mode lent']), { dep: 'anti_ddos_voice_enabled' }),
       B('automod_apply_staff', 'Appliquer aussi aux administrateurs et modérateurs', false, { section: 'Staff' })
     ]
   },
