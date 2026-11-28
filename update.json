@@ -1,0 +1,57 @@
+{
+  "channelId": "1513697900050387045",
+  "version": "5.5.42",
+  "date": "2026-11-28",
+  "mention": true,
+  "titre": "📌 Mise a jour 5.5.42 — Modération IA, radios BlockRadio et nouvelles notifications (5.5.42)",
+  "couleur": "#e8510d",
+  "article": {
+    "label": "Changelog",
+    "emoji": "📜",
+    "url": "https://corelab-4cn.pages.dev/docs#p-changelog"
+  },
+  "intro": "Grosse mise à jour : CoreLab repère maintenant le **harcèlement** et les **insultes déguisées** grâce à l'IA, les radios **BlockRadio** arrivent en vocal avec **/radio**, et les notifications du **CoreBoard** s'ouvrent à **Kick, Bluesky, Reddit, GitHub et RSS**.",
+  "banniere": {
+    "titre": "NOUVEAUTÉS",
+    "sousTitre": "MODÉRATION IA · RADIO · NOTIFICATIONS",
+    "commandes": [
+      "/radio",
+      "/protect-settings",
+      "/notification"
+    ]
+  },
+  "modifications": {
+    "🧠 Modération IA": [
+      "[+] **Analyse par le contexte** : l'IA lit les derniers messages du salon, le message auquel on répond et les personnes mentionnées pour juger l'intention.",
+      "[+] **Insultes déguisées** (c0nn4rd, sarcasme méprisant, emojis moqueurs 🤡) et **harcèlement** (acharnement, isolement, menaces voilées, incitation à se faire du mal).",
+      "[+] **Zone de doute** : alerte « Message à vérifier » pour le staff. Un membre signalé **3 fois en 30 min** est traité comme un cas avéré.",
+      "[i] Active avec l'interrupteur **Anti-arnaque IA** de `/protect-settings`. Réglages dans **Automod intelligent** (dashboard) : sévérité, catégories, salon d'alertes et action. Par défaut : **alerte seule**.",
+      "[i] Le chambrage entre amis n'est pas sanctionné. En cas d'erreur ou de quota atteint, aucune sanction n'est appliquée."
+    ],
+    "📻 Radios BlockRadio": [
+      "[+] **/radio** (ou **/music radio**) : trois stations, **📻 BlockRadio**, **🎤 Block Rap** et **🇫🇷 Block PLT**, en direct et en **24/7**.",
+      "[+] L'annonce affiche le **logo BlockRadio** et le **titre qui passe**, mis à jour en direct.",
+      "[+] Si le flux ou la connexion se coupe, le bot **relance la radio tout seul**.",
+      "[i] **Remplacer** une radio en cours est réservé aux **DJ** (Gérer le serveur, Gérer les salons, Déplacer des membres ou un rôle « DJ »). **/music stop** ou **/radio station:Arrêter** coupe la radio.",
+      "[i] Variables à régler : **RADIO_BLOCKRADIO_URL**, **RADIO_BLOCKRAP_URL**, **RADIO_BLOCKPLT_URL**."
+    ],
+    "🔔 Notifications du CoreBoard": [
+      "[+] **Kick** : alerte quand une chaîne démarre un live (catégorie et spectateurs affichés).",
+      "[+] **Bluesky** : un message à chaque nouveau post d'un compte.",
+      "[+] **Reddit** : les nouveaux posts d'un subreddit (**r/nom**) ou d'un utilisateur (**u/nom**).",
+      "[+] **GitHub** : une annonce à chaque nouvelle release d'un dépôt (**proprietaire/depot**).",
+      "[+] **Flux RSS** : n'importe quel flux RSS ou Atom (blog, actualités, patch notes…).",
+      "[i] Chaque plateforme a son **aperçu Discord**, son salon, sa pause en un clic et son message personnalisable. Variables : **{auteur}**, **{titre}**, **{url}**, **{plateforme}** et **{viewers}** pour Kick."
+    ],
+    "⚙️ Technique": [
+      "[i] Ajout des modules audio **ffmpeg-static**, **opusscript** et **libsodium-wrappers**.",
+      "[i] La page **CoreBoard : notifications** de la documentation liste les nouvelles plateformes et leurs variables."
+    ]
+  },
+  "pied": "Ajoute CoreLab sur tes autres serveurs.",
+  "support": {
+    "label": "Inviter le bot",
+    "emoji": "🚀",
+    "url": "https://discord.com/oauth2/authorize?client_id=1403513450273177772&scope=bot%20applications.commands&permissions=8"
+  }
+}
