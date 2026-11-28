@@ -404,6 +404,30 @@ const MODULES = [
       { key: 'automod_stats', label: 'Statistiques', type: 'amstats', def: {}, hidden: true }
     ]
   },
+  // Tous les filtres de /protect (onglets Protection et Arrivées) dans la section Protection du dashboard.
+  // Mêmes clés que le module « automod » ci-dessus : /protect, l'automodération et cette page restent alignés.
+  {
+    id: 'filters', name: '🚫 Filtres de protection', group: 'Protection', toggle: null,
+    desc: 'Tous les filtres de /protect : spam, liens, arnaques, fuites de secrets, fichiers dangereux et comptes suspects.',
+    fields: [
+      CH('protection_log_channel_id', 'Salon des logs de protection'),
+      B('antispam', 'Anti-spam', false, { section: 'Messages' }),
+      B('antieveryone', 'Anti @everyone / @here', false),
+      B('anti_link_enabled', 'Anti-liens', false),
+      B('anti_ghostping_enabled', 'Détection des ghost pings', false),
+      B('anti_phishing', 'Anti-phishing (faux Nitro, faux Steam, domaines imitant Discord)', false, { section: 'Arnaques' }),
+      B('anti_scam_image', 'Anti-scam par image (OCR)', false),
+      B('anti_scam_ai', 'Anti-scam et modération par IA', false),
+      B('anti_token_enabled', 'Anti-token / anti-secret (tokens, clés, webhooks)', false, { section: 'Fuites et attaques' }),
+      B('dangerous_files_enabled', 'Filtre de fichiers dangereux (.exe, .bat, macros…)', false),
+      B('compromised_account_enabled', 'Détection de compte piraté (spam multi-salons)', false),
+      B('anti_bot_enabled', 'Anti-bot (refuser les bots non autorisés)', false, { section: 'Comptes' }),
+      B('anti_alt_enabled', 'Anti-alt (comptes trop récents)', false),
+      N('anti_alt_min_days', 'Âge minimum anti-alt (jours)', 7, 1, 365, { dep: 'anti_alt_enabled' }),
+      N('min_account_age_days', 'Âge minimum du compte pour rejoindre (jours)', 0, 0, 365, { hint: '0 = désactivé. Les comptes plus récents sont expulsés.' }),
+      B('automod_apply_staff', 'Appliquer aussi aux administrateurs et modérateurs', false, { section: 'Staff' })
+    ]
+  },
   // Page « CoreLab Security » du dashboard (vue d'ensemble, Anti-Nuke, verrouillage, configuration)
   {
     id: 'security', name: '🛡️ CoreLab Security', group: 'Protection', toggle: null, internal: true,
