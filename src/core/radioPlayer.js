@@ -125,22 +125,36 @@ function killFfmpeg(session) {
  */
 function playStream(session) {
   killFfmpeg(session);
+  // Par défaut ffmpeg encode directement en Opus (plus stable que l'encodeur JavaScript).
+  // Si cette version de ffmpeg n'a pas libopus, on bascule automatiquement en PCM brut.
+  const raw = !!session.raw;
+  const sortie = raw
+    ? ['-f', 's16le', '-ar', '48000', '-ac', '2']
+    : ['-c:a', 'libopus', '-b:a', '96k', '-application', 'audio', '-frame_duration', '20', '-ar', '48000', '-ac', '2', '-f', 'ogg'];
   const proc = spawn(FFMPEG, [
     '-loglevel', 'error',
     '-analyzeduration', '0', '-probesize', '32768',
     '-i', 'pipe:0',
-    '-vn', '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
+    '-vn', ...sortie, 'pipe:1'
   ], { stdio: ['pipe', 'pipe', 'pipe'] });
   session.ffmpeg = proc;
-  console.log(`[Radio] ffmpeg lancé : ${FFMPEG} (flux téléchargé par Node) → ${session.url}`);
+  console.log(`[Radio] ffmpeg lancé (${raw ? 'PCM' : 'Opus'}, flux téléchargé par Node) → ${session.url}`);
 
   proc.on('error', e => console.error('[Radio] ffmpeg impossible à lancer :', e.message));
   proc.on('close', (code, signal) => console.log(`[Radio] ffmpeg terminé (code ${code}, signal ${signal || 'aucun'})`));
   proc.stdin.on('error', () => { /* ffmpeg arrêté : on ignore l'écriture */ });
-  proc.stderr.on('data', d => console.error('[Radio] ffmpeg erreur :', String(d).trim().slice(0, 400)));
+  const abandonner = () => { if (session.ffmpeg === proc) killFfmpeg(session); };   // → lecteur « idle » → relance auto
+  proc.stderr.on('data', d => {
+    const msg = String(d).trim();
+    console.error('[Radio] ffmpeg erreur :', msg.slice(0, 400));
+    if (!raw && /libopus|unknown encoder/i.test(msg)) {
+      console.warn('[Radio] libopus indisponible dans ce ffmpeg : bascule en PCM');
+      session.raw = true;
+      abandonner();
+    }
+  });
   proc.stdout.once('data', () => console.log('[Radio] ffmpeg : audio reçu, lecture en cours'));
 
-  const abandonner = () => { if (session.ffmpeg === proc) killFfmpeg(session); };   // → lecteur « idle » → relance auto
   axios.get(session.url, {
     responseType: 'stream',
     headers: { 'User-Agent': 'CoreLab-Radio/1.0', 'Icy-MetaData': '0' },
@@ -153,7 +167,7 @@ function playStream(session) {
     res.data.pipe(proc.stdin);
   }).catch(e => { console.error('[Radio] téléchargement du flux impossible :', e.message); abandonner(); });
 
-  session.player.play(createAudioResource(proc.stdout, { inputType: StreamType.Raw }));
+  session.player.play(createAudioResource(proc.stdout, { inputType: raw ? StreamType.Raw : StreamType.OggOpus }));
 }
 
 function scheduleRetry(guildId, session) {
@@ -165,7 +179,7 @@ function scheduleRetry(guildId, session) {
     return;
   }
   session.retries++;
-  const delay = Math.min(2000 * session.retries, 15_000);
+  const delay = session.retries === 1 ? 300 : Math.min(2000 * (session.retries - 1), 15_000);
   session.retryTimer = setTimeout(() => {
     session.retryTimer = null;
     if (session.stopped) return;
