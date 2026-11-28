@@ -15,6 +15,7 @@ const { obtenirConfigGuilde, persister } = require('./config');
 const { dossierPersistant } = require('./persistentPath');
 const sec = require('./securityStore');
 const AM = require('./automodStore');
+const SEC = require('./securitySettings');
 
 const DISCORD = 'https://discord.com/api/v10';
 const ADMIN = 0x8n;
@@ -401,6 +402,22 @@ const MODULES = [
       { key: 'automod_newmembers', label: 'Nouveaux membres', type: 'amnewm', def: {}, hidden: true },
       { key: 'automod_ratelimit', label: 'Limite de publication', type: 'amrate', def: {}, hidden: true },
       { key: 'automod_stats', label: 'Statistiques', type: 'amstats', def: {}, hidden: true }
+    ]
+  },
+  // Page « CoreLab Security » du dashboard (vue d'ensemble, Anti-Nuke, verrouillage, configuration)
+  {
+    id: 'security', name: '🛡️ CoreLab Security', group: 'Protection', toggle: null, internal: true,
+    desc: 'Centre de sécurité : mode, alertes, Anti-Nuke et verrouillage d’urgence.',
+    fields: [
+      B('security_enabled', 'Activer CoreLab Security', false),
+      S('security_mode', 'Mode', 'monitor', O(['monitor', 'Surveillance'], ['protect', 'Protection'])),
+      CH('security_alert_channel', 'Salon des alertes'),
+      ROS('security_alert_roles', 'Rôles à mentionner', { assign: false }),
+      S('security_alert_min', 'Niveau minimum des alertes', 'medium', O(['low', 'Tous'], ['medium', 'Moyens et plus'], ['high', 'Graves et critiques'])),
+      NS('security_retention_days', 'Conservation des incidents (jours)', 90, [30, 60, 90, 180, 365]),
+      ROS('security_ignored_roles', 'Rôles ignorés', { assign: false }),
+      { key: 'security_antinuke', label: 'Anti-Nuke', type: 'secanti', def: {}, hidden: true },
+      { key: 'security_lockdown', label: 'Verrouillage', type: 'seclock', def: {}, hidden: true }
     ]
   },
   {
@@ -808,7 +825,7 @@ function readValues(mod, guildId) {
   for (const f of mod.fields) {
     const key = mod.store === 'rankup' ? f.key : f.key;
     if (f.customFlag && !getPath(src, f.customFlag)) { out[f.key] = ''; continue; } // emoji jamais personnalisé = valeur par défaut
-    out[f.key] = f.type === 'logevents' ? readLogEvents(src) : f.type.startsWith('am') ? AM.read(f.type, src) : readField(f, getPath(src, key));
+    out[f.key] = f.type === 'logevents' ? readLogEvents(src) : f.type.startsWith('am') ? AM.read(f.type, src) : f.type.startsWith('sec') ? SEC.read(f.type, src) : readField(f, getPath(src, key));
   }
   return out;
 }
@@ -907,6 +924,7 @@ function checkField(f, v, cur, ctx) {
     }
     case 'amrules': case 'amsmart': case 'amlinks': case 'amnewm': case 'amrate': return AM.check(f.type, v, cur, ctx);
     case 'amstats': return bad('lecture seule');
+    case 'secanti': case 'seclock': return SEC.check(f.type, v, cur, ctx);
     case 'logevents': {
       if (!v || typeof v !== 'object' || Array.isArray(v)) return bad('format invalide');
       const out = {};
@@ -2579,6 +2597,7 @@ async function route(req, res, { client }, url) {
         if (f.after) f.after(dest, v);
       }
       if (mod.id === 'automod' && staged.some(([f]) => f.type.startsWith('am'))) AM.syncFlags(dest);
+      if (mod.id === 'security' && staged.some(([f]) => f.key === 'security_antinuke')) SEC.syncFlags(dest);
       if (mod.preview) { const ck = `${mod.preview}_card`; if (dest[ck] && !Object.keys(dest[ck]).length) delete dest[ck]; }
       await commit(mod, guildId);
       // Le message d'explication du salon photos cite l'emoji, le seuil et le salon : on le met à jour s'il est publié.
