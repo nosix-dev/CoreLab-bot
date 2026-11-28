@@ -47,6 +47,11 @@ const TRACKED = {
   transparence_enabled: { kind: 'bool', p: 'la **Transparence**' },
   honeypot_enabled: { kind: 'bool', p: 'le **HoneyPot**' },
   lockdown_active: { kind: 'bool', p: 'le **verrouillage du serveur**' },
+  anti_perm_escalation_enabled: { kind: 'bool', p: 'le **blocage de l\'escalade de permissions**' },
+  perm_alerts_enabled: { kind: 'bool', p: 'les **Alertes de permissions**' },
+  night_enabled: { kind: 'bool', p: 'le **Mode nuit**' },
+  net_share_bans: { kind: 'bool', p: 'le **partage des bans** (Alertes réseau)' },
+  net_receive_alerts: { kind: 'bool', p: 'la **réception des alertes réseau**' },
 
   // ── Réglages ──
   language: { kind: 'text', p: 'la **langue** du bot' },
@@ -103,7 +108,7 @@ function heure() {
   return new Date().toLocaleTimeString('fr-FR', { hour12: false, timeZone: 'Europe/Paris' });
 }
 
-function buildLines(user, before, after) {
+function buildLines(user, before, after, site = false) {
   const lines = [];
   const who = `<@${user.id}> (\`${user.username ?? user.tag}\`)`;
   for (const k of KEYS) {
@@ -112,9 +117,9 @@ function buildLines(user, before, after) {
     if (t.kind === 'bool') {
       const on = !!after[k];
       if (!!before[k] === on) continue;
-      lines.push(`[${heure()}] ${on ? '🟢' : '🔴'} ${who} a **${on ? 'activé' : 'désactivé'}** ${t.p}.`);
+      lines.push(`[${heure()}] ${on ? '🟢' : '🔴'} ${who} a **${on ? 'activé' : 'désactivé'}** ${t.p}.${site ? ` (${on ? 'activé' : 'désactivé'} sur le site)` : ''}`);
     } else {
-      lines.push(`[${heure()}] 🔄 ${who} a changé ${t.p} de ${formatValue(t.kind, before[k])} à ${formatValue(t.kind, after[k])}.`);
+      lines.push(`[${heure()}] 🔄 ${who} a changé ${t.p} de ${formatValue(t.kind, before[k])} à ${formatValue(t.kind, after[k])}.${site ? ' (modifié sur le site)' : ''}`);
     }
   }
   return lines;
@@ -140,4 +145,27 @@ async function withChangeLog(interaction, fn) {
   }
 }
 
-module.exports = { withChangeLog, TRACKED };
+// ── Dashboard : même message que /protect-settings, avec « (activé sur le site) » ou « (désactivé sur le site) » à la fin ──
+function snapshotConfig(guildId) {
+  return snapshot(getGuildConfig(guildId));
+}
+
+// `before` : snapshotConfig() pris avant l'enregistrement. `extras` : interrupteurs qui ne sont pas dans la config
+// suivie ci-dessus (règles d'automodération, Mode nuit…) : [{ on: boolean, p: 'la règle **X**' }].
+async function logDashboardChange(guild, user, before, extras = []) {
+  try {
+    if (!guild || !user) return;
+    const lines = buildLines(user, before, snapshot(getGuildConfig(guild.id)), true);
+    const who = `<@${user.id}> (\`${user.username ?? user.tag}\`)`;
+    for (const e of extras) {
+      lines.push(`[${heure()}] ${e.on ? '🟢' : '🔴'} ${who} a **${e.on ? 'activé' : 'désactivé'}** ${e.p}. (${e.on ? 'activé' : 'désactivé'} sur le site)`);
+    }
+    if (!lines.length) return;
+    const channel = getProtectionLogChannel(guild);
+    if (channel) await channel.send({ content: lines.join('\n').slice(0, 1900), allowedMentions: { parse: [] } });
+  } catch (e) {
+    console.error('Erreur journal des changements de protection (site) :', e.message);
+  }
+}
+
+module.exports = { withChangeLog, TRACKED, snapshotConfig, logDashboardChange };

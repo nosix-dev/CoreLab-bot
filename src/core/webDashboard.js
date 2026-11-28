@@ -2676,6 +2676,9 @@ async function route(req, res, { client }, url) {
         const problem = mod.check(next);
         if (problem) return J(400, { error: 'invalid', reason: problem });
       }
+      const chgLog = require('./protectionChangeLog');
+      const chgBefore = chgLog.snapshotConfig(guildId);
+      const prevValues = JSON.parse(JSON.stringify(current));
       const dest = target(mod, guildId);
       for (const [f, v] of staged) {
         if ((f.emptyDelete && v === '') || (f.type === 'bool' && f.delWhen !== undefined && v === f.delWhen)) delPath(dest, f.key);
@@ -2686,6 +2689,34 @@ async function route(req, res, { client }, url) {
       if (mod.id === 'security' && staged.some(([f]) => f.key === 'security_antinuke')) SEC.syncFlags(dest);
       if (mod.preview) { const ck = `${mod.preview}_card`; if (dest[ck] && !Object.keys(dest[ck]).length) delete dest[ck]; }
       await commit(mod, guildId);
+      // Journal de protection : même message que /protect-settings, avec « (activé sur le site) » / « (désactivé sur le site) » à la fin.
+      if (mod.group === 'Protection' || mod.id === 'automod') {
+        try {
+          const extras = [];
+          const nowValues = readValues(mod, guildId);
+          const tracked = chgLog.TRACKED;
+          for (const [f] of staged) {
+            if (f.type !== 'bool' || tracked[f.key]) continue;
+            if (!!prevValues[f.key] !== !!nowValues[f.key]) extras.push({ on: !!nowValues[f.key], p: `l'option **${String(f.label).replace(/\*/g, '')}**` });
+          }
+          if (mod.id === 'automod') {
+            const names = new Map((Array.isArray(body.automod_rules) ? body.automod_rules : []).map(r => [r && r.id, r && r.name]));
+            const was = new Map((prevValues.automod_rules || []).map(r => [r.id, !!r.enabled]));
+            for (const r of (nowValues.automod_rules || [])) {
+              if (was.has(r.id) && was.get(r.id) !== !!r.enabled) extras.push({ on: !!r.enabled, p: `la règle d'automodération **${String(r.name || names.get(r.id) || r.id).replace(/\*/g, '')}**` });
+            }
+            for (const [k, label] of [['automod_smart', 'l\'**Automod intelligent**'], ['automod_links', 'le **Filtre de liens**'], ['automod_newmembers', 'la surveillance des **Nouveaux membres**'], ['automod_ratelimit', 'la **Limite de publication**']]) {
+              const a = !!(prevValues[k] && prevValues[k].enabled), b = !!(nowValues[k] && nowValues[k].enabled);
+              if (a !== b) extras.push({ on: b, p: label });
+            }
+          }
+          if (mod.id === 'security') {
+            const a = !!(prevValues.security_antinuke && prevValues.security_antinuke.enabled), b = !!(nowValues.security_antinuke && nowValues.security_antinuke.enabled);
+            if (a !== b) extras.push({ on: b, p: 'l\'**Anti-Nuke** (CoreLab Security)' });
+          }
+          await chgLog.logDashboardChange(guild, sess.user, chgBefore, extras);
+        } catch (e) { console.error('[WebDashboard] journal de protection :', e.message); }
+      }
       // Le message d'explication du salon photos cite l'emoji, le seuil et le salon : on le met à jour s'il est publié.
       if (mod.id === 'starboard' && staged.some(([f]) => ['starboard_emoji_raw', 'starboard_threshold', 'starboard_channel_id'].includes(f.key))) {
         try { const c = obtenirConfigGuilde(guildId); if (c.photo_channel_id && c.starboard_notice_message_id) require('../handlers/starboard').publishNotice(guild).catch(() => { }); } catch { /* facultatif */ }
