@@ -11,6 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 const { spawn } = require('child_process');
+const os = require('os');
 const axios = require('axios');
 const { EmbedBuilder } = require('discord.js');
 const {
@@ -116,16 +117,19 @@ function killFfmpeg(session) {
 function playStream(session) {
   killFfmpeg(session);
   const proc = spawn(FFMPEG, [
+    '-nostdin', '-loglevel', 'error',
     '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5',
+    '-analyzeduration', '0', '-probesize', '32768',
     '-i', session.url,
-    '-analyzeduration', '0', '-loglevel', 'error',
-    '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
+    '-vn', '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const mb = n => Math.round(n / 1048576);
+  console.log(`[Radio] mémoire : bot ${mb(process.memoryUsage().rss)} Mo, machine libre ${mb(os.freemem())}/${mb(os.totalmem())} Mo`);
   console.log(`[Radio] ffmpeg lancé : ${FFMPEG} → ${session.url}`);
   proc.on('error', e => console.error('[Radio] ffmpeg impossible à lancer :', e.message));
   proc.stderr.on('data', d => console.error('[Radio] ffmpeg erreur :', String(d).trim().slice(0, 400)));
   proc.stdout.once('data', () => console.log('[Radio] ffmpeg : audio reçu, lecture en cours'));
-  proc.on('close', code => console.log(`[Radio] ffmpeg terminé (code ${code})`));
+  proc.on('close', (code, signal) => console.log(`[Radio] ffmpeg terminé (code ${code}, signal ${signal || 'aucun'})`));
   session.ffmpeg = proc;
   session.player.play(createAudioResource(proc.stdout, { inputType: StreamType.Raw }));
 }
