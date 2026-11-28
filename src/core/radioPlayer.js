@@ -118,10 +118,14 @@ function playStream(session) {
   const proc = spawn(FFMPEG, [
     '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5',
     '-i', session.url,
-    '-analyzeduration', '0', '-loglevel', '0',
+    '-analyzeduration', '0', '-loglevel', 'error',
     '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
-  ], { stdio: ['ignore', 'pipe', 'ignore'] });
-  proc.on('error', e => console.error('[Radio] ffmpeg :', e.message));
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  console.log(`[Radio] ffmpeg lancé : ${FFMPEG} → ${session.url}`);
+  proc.on('error', e => console.error('[Radio] ffmpeg impossible à lancer :', e.message));
+  proc.stderr.on('data', d => console.error('[Radio] ffmpeg erreur :', String(d).trim().slice(0, 400)));
+  proc.stdout.once('data', () => console.log('[Radio] ffmpeg : audio reçu, lecture en cours'));
+  proc.on('close', code => console.log(`[Radio] ffmpeg terminé (code ${code})`));
   session.ffmpeg = proc;
   session.player.play(createAudioResource(proc.stdout, { inputType: StreamType.Raw }));
 }
@@ -189,6 +193,7 @@ async function startRadio({ guild, voiceChannel, textChannel, stationKey }) {
   };
   sessions.set(guild.id, session);
 
+  player.on('stateChange', (a, b) => console.log(`[Radio] lecteur ${guild.id} : ${a.status} → ${b.status}`));
   player.on(AudioPlayerStatus.Playing, () => { session.retries = 0; });
   player.on(AudioPlayerStatus.Idle, () => scheduleRetry(guild.id, session));   // flux terminé = coupure
   player.on('error', e => { console.error('[Radio] lecteur :', e.message); scheduleRetry(guild.id, session); });
