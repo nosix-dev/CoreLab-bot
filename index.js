@@ -582,7 +582,6 @@ client.once('clientReady', async () => {
   startTasks(client);
   require('./src/core/ticketLifecycle').startTicketAutoClose(client);
   startEventLoop(client);
-  try { require('./src/core/dashboardServer').start(client); } catch (e) { console.error('❌ Dashboard:', e.message); }
   startCombat();
   startMarche(client);
   startStatusRotation(client);
@@ -1377,7 +1376,6 @@ registerGoodbyeHandler(client);
 registerXpHandler(client);
 registerDiamantHandler(client);
 registerProtectionHandlers(client);
-try { require('./src/handlers/permGuard').registerPermGuard(client); } catch (e) { console.error('❌ PermGuard:', e.message); }
 require('./src/commands/quests').registerQuests(client);
 require('./src/commands/roleMenu').registerRoleMenus(client);
 require('./src/commands/rankup').registerRankup(client);
