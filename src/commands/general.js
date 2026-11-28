@@ -40,9 +40,9 @@ const {
 } = require('../tasks/tiktok');
 const {
   resolveInstagramUsername,
-  fetchInstagramUserId,
   fetchLatestPost: fetchLatestInstagramPost
 } = require('../tasks/instagram');
+const socialFeeds = require('../tasks/socialFeeds');
 const {
   resolveTwitchUser
 } = require('../tasks/twitch');
@@ -686,6 +686,21 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
 }, {
   name: 'Instagram',
   value: 'instagram'
+}, {
+  name: 'Kick',
+  value: 'kick'
+}, {
+  name: 'Bluesky',
+  value: 'bluesky'
+}, {
+  name: 'Reddit',
+  value: 'reddit'
+}, {
+  name: 'GitHub (releases)',
+  value: 'github'
+}, {
+  name: 'Flux RSS',
+  value: 'rss'
 })).addStringOption(o => o.setName('url').setDescription('URL de la chaîne / du blog / du profil').setRequired(true)).addChannelOption(o => o.setName('salon').setDescription('Salon où poster les notifications').addChannelTypes(ChannelType.GuildText).setRequired(true))).addSubcommand(sub => sub.setName('liste').setDescription('⭐ Premium • Voir les notifications suivies').addStringOption(o => o.setName('plateforme').setDescription('Plateforme à afficher').setRequired(true).addChoices({
   name: 'YouTube Live',
   value: 'youtube-live'
@@ -707,6 +722,21 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
 }, {
   name: 'Instagram',
   value: 'instagram'
+}, {
+  name: 'Kick',
+  value: 'kick'
+}, {
+  name: 'Bluesky',
+  value: 'bluesky'
+}, {
+  name: 'Reddit',
+  value: 'reddit'
+}, {
+  name: 'GitHub (releases)',
+  value: 'github'
+}, {
+  name: 'Flux RSS',
+  value: 'rss'
 }))).addSubcommand(sub => sub.setName('retirer').setDescription('⭐ Premium • Retirer une notification suivie').addStringOption(o => o.setName('plateforme').setDescription('Plateforme concernée').setRequired(true).addChoices({
   name: 'YouTube Live',
   value: 'youtube-live'
@@ -728,6 +758,21 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
 }, {
   name: 'Instagram',
   value: 'instagram'
+}, {
+  name: 'Kick',
+  value: 'kick'
+}, {
+  name: 'Bluesky',
+  value: 'bluesky'
+}, {
+  name: 'Reddit',
+  value: 'reddit'
+}, {
+  name: 'GitHub (releases)',
+  value: 'github'
+}, {
+  name: 'Flux RSS',
+  value: 'rss'
 })).addIntegerOption(o => o.setName('numero').setDescription('Numéro (voir /setup notifications list)').setRequired(true))), async interaction => {
   const sub = interaction.options.getSubcommand();
   const platform = interaction.options.getString('plateforme');
@@ -738,7 +783,12 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
     blog: 'blogNotifs',
     medal: 'medalNotifs',
     tiktok: 'tiktokNotifs',
-    instagram: 'instagramNotifs'
+    instagram: 'instagramNotifs',
+    kick: 'socialNotifs',
+    bluesky: 'socialNotifs',
+    reddit: 'socialNotifs',
+    github: 'socialNotifs',
+    rss: 'socialNotifs'
   };
   const bucketKey = bucketKeys[platform];
 
@@ -749,7 +799,7 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
     // ── Quota Premium : nombre total de notifications suivies sur le serveur ──
     const premium = isPremium(interaction.user.id);
     const max = premium ? MAX_NOTIFICATIONS_PREMIUM : MAX_NOTIFICATIONS_GRATUIT;
-    const totalSuivies = ['ytNotifs', 'twitchNotifs', 'blogNotifs', 'medalNotifs', 'tiktokNotifs', 'instagramNotifs']
+    const totalSuivies = ['ytNotifs', 'twitchNotifs', 'blogNotifs', 'medalNotifs', 'tiktokNotifs', 'instagramNotifs', 'socialNotifs']
       .reduce((sum, key) => sum + getGuildBucket(interaction.guild.id, key, []).length, 0);
     if (totalSuivies >= max) {
       return interaction.reply({
@@ -870,6 +920,26 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
       setGuildBucket(interaction.guild.id, bucketKey, bucket);
       return interaction.editReply(`✅ Notifications TikTok activées pour **@${username}** dans ${channel} !`);
     }
+    if (socialFeeds.estSocial(platform)) {
+      await interaction.deferReply({
+        flags: MessageFlags.Ephemeral
+      });
+      const r = await socialFeeds.resoudre(platform, url);
+      if (r.error) return interaction.editReply('❌ ' + r.error);
+      const bucket = getGuildBucket(interaction.guild.id, bucketKey, []);
+      if (bucket.some(n => n.type === platform && String(n.target).toLowerCase() === String(r.entry.target).toLowerCase() && n.channelId === channel.id)) {
+        return interaction.editReply('⚠️ Déjà suivi dans ce salon.');
+      }
+      bucket.push({
+        id: require('crypto').randomBytes(5).toString('hex'),
+        url,
+        channelId: channel.id,
+        ...r.entry
+      });
+      setGuildBucket(interaction.guild.id, bucketKey, bucket);
+      const pf = socialFeeds.PLATEFORMES[platform];
+      return interaction.editReply(`✅ Notifications ${pf.label} activées pour **${socialFeeds.nomDe(r.entry)}** dans ${channel} !`);
+    }
     if (platform === 'instagram') {
       await interaction.deferReply({
         flags: MessageFlags.Ephemeral
@@ -882,8 +952,8 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
       if (bucket.some(n => n.username === username && n.channelId === channel.id)) {
         return interaction.editReply('⚠️ Déjà suivi dans ce salon.');
       }
-      const userId = await fetchInstagramUserId(username);
-      const latest = userId ? await fetchLatestInstagramPost(userId, username) : null;
+      const latest = await fetchLatestInstagramPost(username).catch(() => null);
+      const userId = latest ? latest.userId : '';
       bucket.push({
         url,
         channelId: channel.id,
@@ -912,7 +982,12 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
       blog: '📰 Blog',
       medal: '🎮 Medal',
       tiktok: '🎵 TikTok',
-      instagram: '📸 Instagram'
+      instagram: '📸 Instagram',
+      kick: '🟢 Kick',
+      bluesky: '🦋 Bluesky',
+      reddit: '👽 Reddit',
+      github: '🚀 GitHub (releases)',
+      rss: '📰 Flux RSS'
     };
     const nameKeys = {
       'youtube-live': 'channelName',
@@ -922,13 +997,20 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
       blog: 'url',
       medal: 'url',
       tiktok: 'username',
-      instagram: 'username'
+      instagram: 'username',
+      kick: 'name',
+      bluesky: 'name',
+      reddit: 'name',
+      github: 'name',
+      rss: 'name'
     };
 
     // Filtrer par type pour YouTube
     if (platform === 'youtube-live' || platform === 'youtube-video') {
       const filterType = platform === 'youtube-live' ? 'live' : 'video';
       bucket = bucket.filter(e => e.type === filterType);
+    } else if (socialFeeds.estSocial(platform)) {
+      bucket = bucket.filter(e => e.type === platform);
     }
 
     const nameKey = nameKeys[platform];
@@ -958,6 +1040,13 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
       // Supprimer l'entrée de l'original bucket
       const originalIdx = bucket.indexOf(targetEntry);
       bucket.splice(originalIdx, 1);
+    } else if (socialFeeds.estSocial(platform)) {
+      const targetEntry = bucket.filter(e => e.type === platform)[numero];
+      if (!targetEntry) return interaction.reply({
+        content: '❌ Entrée introuvable.',
+        flags: MessageFlags.Ephemeral
+      });
+      bucket.splice(bucket.indexOf(targetEntry), 1);
     } else {
       if (!bucket[numero]) return interaction.reply({
         content: '❌ Entrée introuvable.',

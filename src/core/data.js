@@ -75,6 +75,7 @@ const stockage = {
     notifsMedaille: chargerDonnees(FICHIERS.MEDAILLE),
     notifsTiktok: chargerDonnees(FICHIERS.TIKTOK),
     notifsInstagram: chargerDonnees(FICHIERS.INSTAGRAM),
+    notifsSocial: chargerDonnees(FICHIERS.SOCIAL),
     notifsTwitch: chargerDonnees(FICHIERS.TWITCH),
     donneesXp: chargerDonnees(FICHIERS.XP),
     rappels: chargerDonnees(FICHIERS.RAPPELS, { reminders: [] }),
@@ -127,6 +128,7 @@ stockage.blogNotifs = stockage.notifsBlog;
 stockage.medalNotifs = stockage.notifsMedaille;
 stockage.tiktokNotifs = stockage.notifsTiktok;
 stockage.instagramNotifs = stockage.notifsInstagram;
+stockage.socialNotifs = stockage.notifsSocial;
 stockage.twitchNotifs = stockage.notifsTwitch;
 stockage.xpData = stockage.donneesXp;
 stockage.reminders = stockage.rappels;
@@ -161,6 +163,7 @@ function persister(cle) {
         notifsMedaille: FICHIERS.MEDAILLE,
         notifsTiktok: FICHIERS.TIKTOK,
         notifsInstagram: FICHIERS.INSTAGRAM,
+        notifsSocial: FICHIERS.SOCIAL,
         notifsTwitch: FICHIERS.TWITCH,
         donneesXp: FICHIERS.XP,
         rappels: FICHIERS.RAPPELS,
@@ -208,6 +211,7 @@ function persister(cle) {
         medalNotifs: FICHIERS.MEDAILLE,
         tiktokNotifs: FICHIERS.TIKTOK,
         instagramNotifs: FICHIERS.INSTAGRAM,
+        socialNotifs: FICHIERS.SOCIAL,
         twitchNotifs: FICHIERS.TWITCH,
         xpData: FICHIERS.XP,
         reminders: FICHIERS.RAPPELS,

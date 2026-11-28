@@ -1,12 +1,13 @@
 'use strict';
 /**
  * API « Notifications » du dashboard web : lister, ajouter, mettre en pause, personnaliser, retirer
- * les notifications suivies (YouTube Live/Vidéos, Twitch, TikTok, Instagram, Medal).
+ * les notifications suivies (YouTube Live/Vidéos, Twitch, TikTok, Instagram, Medal, Kick, Bluesky, Reddit, GitHub, RSS).
  * Mêmes données que la commande /notification (store.*Notifs) : les deux restent synchronisés.
  */
 const crypto = require('crypto');
 const { store, persist } = require('./data');
 const { nettoyerCustom } = require('./notifCustom');
+const social = require('../tasks/socialFeeds');
 
 const PLATEFORMES = {
   'youtube-live':  { key: 'ytNotifs',        label: 'YouTube · Live',     type: 'live' },
@@ -14,7 +15,12 @@ const PLATEFORMES = {
   twitch:          { key: 'twitchNotifs',    label: 'Twitch' },
   tiktok:          { key: 'tiktokNotifs',    label: 'TikTok' },
   instagram:       { key: 'instagramNotifs', label: 'Instagram' },
-  medal:           { key: 'medalNotifs',     label: 'Medal' }
+  medal:           { key: 'medalNotifs',     label: 'Medal' },
+  kick:            { key: 'socialNotifs',    label: 'Kick',    type: 'kick' },
+  bluesky:         { key: 'socialNotifs',    label: 'Bluesky', type: 'bluesky' },
+  reddit:          { key: 'socialNotifs',    label: 'Reddit',  type: 'reddit' },
+  github:          { key: 'socialNotifs',    label: 'GitHub (releases)', type: 'github' },
+  rss:             { key: 'socialNotifs',    label: 'Flux RSS', type: 'rss' }
   // Blog volontairement absent : aucune tâche du bot ne publie encore ces notifications.
 };
 const CLES = [...new Set(Object.values(PLATEFORMES).map(p => p.key))];
@@ -27,6 +33,7 @@ function bucket(guildId, key) {
 
 function plateformeDe(key, entry) {
   if (key === 'ytNotifs') return entry.type === 'live' ? 'youtube-live' : 'youtube-video';
+  if (key === 'socialNotifs') return social.estSocial(entry.type) ? entry.type : null;
   return Object.keys(PLATEFORMES).find(k => PLATEFORMES[k].key === key);
 }
 
@@ -36,6 +43,7 @@ function nomDe(key, e) {
     case 'twitchNotifs': return e.displayName || e.twitchName || '?';
     case 'tiktokNotifs': case 'instagramNotifs': return e.username ? '@' + e.username : (e.url || '?');
     case 'medalNotifs': return e.url || e.medalUserId || '?';
+    case 'socialNotifs': return social.nomDe(e);
     default: return e.url || '?';
   }
 }
@@ -48,6 +56,7 @@ function lister(guildId) {
     for (const e of bucket(guildId, key)) {
       if (!e.id) { e.id = crypto.randomBytes(5).toString('hex'); dirty.add(key); }
       const platform = plateformeDe(key, e);
+      if (!platform) continue;
       items.push({
         id: e.id, platform, label: PLATEFORMES[platform].label, name: nomDe(key, e), url: e.url || '',
         channelId: e.channelId || '', enabled: e.enabled !== false, custom: e.custom || {}
@@ -119,6 +128,11 @@ async function ajouter(guild, body) {
     if (arr.some(n => n.username === username && n.channelId === channelId)) return dejaMsg;
     const latest = await fetchLatestPost(username).catch(() => null);
     arr.push({ ...base, url, username, userId: latest ? latest.userId : '', lastPostId: latest ? latest.id : '' });
+  } else if (social.estSocial(body.platform)) {
+    const r = await social.resoudre(body.platform, url);
+    if (r.error) return introuvable(r.error.replace(/`/g, ''));
+    if (arr.some(n => n.type === body.platform && String(n.target).toLowerCase() === String(r.entry.target).toLowerCase() && n.channelId === channelId)) return dejaMsg;
+    arr.push({ ...base, url, ...r.entry });
   } else if (body.platform === 'medal') {
     const { resolveMedalUserId, fetchLatestClip } = require('../tasks/medal');
     const medalUserId = resolveMedalUserId(url);
@@ -144,6 +158,8 @@ async function resynchroniser(key, e) {
       const l = await require('../tasks/medal').fetchLatestClip(e.medalUserId); if (l && l.id) e.lastClipId = l.id;
     } else if (key === 'twitchNotifs') {
       e.wasLive = false;
+    } else if (key === 'socialNotifs') {
+      await social.resynchroniser(e);
     }
   } catch { /* on garde l'état précédent */ }
 }
