@@ -87,7 +87,7 @@ function buildEmbed(session) {
   const e = new EmbedBuilder()
     .setColor(st.color)
     .setTitle(`${st.emoji} ${st.label} — en direct`)
-    .setDescription(session.title ? `🎶 **${session.title}**` : '🎶 *Titre en cours de chargement…*')
+    .setDescription(session.title ? `🎶 **${session.title}**` : '🎙️ **Diffusion en direct**')
     .addFields({ name: 'Salon vocal', value: `<#${session.channelId}>`, inline: true })
     .setFooter({ text: 'Radio France' })
     .setTimestamp();
@@ -161,8 +161,23 @@ async function startRadio({ guild, voiceChannel, textChannel, stationKey }) {
     adapterCreator: guild.voiceAdapterCreator,
     selfDeaf: true
   });
+  // Journal de diagnostic : montre où la connexion vocale se bloque (visible dans la console du bot)
+  let lastClose = null;
+  connection.on('stateChange', (a, b) => {
+    console.log(`[Radio] vocal ${guild.id} : ${a.status} → ${b.status}${b.closeCode ? ` (code ${b.closeCode})` : ''}`);
+    if (b.closeCode) lastClose = b.closeCode;
+  });
+  connection.on('error', e => console.error('[Radio] connexion vocale :', e.message));
   try { await entersState(connection, VoiceConnectionStatus.Ready, 15_000); }
-  catch { connection.destroy(); return { ok: false, error: 'Impossible de rejoindre le salon vocal (permissions ?).' }; }
+  catch {
+    const etat = connection.state.status;
+    try { connection.destroy(); } catch { /* déjà détruite */ }
+    console.error(`[Radio] connexion vocale impossible (état : ${etat}, code : ${lastClose ?? 'aucun'})`);
+    const hint = lastClose === 4017
+      ? 'Discord exige le chiffrement DAVE : mets à jour `@discordjs/voice` (>= 0.19) et installe `@snazzah/davey`.'
+      : `La connexion vocale n'a pas abouti (état : ${etat}${lastClose ? `, code ${lastClose}` : ''}). Regarde la console du bot.`;
+    return { ok: false, error: hint };
+  }
 
   const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
   connection.subscribe(player);
