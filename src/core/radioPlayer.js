@@ -11,7 +11,6 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 const { spawn } = require('child_process');
-const os = require('os');
 const axios = require('axios');
 const { EmbedBuilder } = require('discord.js');
 const {
@@ -111,26 +110,49 @@ async function refreshTitle(session) {
 
 // ── Lecture ──────────────────────────────────────────────────────────────
 function killFfmpeg(session) {
-  if (session.ffmpeg) { try { session.ffmpeg.kill('SIGKILL'); } catch { /* déjà arrêté */ } session.ffmpeg = null; }
+  if (session.http) { try { session.http.destroy(); } catch { /* déjà fermé */ } session.http = null; }
+  if (session.ffmpeg) {
+    try { session.ffmpeg.stdin.destroy(); } catch { /* déjà fermé */ }
+    try { session.ffmpeg.kill('SIGKILL'); } catch { /* déjà arrêté */ }
+    session.ffmpeg = null;
+  }
 }
 
+/**
+ * Node télécharge le flux et l'envoie à ffmpeg par l'entrée standard :
+ * ffmpeg ne fait aucun accès réseau (certaines versions statiques plantent en SIGSEGV
+ * dès qu'elles doivent résoudre un nom de domaine).
+ */
 function playStream(session) {
   killFfmpeg(session);
   const proc = spawn(FFMPEG, [
-    '-nostdin', '-loglevel', 'error',
-    '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5',
+    '-loglevel', 'error',
     '-analyzeduration', '0', '-probesize', '32768',
-    '-i', session.url,
+    '-i', 'pipe:0',
     '-vn', '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const mb = n => Math.round(n / 1048576);
-  console.log(`[Radio] mémoire : bot ${mb(process.memoryUsage().rss)} Mo, machine libre ${mb(os.freemem())}/${mb(os.totalmem())} Mo`);
-  console.log(`[Radio] ffmpeg lancé : ${FFMPEG} → ${session.url}`);
+  ], { stdio: ['pipe', 'pipe', 'pipe'] });
+  session.ffmpeg = proc;
+  console.log(`[Radio] ffmpeg lancé : ${FFMPEG} (flux téléchargé par Node) → ${session.url}`);
+
   proc.on('error', e => console.error('[Radio] ffmpeg impossible à lancer :', e.message));
+  proc.on('close', (code, signal) => console.log(`[Radio] ffmpeg terminé (code ${code}, signal ${signal || 'aucun'})`));
+  proc.stdin.on('error', () => { /* ffmpeg arrêté : on ignore l'écriture */ });
   proc.stderr.on('data', d => console.error('[Radio] ffmpeg erreur :', String(d).trim().slice(0, 400)));
   proc.stdout.once('data', () => console.log('[Radio] ffmpeg : audio reçu, lecture en cours'));
-  proc.on('close', (code, signal) => console.log(`[Radio] ffmpeg terminé (code ${code}, signal ${signal || 'aucun'})`));
-  session.ffmpeg = proc;
+
+  const abandonner = () => { if (session.ffmpeg === proc) killFfmpeg(session); };   // → lecteur « idle » → relance auto
+  axios.get(session.url, {
+    responseType: 'stream',
+    headers: { 'User-Agent': 'CoreLab-Radio/1.0', 'Icy-MetaData': '0' },
+    timeout: 15_000
+  }).then(res => {
+    if (session.ffmpeg !== proc || session.stopped) { res.data.destroy(); return; }
+    session.http = res.data;
+    res.data.on('error', e => { console.error('[Radio] flux interrompu :', e.message); abandonner(); });
+    res.data.on('end', () => { console.warn('[Radio] flux terminé par le serveur'); });
+    res.data.pipe(proc.stdin);
+  }).catch(e => { console.error('[Radio] téléchargement du flux impossible :', e.message); abandonner(); });
+
   session.player.play(createAudioResource(proc.stdout, { inputType: StreamType.Raw }));
 }
 
@@ -193,7 +215,7 @@ async function startRadio({ guild, voiceChannel, textChannel, stationKey }) {
   const session = {
     stationKey, url, player, connection, ffmpeg: null,
     channelId: voiceChannel.id, textChannel, message: null,
-    title: null, retries: 0, stopped: false, retryTimer: null, titleTimer: null
+    title: null, http: null, retries: 0, stopped: false, retryTimer: null, titleTimer: null
   };
   sessions.set(guild.id, session);
 
