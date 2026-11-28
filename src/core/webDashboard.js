@@ -755,6 +755,39 @@ const hasAccess = (perms, owner) => {
   try { const p = BigInt(perms || '0'); return (p & ADMIN) === ADMIN || (p & MANAGE_GUILD) === MANAGE_GUILD; }
   catch { return false; }
 };
+/* Serveurs où CoreLab est présent et où la personne a accès (propriétaire, Administrateur ou Gérer le serveur),
+   même s'ils ne figuraient pas dans sa session : serveur créé ou rejoint après la connexion, bot invité depuis un autre onglet… */
+const extraGuilds = new Map();   // userId -> { n, ts, list }
+const noAccess = new Map();      // "userId:guildId" -> date du dernier refus
+async function guildsSupplementaires(client, sess) {
+  const uid = String(sess.user?.id || '');
+  if (!uid) return [];
+  const n = client.guilds.cache.size;
+  const c = extraGuilds.get(uid);
+  if (c && c.n === n && Date.now() - c.ts < 60000) return c.list;
+  if (noAccess.size > 5000) noAccess.clear();
+  const known = new Set(sess.guilds.map(g => g.id));
+  const found = [], todo = [];
+  for (const g of client.guilds.cache.values()) {
+    if (known.has(g.id)) continue;
+    if (String(g.ownerId) === uid) { found.push(g); continue; }
+    const m = g.members.cache.get(uid);
+    if (m) { if (m.permissions.has('ManageGuild')) found.push(g); continue; }
+    const t = noAccess.get(`${uid}:${g.id}`);
+    if (t && Date.now() - t < 600000) continue;
+    todo.push(g);
+  }
+  for (let i = 0; i < todo.length && i < 300; i += 10) {
+    await Promise.all(todo.slice(i, i + 10).map(async g => {
+      const m = await g.members.fetch(uid).catch(() => null);
+      if (m && m.permissions.has('ManageGuild')) found.push(g);
+      else noAccess.set(`${uid}:${g.id}`, Date.now());
+    }));
+  }
+  const list = found.map(g => ({ id: g.id, name: String(g.name || '').slice(0, 60), icon: g.icon }));
+  extraGuilds.set(uid, { n, ts: Date.now(), list });
+  return list;
+}
 const publicField = f => ({ key: f.key, label: f.label, type: f.type, hint: f.hint, min: f.min, max: f.max, options: f.options, section: f.section, dep: f.dep, premium: !!f.premium, assign: !!f.assign });
 
 const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
@@ -1196,6 +1229,12 @@ async function route(req, res, { client }, url) {
   const tok = (req.headers.authorization || '').replace('Bearer ', '');
   const sess = lireSession(tok, SECRET);
   if (!sess) return J(401, { error: 'unauthorized' });
+  {
+    let extra = [];
+    if (p === '/api/me' && req.method === 'GET') { try { extra = await guildsSupplementaires(client, sess); } catch (e) { console.error('[WebDashboard] serveurs supplémentaires :', e.message); } }
+    else extra = (extraGuilds.get(String(sess.user?.id || '')) || {}).list || [];
+    if (extra.length) { const have = new Set(sess.guilds.map(g => g.id)); sess.guilds = sess.guilds.concat(extra.filter(g => !have.has(g.id))); }
+  }
 
   if (p === '/api/me' && req.method === 'GET') {
     const owner = require('./constants').IDS_PROPRIETAIRES.has(String(sess.user?.id));
