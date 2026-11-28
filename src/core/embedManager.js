@@ -209,7 +209,7 @@ function buildEmbedFromData(data) {
 // ────────────────────────────────────────────────
 const ZERO_WIDTH = '\u200b';
 
-function buildEmbedContainer(data) {
+function buildEmbedContainer(data, { compact = false } = {}) {
     const container = new ContainerBuilder();
     container.setAccentColor(data.color !== undefined && data.color !== null ? data.color : 0xE8510D);
 
@@ -235,7 +235,8 @@ function buildEmbedContainer(data) {
 
     const categories = Array.isArray(data.categories) ? data.categories : [];
     for (const categorie of categories) {
-        container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
+        // En mode compact (aperçu du panneau), on saute le séparateur pour économiser des composants.
+        if (!compact) container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
         let texteCategorie = '';
         if (categorie.titre) texteCategorie += `**${categorie.titre}**\n`;
         texteCategorie += categorie.contenu || ZERO_WIDTH;
@@ -301,6 +302,18 @@ function buildChannelSelectRow(nom) {
     return new ActionRowBuilder().addComponents(select);
 }
 
+// Discord limite un message Components V2 à 40 composants au total (conteneur, textes,
+// séparateurs, rangées et boutons compris). Compte tous les objets « typés » du JSON.
+const MAX_COMPOSANTS_V2 = 40;
+function compterComposants(node) {
+    if (Array.isArray(node)) return node.reduce((n, x) => n + compterComposants(x), 0);
+    if (node && typeof node === 'object') {
+        return (typeof node.type === 'number' ? 1 : 0)
+            + Object.values(node).reduce((n, v) => n + compterComposants(v), 0);
+    }
+    return 0;
+}
+
 function buildPanelPayload(guildId, nom) {
     const data = getEmbed(guildId, nom);
     if (!data) return null;
@@ -316,9 +329,18 @@ function buildPanelPayload(guildId, nom) {
     const topText = new TextDisplayBuilder().setContent(
         `**Embed personnalisé : \`${nom}\`**\n-# Référence à utiliser ailleurs : \`{embed:${nom}}\` (message de bienvenue, au revoir, réponse automatique...)${ligneSalon}${ligneMentions}${ligneMessageTexte}${ligneMessageEnvoye}`
     );
+    const rows = buildPanelRows(nom);
+    let container = buildEmbedContainer(data);
+    const total = compterComposants([topText, container, ...rows].map((c) => c.toJSON()));
+    if (total > MAX_COMPOSANTS_V2) {
+        // Trop de catégories pour afficher panneau + aperçu complet : aperçu compact.
+        // Le message réellement envoyé garde, lui, tous ses séparateurs.
+        container = buildEmbedContainer(data, { compact: true });
+        topText.setContent(topText.data.content + '\n-# ⚠️ Aperçu compact (limite Discord de 40 composants). Le message envoyé garde les séparateurs.');
+    }
     return {
         flags: MessageFlags.IsComponentsV2,
-        components: [topText, buildEmbedContainer(data), ...buildPanelRows(nom)],
+        components: [topText, container, ...rows],
     };
 }
 
