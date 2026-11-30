@@ -10,6 +10,12 @@ const donnees = chargerDonnees(FICHIER, {});
 const sauver = () => sauvegarderDonnees(FICHIER, donnees);
 
 const PERMS = ['manage_members', 'manage_ranks', 'manage_teams', 'import', 'manage_perms', 'approve', 'view_notes', 'view_journal', 'manage_settings', 'announce'];
+const PERMS_INFO = {
+  manage_members: ['Gérer les membres', 'Équipe'], manage_ranks: ['Gérer les grades', 'Équipe'], manage_teams: ['Gérer les équipes', 'Équipe'],
+  import: ['Importer le staff', 'Équipe'], announce: ['Gérer les annonces d’équipe', 'Équipe'],
+  manage_perms: ['Gérer les permissions', 'Sécurité'], approve: ['Valider les demandes sensibles', 'Sécurité'],
+  view_notes: ['Voir les notes confidentielles', 'Sécurité'], view_journal: ['Voir le journal', 'Sécurité'], manage_settings: ['Régler le module', 'Sécurité'],
+};
 const MAX_JOURNAL = 1000;
 const uid = () => Math.random().toString(36).slice(2, 10);
 const txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
@@ -62,19 +68,33 @@ function problemeRole(guild, roleId) {
   if (!moi || role.managed || role.position >= moi.roles.highest.position) return `Le rôle @${role.name} est au-dessus du rôle de CoreLab.`;
   return null;
 }
-async function synchroniserRoles(guild, g, rec, { retirerTout = false } = {}) {
-  rec.issues = [];
-  if (g.settings.autoRoles === false) return;
-  const mb = await membreDiscord(guild, rec.id);
-  if (!mb) { rec.issues.push('Membre introuvable sur le serveur.'); return; }
-  const geres = new Set([...g.ranks.map(r => r.roleId), ...g.teams.map(t => t.roleId), g.settings.staffRoleId].filter(Boolean));
+function rolesVoulus(g, rec) {
   const veut = new Set();
-  if (!retirerTout && rec.status === 'active') {
+  if (rec && rec.status === 'active') {
     const r = g.ranks.find(x => x.id === rec.rankId);
     if (r && r.roleId) veut.add(r.roleId);
     (rec.teamIds || []).forEach(t => { const eq = g.teams.find(x => x.id === t); if (eq && eq.roleId) veut.add(eq.roleId); });
     if (g.settings.staffRoleId) veut.add(g.settings.staffRoleId);
   }
+  return veut;
+}
+/** Un rôle n'est plus géré (grade/équipe modifié ou supprimé) : on le retire à ceux qui ne le méritent plus. */
+async function retirerAncienRole(guild, g, roleId, membres) {
+  if (!roleId || g.enabled === false || g.settings.autoRoles === false) return;
+  for (const rec of membres) {
+    if (rolesVoulus(g, rec).has(roleId)) continue;
+    const mb = await membreDiscord(guild, rec.id);
+    if (!mb || !mb.roles.cache.has(roleId) || problemeRole(guild, roleId)) continue;
+    await mb.roles.remove(roleId, 'Staff CoreLab : rôle plus géré').catch(() => {});
+  }
+}
+async function synchroniserRoles(guild, g, rec, { retirerTout = false } = {}) {
+  rec.issues = [];
+  if (g.settings.autoRoles === false || g.enabled === false) return;
+  const mb = await membreDiscord(guild, rec.id);
+  if (!mb) { rec.issues.push('Membre introuvable sur le serveur.'); return; }
+  const geres = new Set([...g.ranks.map(r => r.roleId), ...g.teams.map(t => t.roleId), g.settings.staffRoleId].filter(Boolean));
+  const veut = retirerTout ? new Set() : rolesVoulus(g, rec);
   for (const id of geres) {
     const a = mb.roles.cache.has(id), doit = veut.has(id);
     if (a === doit) continue;
@@ -85,6 +105,7 @@ async function synchroniserRoles(guild, g, rec, { retirerTout = false } = {}) {
 }
 function annoncer(guild, g, genre, texte) {
   const s = g.settings;
+  if (g.enabled === false) return;
   if (!s.announceChannelId || !s.announce || !s.announce[genre]) return;
   const ch = guild.channels.cache.get(s.announceChannelId);
   if (ch && ch.isTextBased()) ch.send({ content: texte, allowedMentions: { parse: [] } }).catch(() => {});
@@ -157,7 +178,7 @@ async function detecter(guild, g, { pending = false } = {}) {
 }
 
 /* ---------- Lecture ---------- */
-async function construire(guild, g) {
+async function construire(guild, g, c) {
   const membres = [];
   for (const rec of Object.values(g.members)) {
     const mb = await membreDiscord(guild, rec.id);
@@ -166,7 +187,7 @@ async function construire(guild, g) {
       id: rec.id, name: mb ? mb.displayName : (rec.name || rec.id),
       avatar: mb ? mb.displayAvatarURL({ extension: 'png', size: 64 }) : '',
       inServer: !!mb, rankId: rec.rankId || null, managerId: rec.managerId || null, teamIds: rec.teamIds || [],
-      skills: rec.skills || [], bio: rec.bio || '', note: rec.note || '', status: rec.status,
+      skills: rec.skills || [], bio: rec.bio || '', note: c.peut('view_notes') ? (rec.note || '') : '', status: rec.status,
       joinedAt: rec.joinedAt || null, permsAdd: rec.permsAdd || [], permsRemove: rec.permsRemove || [],
       timeline: tl, issues: rec.issues || [], stats: statsActivite(guild.id, rec.id),
     });
@@ -176,13 +197,13 @@ async function construire(guild, g) {
   const validations = [];
   for (const m of membres) if (m.status === 'pending') validations.push({ id: 'm:' + m.id, title: `Valider la fiche de ${m.name}`, summary: 'Fiche importée, sans aucun droit tant qu’elle n’est pas validée.', ts: g.members[m.id].joinedAt, member: m.id });
   for (const r of g.requests) validations.push({ id: r.id, title: r.title, summary: r.summary, by: r.byName, ts: r.ts, member: r.memberId || null });
-  const activity = g.journal.filter(j => !j.targetId || ids.has(j.targetId)).slice(0, 8)
+  const activity = !c.peut('view_journal') ? [] : g.journal.filter(j => !j.targetId || ids.has(j.targetId)).slice(0, 8)
     .map(j => ({ n: nom[j.targetId] || j.actor.name, t: `${j.title} : ${j.description}`, ts: j.ts, id: j.targetId || null }));
   const reels = [];
   for (const m of membres) audit.lister(guild.id, { actorId: m.id, jours: 14 }).slice(0, 4).forEach(e => reels.push({ n: m.name, t: `${e.action || e.type}${e.targetLabel ? ' : ' + e.targetLabel : ''}`, ts: e.ts, id: m.id }));
   const activite = activity.concat(reels).sort((a, b) => b.ts - a.ts).slice(0, 8);
   return {
-    enabled: g.enabled, perms: PERMS.map(k => ({ key: k, label: k })), ranks: g.ranks, teams: g.teams,
+    enabled: g.enabled, perms: PERMS.map(k => ({ key: k, label: PERMS_INFO[k][0], group: PERMS_INFO[k][1] })), ranks: g.ranks, teams: g.teams,
     members: membres, validations, issues: [], activity: activite, settings: g.settings,
   };
 }
@@ -198,6 +219,7 @@ async function executer(guild, g, c, kind, p) {
   if (kind === 'leave') {
     const rec = g.members[p.id]; if (!rec) return;
     rec.status = 'left'; rec.leftAt = Date.now(); rec.leaveReason = p.reason || '';
+    g.teams.forEach(t => { if (t.leaderId === rec.id) t.leaderId = null; });
     await synchroniserRoles(guild, g, rec, { retirerTout: true });
     chrono(rec, `Départ enregistré${p.reason ? ' : ' + p.reason : ''}`, c);
     journaliser(g, c, 'Départ', `${rec.name || rec.id} quitte le staff`, rec.id);
@@ -219,24 +241,30 @@ async function demander(guild, g, c, kind, payload, titre, summary, memberId) {
 
 /* ---------- Routeur ---------- */
 async function handle({ client, guild, sess, req, url, rest, J, raw, readBody }) {
+  try { rest = decodeURIComponent(rest || ''); } catch { return J(400, { error: 'invalid' }); }
   const g = G(guild.id), c = contexte(guild, g, sess), m = req.method;
   let b = {};
   if (m === 'POST' || m === 'PUT' || m === 'PATCH') { try { b = await readBody(req, 200000); } catch { return J(400, { error: 'invalid' }); } }
   try {
     if (!rest && m === 'GET') {
       if (!g.detected) { g.detected = true; await detecter(guild, g); sauver(); }
-      return J(200, await construire(guild, g));
+      return J(200, await construire(guild, g, c));
     }
     if (rest === '/enabled' && m === 'PUT') { exigerPerm(c, 'manage_settings'); g.enabled = !!b.enabled; sauver(); return J(200, { ok: true }); }
 
     if (rest === '/settings' && m === 'PATCH') {
       exigerPerm(c, 'manage_settings');
       const s = g.settings, a = b.announce || {};
+      const ancienRole = s.staffRoleId, avait = s.autoRoles !== false;
       s.approval = !!b.approval; s.autoRoles = b.autoRoles !== false;
       s.staffRoleId = guild.roles.cache.has(b.staffRoleId) ? b.staffRoleId : null;
       s.announceChannelId = guild.channels.cache.has(b.announceChannelId) ? b.announceChannelId : null;
       s.announce = { join: !!a.join, promo: !!a.promo, leave: !!a.leave };
-      journaliser(g, c, 'Réglages', 'Réglages du module modifiés'); sauver(); return J(200, { ok: true });
+      journaliser(g, c, 'Réglages', 'Réglages du module modifiés');
+      const actifs = Object.values(g.members).filter(k => k.status === 'active');
+      if (ancienRole && ancienRole !== s.staffRoleId) await retirerAncienRole(guild, g, ancienRole, actifs);
+      if (s.autoRoles && (!avait || ancienRole !== s.staffRoleId)) for (const k of actifs) await synchroniserRoles(guild, g, k);
+      sauver(); return J(200, { ok: true });
     }
 
     if (rest === '/import' && m === 'POST') {
@@ -267,12 +295,15 @@ async function handle({ client, guild, sess, req, url, rest, J, raw, readBody })
       const r = g.ranks.find(k => k.id === x[1]); if (!r) return J(404, { error: 'not_found' });
       exigerSurRang(c, g, r.id);
       if (m === 'PATCH') {
+        const ancienRole = r.roleId;
         r.name = txt(b.name, 40) || r.name; r.color = hex(b.color); r.icon = txt(b.icon, 8);
         r.roleId = guild.roles.cache.has(b.roleId) ? b.roleId : null;
         const np = nettoyerPerms(b.permissions);
         if (!c.plein && np.some(k => !r.permissions.includes(k) && !c.mesPerms.has(k))) throw err('perm_not_owned');
         r.permissions = np; journaliser(g, c, 'Grade modifié', `Grade « ${r.name} » modifié`);
-        for (const rec of Object.values(g.members)) if (rec.rankId === r.id && rec.status === 'active') await synchroniserRoles(guild, g, rec);
+        const concernes = Object.values(g.members).filter(rec => rec.rankId === r.id && rec.status === 'active');
+        if (ancienRole && ancienRole !== r.roleId) await retirerAncienRole(guild, g, ancienRole, concernes);
+        for (const rec of concernes) await synchroniserRoles(guild, g, rec);
         sauver(); return J(200, { ok: true });
       }
       if (m === 'DELETE') {
@@ -294,15 +325,20 @@ async function handle({ client, guild, sess, req, url, rest, J, raw, readBody })
       exigerPerm(c, 'manage_teams');
       const t = g.teams.find(k => k.id === x[1]); if (!t) return J(404, { error: 'not_found' });
       if (m === 'PATCH') {
+        const ancienRole = t.roleId;
         t.name = txt(b.name, 40) || t.name; t.color = hex(b.color); t.leaderId = g.members[b.leaderId] ? b.leaderId : null;
         t.channelId = guild.channels.cache.has(b.channelId) ? b.channelId : null; t.roleId = guild.roles.cache.has(b.roleId) ? b.roleId : null;
         journaliser(g, c, 'Équipe modifiée', `Équipe « ${t.name} » modifiée`);
-        for (const rec of Object.values(g.members)) if ((rec.teamIds || []).includes(t.id) && rec.status === 'active') await synchroniserRoles(guild, g, rec);
+        const concernes = Object.values(g.members).filter(rec => (rec.teamIds || []).includes(t.id) && rec.status === 'active');
+        if (ancienRole && ancienRole !== t.roleId) await retirerAncienRole(guild, g, ancienRole, concernes);
+        for (const rec of concernes) await synchroniserRoles(guild, g, rec);
         sauver(); return J(200, { ok: true });
       }
       if (m === 'DELETE') {
+        const concernes = Object.values(g.members).filter(rec => (rec.teamIds || []).includes(t.id) && rec.status === 'active');
         g.teams = g.teams.filter(k => k.id !== t.id);
         for (const rec of Object.values(g.members)) rec.teamIds = (rec.teamIds || []).filter(i => i !== t.id);
+        await retirerAncienRole(guild, g, t.roleId, concernes);
         journaliser(g, c, 'Équipe supprimée', `Équipe « ${t.name} » supprimée`); sauver(); return J(200, { ok: true });
       }
     }

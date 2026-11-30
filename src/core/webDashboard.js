@@ -2385,7 +2385,7 @@ async function route(req, res, { client }, url) {
   }
 
   /* ---------- Staff : fiches, grades, équipes, organigramme, validations, journal, réglages ---------- */
-  const stm = p.match(/^\/api\/guilds\/(\d+)\/staff(\/[\w:\/-]*)?$/);
+  const stm = p.match(/^\/api\/guilds\/(\d+)\/staff(\/[\w:%\/-]*)?$/);
   if (stm) {
     if (!sess.guilds.some(g => g.id === stm[1])) return J(403, { error: 'forbidden' });
     const sGuild = client.guilds.cache.get(stm[1]);
