@@ -1146,7 +1146,7 @@ async function route(req, res, { client }, url) {
   const cors = origin => ({
     'Access-Control-Allow-Origin': origin, 'Vary': 'Origin',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-    'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS', 'Cache-Control': 'no-store'
+    'Access-Control-Allow-Methods': 'GET, PUT, POST, PATCH, DELETE, OPTIONS', 'Cache-Control': 'no-store'
   });
   if (!SECRET || !REDIRECT || !SITE) {
     res.writeHead(503, { 'Content-Type': 'application/json', ...cors('*') });
@@ -2382,6 +2382,16 @@ async function route(req, res, { client }, url) {
       console.error('[WebDashboard] panneaux de tickets :', e.message);
       return J(500, { error: 'ticket_panels', reason: e.message });
     }
+  }
+
+  /* ---------- Staff : fiches, grades, équipes, organigramme, validations, journal, réglages ---------- */
+  const stm = p.match(/^\/api\/guilds\/(\d+)\/staff(\/[\w:\/-]*)?$/);
+  if (stm) {
+    if (!sess.guilds.some(g => g.id === stm[1])) return J(403, { error: 'forbidden' });
+    const sGuild = client.guilds.cache.get(stm[1]);
+    if (!sGuild) return J(404, { error: 'bot_absent' });
+    const raw = (code, type, corps, nom) => { res.writeHead(code, { 'Content-Type': type, 'Content-Disposition': `attachment; filename="${nom}"`, ...cors(ORIGIN) }); res.end(corps); };
+    return require('./staffModule').handle({ client, guild: sGuild, sess, req, url, rest: stm[2] || '', J, raw, readBody });
   }
 
   /* ---------- Absences du staff (mêmes données que la commande /absence) ---------- */
