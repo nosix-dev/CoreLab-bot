@@ -114,6 +114,48 @@ function evenementsReels(guildId, userId) {
   return faits.concat(subis);
 }
 
+/* ---------- Détection automatique du staff depuis les rôles Discord ---------- */
+const NOM_STAFF = /(admin|mod[eé]r|\bmodo?\b|staff|support|helper|owner|fondateur|responsable|g[ée]rant|[ée]quipe|anim|ticket)/i;
+const PERMS_STAFF = ['Administrator', 'ManageGuild', 'ModerateMembers', 'KickMembers', 'BanMembers', 'ManageMessages', 'ManageRoles', 'ManageChannels'];
+function rolesStaff(guild) {
+  return [...guild.roles.cache.values()]
+    .filter(r => r.id !== guild.id && !r.managed && (NOM_STAFF.test(r.name) || PERMS_STAFF.some(k => r.permissions.has(k))))
+    .sort((a, b) => b.position - a.position);
+}
+async function detecter(guild, g, { pending = false } = {}) {
+  const bot = { id: 'bot', nom: 'CoreLab' };
+  await guild.members.fetch().catch(() => {});
+  let ranks = 0, membres = 0;
+  for (const role of rolesStaff(guild)) {
+    if (!g.ranks.some(r => r.roleId === role.id)) {
+      g.ranks.push({ id: uid(), name: txt(role.name, 40), color: hex(role.hexColor), icon: '', roleId: role.id, permissions: [] });
+      ranks++;
+    }
+  }
+  // grades du plus haut au plus bas selon la hiérarchie des rôles Discord (uniquement ceux créés automatiquement)
+  g.ranks.sort((a, b) => {
+    const pa = guild.roles.cache.get(a.roleId), pb = guild.roles.cache.get(b.roleId);
+    return (pb ? pb.position : -1) - (pa ? pa.position : -1);
+  });
+  for (const rank of g.ranks) {
+    const role = rank.roleId && guild.roles.cache.get(rank.roleId); if (!role) continue;
+    for (const mb of role.members.values()) {
+      if (mb.user.bot) continue;
+      const ex = g.members[mb.id];
+      if (ex && ex.status !== 'left') {
+        if (!ex.rankId || rankIdx(g, rank.id) < rankIdx(g, ex.rankId)) ex.rankId = rank.id;
+        continue;
+      }
+      const rec = { id: mb.id, name: mb.displayName, rankId: rank.id, status: pending ? 'pending' : 'active', joinedAt: Date.now(), teamIds: [], timeline: [] };
+      g.members[mb.id] = rec;
+      chrono(rec, pending ? 'Fiche importée depuis les rôles Discord — à valider' : 'Détecté depuis les rôles Discord', null);
+      membres++;
+    }
+  }
+  if (ranks || membres) journaliser(g, bot, 'Import', `${ranks} grade(s) et ${membres} membre(s) détectés depuis les rôles Discord`);
+  return { ranks, membres };
+}
+
 /* ---------- Lecture ---------- */
 async function construire(guild, g) {
   const membres = [];
@@ -181,7 +223,10 @@ async function handle({ client, guild, sess, req, url, rest, J, raw, readBody })
   let b = {};
   if (m === 'POST' || m === 'PUT' || m === 'PATCH') { try { b = await readBody(req, 200000); } catch { return J(400, { error: 'invalid' }); } }
   try {
-    if (!rest && m === 'GET') return J(200, await construire(guild, g));
+    if (!rest && m === 'GET') {
+      if (!g.detected) { g.detected = true; await detecter(guild, g); sauver(); }
+      return J(200, await construire(guild, g));
+    }
     if (rest === '/enabled' && m === 'PUT') { exigerPerm(c, 'manage_settings'); g.enabled = !!b.enabled; sauver(); return J(200, { ok: true }); }
 
     if (rest === '/settings' && m === 'PATCH') {
@@ -196,18 +241,9 @@ async function handle({ client, guild, sess, req, url, rest, J, raw, readBody })
 
     if (rest === '/import' && m === 'POST') {
       exigerPerm(c, 'import');
-      await guild.members.fetch().catch(() => {});
-      let n = 0;
-      for (const r of g.ranks) {
-        if (!r.roleId) continue;
-        const role = guild.roles.cache.get(r.roleId); if (!role) continue;
-        for (const mb of role.members.values()) {
-          if (mb.user.bot || g.members[mb.id]) continue;
-          g.members[mb.id] = { id: mb.id, name: mb.displayName, rankId: r.id, status: 'pending', joinedAt: Date.now(), teamIds: [], timeline: [] };
-          chrono(g.members[mb.id], 'Fiche importée depuis les rôles Discord — à valider', c); n++;
-        }
-      }
-      journaliser(g, c, 'Import', `${n} fiche(s) importée(s) depuis les rôles Discord`); sauver();
+      const r = await detecter(guild, g, { pending: true });
+      const n = r.membres;
+      sauver();
       return J(200, { ok: true, imported: n });
     }
 
