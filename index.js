@@ -538,7 +538,7 @@ function getStatuses(client) {
     name: '!help pour voir les commande !',
     type: 0
   }, {
-    name: 'Version 5.5.42 ⚙️',
+    name: 'Version 5.5.43 ⚙️',
     type: 0
   }];
 }
