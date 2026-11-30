@@ -70,7 +70,7 @@ const HELP_CATEGORIES = [
     key: 'communaute',
     label: 'Communauté',
     emoji: '🎉',
-    commands: ['jeu', 'social', 'lfg', 'reputation'],
+    commands: ['jeu', 'social', 'lfg', 'reputation', 'calendrier'],
   },
   {
     key: 'network',

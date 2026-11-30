@@ -98,7 +98,7 @@ function registerXpHandler(client) {
       cooldowns.set(key, now);
       const min = cfg.xp_min ?? 15;
       const max = cfg.xp_max ?? 25;
-      const gained = Math.round((Math.floor(Math.random() * (max - min + 1)) + min) * supporterLib.xpMultiplicateur(message.author.id));
+      const gained = Math.round((Math.floor(Math.random() * (max - min + 1)) + min) * supporterLib.xpMultiplicateur(message.author.id) * require('../commands/calendrier').multiplicateurXp(message.guild.id));
       await grantXp(message.member, cfg, gained);
     } catch (e) {
       console.error('Erreur du système XP :', e.message);

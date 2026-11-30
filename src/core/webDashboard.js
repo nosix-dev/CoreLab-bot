@@ -2433,6 +2433,70 @@ async function route(req, res, { client }, url) {
     }
   }
 
+  /* ---------- Calendriers (Avent, Halloween…) : Communauté › Calendriers ---------- */
+  const calm = p.match(/^\/api\/guilds\/(\d+)\/calendars(?:\/(themes)|\/(\d+)(?:\/(publish|stats|preview|open|refresh))?)?$/);
+  if (calm) {
+    if (!sess.guilds.some(g => g.id === calm[1])) return J(403, { error: 'forbidden' });
+    const cGuild = client.guilds.cache.get(calm[1]);
+    if (!cGuild) return J(404, { error: 'bot_absent' });
+    const cal = require('../commands/calendrier').dashboard;
+    const calId = calm[3], act = calm[4];
+    try {
+      if (calm[2] === 'themes' && req.method === 'GET') {
+        return J(200, { themes: Object.entries(cal.THEMES).map(([key, t]) => ({ key, label: t.label, name: t.nom, color: t.couleur, emojis: t.emojis, emoji: t.titre, description: t.description, announce: t.annonce, boxes: t.cases })), types: cal.TYPES_CASE, rewardTypes: cal.TYPES_RECOMPENSE, maxBoxes: cal.MAX_CASES });
+      }
+      if (!calId) {
+        if (req.method === 'GET') return J(200, { calendars: cal.liste(calm[1]) });
+        if (req.method === 'POST') {
+          let b; try { b = await readBody(req, 400000); } catch { return J(400, { error: 'invalid' }); }
+          const r = cal.creer(calm[1], b || {});
+          if (r.error) return J(400, { error: r.error, reason: r.reason });
+          console.log(`[WebDashboard] ${sess.user.username} a créé le calendrier « ${r.cal.name} » sur ${cGuild.name}`);
+          return J(200, { ok: true, calendar: cal.lire(calm[1], r.cal.id) });
+        }
+        return J(405, { error: 'method' });
+      }
+      if (!act) {
+        if (req.method === 'GET') { const c = cal.lire(calm[1], calId); return c ? J(200, { calendar: c }) : J(404, { error: 'not_found' }); }
+        if (req.method === 'PUT') {
+          let b; try { b = await readBody(req, 400000); } catch { return J(400, { error: 'invalid' }); }
+          const r = cal.modifier(calm[1], calId, b || {});
+          if (r.error === 'not_found') return J(404, { error: 'not_found' });
+          if (r.error) return J(400, { error: r.error, reason: r.reason });
+          await cal.rafraichir(client, calm[1], calId);
+          console.log(`[WebDashboard] ${sess.user.username} a modifié le calendrier « ${r.cal.name} » sur ${cGuild.name}`);
+          return J(200, { ok: true, calendar: r.cal });
+        }
+        if (req.method === 'DELETE') {
+          if (!cal.supprimer(calm[1], calId)) return J(404, { error: 'not_found' });
+          console.log(`[WebDashboard] ${sess.user.username} a supprimé un calendrier sur ${cGuild.name}`);
+          return J(200, { ok: true });
+        }
+        return J(405, { error: 'method' });
+      }
+      if (act === 'stats' && req.method === 'GET') { const c = cal.lire(calm[1], calId); return c ? J(200, { stats: c.stats }) : J(404, { error: 'not_found' }); }
+      if (act === 'preview' && req.method === 'GET') { const a = cal.apercu(calm[1], calId); return a ? J(200, a) : J(404, { error: 'not_found' }); }
+      if (act === 'publish' && req.method === 'POST') {
+        const r = await cal.publier(client, calm[1], calId);
+        if (r.error) return J(r.error === 'not_found' ? 404 : 400, { error: r.error, reason: r.reason });
+        console.log(`[WebDashboard] ${sess.user.username} a publié un calendrier sur ${cGuild.name}`);
+        return J(200, { ok: true, updated: !!r.updated });
+      }
+      if (act === 'refresh' && req.method === 'POST') { await cal.rafraichir(client, calm[1], calId); return J(200, { ok: true }); }
+      if (act === 'open' && req.method === 'POST') {
+        let b = {}; try { b = await readBody(req); } catch { /* corps facultatif */ }
+        const r = cal.ouvrirALaMain(calm[1], calId, typeof b?.boxId === 'string' ? b.boxId : null);
+        if (r.error) return J(r.error === 'not_found' ? 404 : 400, { error: r.error, reason: r.reason });
+        await cal.rafraichir(client, calm[1], calId);
+        return J(200, { ok: true, index: r.index + 1 });
+      }
+      return J(405, { error: 'method' });
+    } catch (e) {
+      console.error('[WebDashboard] calendriers :', e.message);
+      return J(500, { error: 'calendars' });
+    }
+  }
+
   /* ---------- Incidents de signalement (/report) : dossiers, réglages, décisions ---------- */
   const rpm = p.match(/^\/api\/guilds\/(\d+)\/reports(?:\/(settings|batch))?$/);
   if (rpm) {
