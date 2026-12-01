@@ -8,7 +8,9 @@
     "start:py": "python bot.py",
     "dev": "node index.js",
     "db:import": "node scripts/json-to-sqlite.js",
-    "db:export": "node scripts/sqlite-to-json.js"
+    "db:export": "node scripts/sqlite-to-json.js",
+    "locale:extract": "node scripts/extract-strings.js",
+    "locale:build": "node scripts/build-locale.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.0.9",
@@ -31,5 +33,8 @@
   },
   "optionalDependencies": {
     "better-sqlite3": "^12.0.0"
+  },
+  "devDependencies": {
+    "acorn": "^8.19.0"
   }
 }

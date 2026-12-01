@@ -1,3 +1,24 @@
+const { lookupExact, languageOfGuild } = require('./autoLocale');
+
+// ─────────────────────────────────────────────────────────────────────
+// Langue des descriptions de commandes slash
+// Discord n'affiche pas les descriptions selon le serveur mais selon la langue du
+// client de CHAQUE utilisateur : on ne peut donc pas les changer serveur par serveur.
+// La langue des descriptions est celle du propriétaire du bot :
+//   1. COMMAND_LANGUAGE=en|fr dans le .env (prioritaire)
+//   2. sinon la langue du serveur SUPPORT_GUILD_ID (réglée avec /langue ou /settings)
+//   3. sinon fr (comportement historique : anglais par défaut + traduction fr)
+// 'en' → descriptions anglaises pour tout le monde, sans traduction française.
+// 'fr' → descriptions anglaises + traduction française pour les clients Discord en français.
+// Le changement est détecté automatiquement (register.js) et les commandes sont resynchronisées.
+// ─────────────────────────────────────────────────────────────────────
+function commandLanguage() {
+  const forced = String(process.env.COMMAND_LANGUAGE || '').trim().toLowerCase();
+  if (forced === 'en' || forced === 'fr') return forced;
+  if (process.env.SUPPORT_GUILD_ID && languageOfGuild(process.env.SUPPORT_GUILD_ID) === 'en') return 'en';
+  return 'fr';
+}
+
 const NAME_LOCALIZATIONS = {
   backup: ['backup', 'backup'],
   'config-ia': ['config-ia', 'ai-setup'],
@@ -428,8 +449,40 @@ function englishName(pathParts) {
 // nom anglais → { name: nom interne, children: Map(nom anglais → …) }
 const REVERSE_NAMES = new Map();
 
-function localizeCommandMetadata(commands) {
+function clip(text, max = 100) {
+  return text.length > max ? text.slice(0, max - 1) + '…' : text;
+}
+
+let untranslatedCount = 0;
+
+// Description (commande, sous-commande ou option) : anglais par défaut, français en localisation si demandé.
+function applyDescription(node, keepFrench) {
+  const fr = node.description;
+  if (typeof fr !== 'string' || !fr) return;
+  const en = ENGLISH_DESCRIPTIONS_NORMALIZED.get(normalizeText(fr)) || lookupExact(fr);
+  if (!en && /[éèêàâùûçôîœ]|\b(le|la|les|un|une|des|du|pour|avec|dans|ton|ta|tes|ou|et)\b/i.test(fr)) untranslatedCount++;
+  node.description = clip(en || fr);
+  if (keepFrench) node.description_localizations = { fr: clip(fr) };
+  else delete node.description_localizations;
+}
+
+function applyChoices(option, keepFrench) {
+  if (!Array.isArray(option.choices)) return;
+  for (const choice of option.choices) {
+    if (typeof choice.name !== 'string') continue;
+    const fr = choice.name;
+    const en = ENGLISH_DESCRIPTIONS_NORMALIZED.get(normalizeText(fr)) || lookupExact(fr);
+    if (en) choice.name = clip(en);
+    if (keepFrench && en && en !== fr) choice.name_localizations = { fr: clip(fr) };
+    else delete choice.name_localizations;
+  }
+}
+
+function localizeCommandMetadata(commands, opts = {}) {
   REVERSE_NAMES.clear();
+  const language = opts.language || commandLanguage();
+  const keepFrench = !!opts.keepFrench || language === 'fr';
+  untranslatedCount = 0;
 
   function localize(node, parents, siblings) {
     const internal = node.name;
@@ -442,19 +495,20 @@ function localizeCommandMetadata(commands) {
     const entry = { name: internal, children: new Map() };
     siblings.set(english, entry);
 
-    const description = node.description;
-    const englishDescription = ENGLISH_DESCRIPTIONS_NORMALIZED.get(normalizeText(description));
     node.name = english;
     delete node.name_localizations;
-    if (englishDescription) node.description = englishDescription;
-    node.description_localizations = { fr: description };
+    applyDescription(node, keepFrench);
 
     for (const option of node.options || []) {
       if (option.type === 1 || option.type === 2) localize(option, path, entry.children);
+      else { applyDescription(option, keepFrench); applyChoices(option, keepFrench); }
     }
   }
 
   for (const command of commands) localize(command, [], REVERSE_NAMES);
+  if (untranslatedCount > 0) {
+    console.log(`[Commandes] ${untranslatedCount} description(s) sans traduction anglaise — lance « node scripts/build-locale.js ».`);
+  }
   return commands;
 }
 
@@ -484,4 +538,4 @@ function displayCommandName(internalName) {
   return englishName([internalName]);
 }
 
-module.exports = { localizeCommandMetadata, normalizeCommandInteraction, displayCommandName, englishName, NAME_LOCALIZATIONS, PATH_NAME_OVERRIDES };
+module.exports = { localizeCommandMetadata, commandLanguage, normalizeCommandInteraction, displayCommandName, englishName, NAME_LOCALIZATIONS, PATH_NAME_OVERRIDES };

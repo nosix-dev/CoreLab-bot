@@ -65,7 +65,7 @@ function readUpdate() {
 
 function buildDocs(client) {
   const entries = [...(client.commands?.values?.() || [])];
-  const json = localizeCommandMetadata(entries.map(c => c.data.toJSON()));
+  const json = localizeCommandMetadata(entries.map(c => c.data.toJSON()), { keepFrench: true });
   const commands = json.map((j, i) => {
     const subs = (j.options || []).filter(o => o.type === 1 || o.type === 2);
     return {
