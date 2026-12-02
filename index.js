@@ -535,7 +535,7 @@ let statusIndex = 0;
 function getStatuses(client) {
   const totalMembers = client.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
   return [{
-    name: '!help | v5.5.43',
+    name: '!help | v5.5.52',
     type: 0
   }];
 }
@@ -822,7 +822,7 @@ client.on('interactionCreate', async interaction => {
     }
     const guildName = guild.name;
     try {
-      await guild.leave();
+      await require('./src/handlers/botRole').supprimerRoleBot(guild).catch(() => { }); await guild.leave();
       await interaction.update({
         content: `✅ CoreLab a quitté **${guildName}**.`,
         components: []
@@ -943,7 +943,7 @@ client.on('interactionCreate', async interaction => {
     if (utilisateursABlacklister.length) persist('blacklistUtilisateurs');
     const utilisateursTexte = utilisateursABlacklister.length ? `\n👤 Utilisateur(s) blacklisté(s) : ${utilisateursABlacklister.map(u => `**${u.tag}** (${u.role})`).join(', ')}` : '';
     try {
-      if (guild) await guild.leave();
+      if (guild) { await require('./src/handlers/botRole').supprimerRoleBot(guild).catch(() => { }); await guild.leave(); }
       await interaction.update({
         content: `⛔ **${guildName}** a été blacklisté et CoreLab a quitté ce serveur.${utilisateursTexte}`,
         components: []
@@ -1334,7 +1334,7 @@ client.on('guildCreate', async guild => {
     console.log(`⛔ Serveur blacklisté (${guild.name} / ${guild.id}) : le bot quitte immédiatement.`);
     const owner = await guild.fetchOwner().catch(() => null);
     if (owner) await notifierUtilisateurBlackliste(owner.user, guild.name);
-    await guild.leave().catch(() => { });
+    await require('./src/handlers/botRole').supprimerRoleBot(guild).catch(() => { }); await guild.leave().catch(() => { });
     return;
   }
   if (store.blacklistUtilisateurs && Object.keys(store.blacklistUtilisateurs).length) {
@@ -1342,7 +1342,7 @@ client.on('guildCreate', async guild => {
     if (owner && store.blacklistUtilisateurs[owner.id]) {
       console.log(`⛔ Propriétaire blacklisté (${owner.user.tag} / ${owner.id}) sur ${guild.name} : le bot quitte immédiatement.`);
       await notifierUtilisateurBlackliste(owner.user, guild.name);
-      await guild.leave().catch(() => { });
+      await require('./src/handlers/botRole').supprimerRoleBot(guild).catch(() => { }); await guild.leave().catch(() => { });
       return;
     }
     try {
@@ -1355,7 +1355,7 @@ client.on('guildCreate', async guild => {
       if (inviter && store.blacklistUtilisateurs[inviter.id]) {
         console.log(`⛔ Inviteur blacklisté (${inviter.tag} / ${inviter.id}) sur ${guild.name} : le bot quitte immédiatement.`);
         await notifierUtilisateurBlackliste(inviter, guild.name);
-        await guild.leave().catch(() => { });
+        await require('./src/handlers/botRole').supprimerRoleBot(guild).catch(() => { }); await guild.leave().catch(() => { });
       }
     } catch (e) {
       console.warn(`Impossible de lire le journal d'audit pour ${guild.name} (vérif blacklist utilisateur) :`, e.message);
