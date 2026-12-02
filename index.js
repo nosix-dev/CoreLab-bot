@@ -86,6 +86,9 @@ try {
       try { return require('./src/core/topggVotes').handleWebhook(req, res); }
       catch (e) { console.error('[TopGG] webhook :', e.message); res.writeHead(500); return res.end(); }
     }
+    // Vérification par puzzle (Activity Discord) : /activity/...
+    try { if (require('./src/core/captchaActivity').handle(req, res, { client })) return; }
+    catch (e) { console.error('[Captcha] activity :', e.message); }
     // Nouveau dashboard web : /panel/... (connexion Discord + réglages des serveurs)
     if (req.url.split('?')[0].startsWith('/panel')) {
       try {

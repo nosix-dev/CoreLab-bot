@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vérification</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;display:grid;place-items:center;padding:16px;background:radial-gradient(circle at 50% 0,#2a1409,#0e0d11 60%);color:#e9e7ee;font:14px/1.45 system-ui,sans-serif}
+main{width:100%;max-width:352px;padding:16px;border-radius:14px;background:#19181e;border:1px solid #2c2a33;text-align:center}
+h1{font-size:17px;text-align:left}
+.sub{text-align:left;color:#9b97a6;font-size:12px}
+ol{display:flex;gap:6px;list-style:none;padding:0;margin:12px 0}
+li{flex:1;border-top:3px solid #35323d;padding-top:4px;font-size:11px;color:#9b97a6}
+li.on{border-color:#e8510d;color:#fff}
+li.ok{border-color:#3ba55d}
+p{margin:10px 0}
+button{width:100%;padding:11px;margin-top:8px;border:0;border-radius:8px;background:#e8510d;color:#fff;font:600 14px system-ui;cursor:pointer}
+button.ghost{background:#26242d;color:#c9c6d1}
+button:disabled{opacity:.5;cursor:default}
+.stage{position:relative;width:320px;height:180px;margin:0 auto;border-radius:10px;overflow:hidden;user-select:none}
+.stage img{position:absolute;display:block;-webkit-user-drag:none}
+.track{position:relative;width:320px;height:42px;margin:10px auto 0;border-radius:10px;background:#26242d;color:#9b97a6;font-size:12px;line-height:42px}
+.knob{position:absolute;top:0;left:0;width:48px;height:42px;border-radius:10px;background:#e8510d;color:#fff;font-size:18px;cursor:grab;touch-action:none}
+.card{width:100%;border-radius:10px;display:block}
+@media(max-width:383px){body{padding:4px}main{padding:12px 4px}}
+.err{color:#ff7a7c}
+.small{font-size:11px;color:#8b8796}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Vérification</h1>
+  <div class="sub" id="server">CoreLab</div>
+  <ol id="steps"><li></li><li></li><li></li></ol>
+  <section id="view"><p>…</p></section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

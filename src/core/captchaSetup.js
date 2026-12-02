@@ -46,7 +46,7 @@ async function setupRoles(guild, user) {
     } catch (e) { return ko(400, 'discord', `Création du salon impossible : ${e.message}`); }
   }
   // Le salon de vérification : visible et lisible par les non vérifiés, mais sans pouvoir parler librement (le bot lit leur code).
-  await salon.permissionOverwrites.edit(nonVerifie, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: false, EmbedLinks: false }, { reason: raison }).catch(() => { });
+  await salon.permissionOverwrites.edit(nonVerifie, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: false, EmbedLinks: false, UseEmbeddedActivities: true }, { reason: raison }).catch(() => { });
   await salon.permissionOverwrites.edit(verifie, { ViewChannel: false }, { reason: raison }).catch(() => { });
 
   let regles = 0, echecs = 0;
@@ -78,10 +78,16 @@ async function publish(guild, user) {
   const salon = cfg.captcha_channel_id ? guild.channels.cache.get(String(cfg.captcha_channel_id)) : null;
   if (!salon || !salon.isTextBased?.()) return ko(400, 'invalid', 'Choisis et enregistre d’abord un salon de vérification.');
   if (!cfg.captcha_role_id) return ko(400, 'invalid', 'Choisis et enregistre d’abord le rôle avant vérification.');
+  const puzzle = cfg.captcha_mode === 'puzzle' && require('./captchaActivity').isAvailable();
+  // Mode puzzle : les non vérifiés doivent pouvoir ouvrir une Activity dans ce salon.
+  if (puzzle) {
+    const role = guild.roles.cache.get(String(cfg.captcha_role_id));
+    if (role) await salon.permissionOverwrites.edit(role, { UseEmbeddedActivities: true }).catch(() => { });
+  }
   const embed = new EmbedBuilder()
     .setTitle('🔐 Vérification')
     .setColor(0xE8510D)
-    .setDescription(`Bienvenue sur **${guild.name}** !\nPour accéder au serveur, clique sur **Me vérifier** : un code s'affiche dans ce salon, recopie-le exactement.`)
+    .setDescription(`Bienvenue sur **${guild.name}** !\nPour accéder au serveur, clique sur **Me vérifier** : ${puzzle ? 'une fenêtre s’ouvre, place la pièce du puzzle.' : 'un code s\'affiche dans ce salon, recopie-le exactement.'}`)
     .setFooter({ text: `${cfg.captcha_max_attempts || 3} essai(s) · ${cfg.captcha_timeout_minutes || 5} minute(s) pour répondre` });
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('protect_captcha_start').setLabel('Me vérifier').setEmoji('🔐').setStyle(ButtonStyle.Success));
   let msg;

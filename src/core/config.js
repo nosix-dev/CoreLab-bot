@@ -81,6 +81,7 @@ function obtenirConfigGuilde(idGuilde) {
             captcha_kick_on_fail: true,
             captcha_difficulty: 'standard',
             captcha_exempt_roles: [],
+            captcha_mode: 'code',
             tag_role_enabled: false,
             tag_role_id: null,
             signalement_enabled: false,
@@ -169,6 +170,7 @@ function obtenirConfigGuilde(idGuilde) {
     if (config.captcha_kick_on_fail === undefined) config.captcha_kick_on_fail = true;
     if (config.captcha_difficulty === undefined) config.captcha_difficulty = 'standard';
     if (config.captcha_exempt_roles === undefined) config.captcha_exempt_roles = [];
+    if (config.captcha_mode === undefined) config.captcha_mode = 'code';
     if (config.tag_role_enabled === undefined) config.tag_role_enabled = false;
     if (config.tag_role_id === undefined) config.tag_role_id = null;
     if (config.signalement_enabled === undefined) config.signalement_enabled = false;

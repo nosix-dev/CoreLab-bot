@@ -515,6 +515,7 @@ const MODULES = [
       CH('captcha_channel_id', 'Salon de vérification', { dep: 'captcha_enabled' }),
       RO('captcha_role_id', 'Rôle donné pendant la vérification', { dep: 'captcha_enabled' }),
       RO('captcha_verified_role_id', 'Rôle donné une fois vérifié', { dep: 'captcha_enabled' }),
+      S('captcha_mode', 'Type de captcha', 'code', O(['code', 'Code à recopier'], ['puzzle', 'Puzzle à glisser (Activity Discord)']), { dep: 'captcha_enabled' }),
       S('captcha_difficulty', 'Difficulté du défi', 'standard', O(['easy', 'Facile (4 lettres)'], ['standard', 'Standard (5 caractères)'], ['hard', 'Difficile (7 caractères)']), { dep: 'captcha_enabled' }),
       { key: 'captcha_exempt_roles', label: 'Rôles dispensés de vérification', type: 'roles', def: [], dep: 'captcha_enabled', hint: 'Ces membres n’ont pas de captcha à passer.' },
       N('captcha_timeout_minutes', 'Temps pour répondre (minutes)', 5, 1, 120, { dep: 'captcha_enabled' }),

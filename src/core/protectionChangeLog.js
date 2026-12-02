@@ -69,6 +69,7 @@ const TRACKED = {
   anti_ddos_voice_window_seconds: { kind: 'text', p: 'la **fenêtre de l\'Anti-DDoS vocal** (s)' },
   anti_ddos_voice_min_users: { kind: 'text', p: 'le **minimum d\'utilisateurs de l\'Anti-DDoS vocal**' },
   anti_ddos_voice_duration_minutes: { kind: 'text', p: 'la **durée de l\'alerte Anti-DDoS vocal** (min)' },
+  captcha_mode: { kind: 'text', p: 'le **type de Captcha**' },
   captcha_timeout_minutes: { kind: 'text', p: 'le **délai du Captcha** (min)' },
   captcha_max_attempts: { kind: 'text', p: 'les **tentatives max du Captcha**' },
   captcha_kick_on_fail: { kind: 'text', p: 'l\'**expulsion en cas d\'échec du Captcha**' },
