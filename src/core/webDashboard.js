@@ -1174,8 +1174,10 @@ async function route(req, res, { client }, url) {
     // Invitation du bot avec ajout automatique au serveur support (state fixe, lien statique)
     if (state === require('./supportJoin').STATE_SUPPORT && code) {
       const sj = require('./supportJoin');
+      console.log('[SupportJoin] callback reçu (guild_id=' + (url.searchParams.get('guild_id') || 'aucun') + ')');
       try {
-        const { guildId } = await sj.rejoindreSupport(client, { code, clientId: CLIENT_ID, secret: SECRET, redirect: REDIRECT });
+        const { guildId, userId, deja } = await sj.rejoindreSupport(client, { code, clientId: CLIENT_ID, secret: SECRET, redirect: REDIRECT });
+        console.log(`[SupportJoin] OK : ${userId} ${deja ? 'était déjà' : 'ajouté au'} serveur support (${guildId})`);
         return go(`https://discord.com/channels/${guildId}`);
       } catch (e) {
         console.error('[SupportJoin] ajout au serveur support impossible :', e.message);

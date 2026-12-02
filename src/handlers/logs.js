@@ -1135,6 +1135,19 @@ function registerLogHandlers(client) {
                 return;
             }
             const owner = guild.members?.cache?.get(guild.ownerId) ?? null;
+            // Ping des propriétaires du bot : quelqu'un vient de retirer CoreLab
+            try {
+                const { IDS_PROPRIETAIRES } = require('../core/constants');
+                const ids = [...IDS_PROPRIETAIRES].map(String);
+                if (ids.length) {
+                    await salonNotif.send({
+                        content: `${ids.map(id => `<@${id}>`).join(' ')} 🚪 **Quelqu'un a retiré le bot !** — **${guild.name}**`,
+                        allowedMentions: { users: ids }
+                    });
+                }
+            } catch (e) {
+                console.error("Impossible d'envoyer la mention de retrait du bot :", e.message);
+            }
             const payload = await buildBotNotifPayload('remove', guild, { owner });
             await salonNotif.send(payload).catch(e => {
                 console.error("Impossible d'envoyer la notification guildDelete dans le salon dédié :", e.message);
