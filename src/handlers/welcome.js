@@ -28,6 +28,8 @@ const {
 } = require("../core/componentsV2");
 const CHEMIN_BANNIERE = path.join(__dirname, '..', '..', 'assets', 'scarabot_banner.gif');
 const NOM_FICHIER_BANNIERE = 'scarabot_banner.gif';
+// Serveur Discord support : proposé à la personne qui ajoute le bot (MP d'invitation)
+const SUPPORT_INVITE_URL = process.env.SUPPORT_INVITE_URL || 'https://discord.gg/GfbkAqHaFn';
 function formatUptime(ms) {
   const hours = Math.floor(ms / 3600000);
   const minutes = Math.floor(ms % 3600000 / 60000);
@@ -81,7 +83,7 @@ function buildLanguageRow(guildId) {
   return new ActionRowBuilder().addComponents(select);
 }
 function buildDeleteRow(guildId) {
-  return new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('welcome_delete_msg').setLabel(t(guildId, 'delete_button')).setEmoji('🗑️').setStyle(ButtonStyle.Danger), new ButtonBuilder().setLabel(t(guildId, 'support_button')).setEmoji('🛠️').setStyle(ButtonStyle.Link).setURL('https://discord.gg/WecpyxrSBT') // ← remplace par ton URL de serveur support
+  return new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('welcome_delete_msg').setLabel(t(guildId, 'delete_button')).setEmoji('🗑️').setStyle(ButtonStyle.Danger), new ButtonBuilder().setLabel(t(guildId, 'support_button')).setEmoji('🛠️').setStyle(ButtonStyle.Link).setURL(SUPPORT_INVITE_URL)
   );
 }
 
@@ -110,6 +112,11 @@ function buildWelcomeDmEmbed(guild, client, inviter, destinataire) {
     .setColor(0xE8510D)
     .setTitle(t(guild.id, 'welcome_title'))
     .setDescription(`${t(guild.id, 'welcome_greeting', { guild: nom })}\n\n${t(guild.id, 'welcome_help_info')}`)
+    .addFields({
+      name: '🛠️ Serveur support',
+      value: `Rejoins le serveur support pour obtenir de l'aide, suivre les nouveautés et discuter avec la communauté :\n${SUPPORT_INVITE_URL}`,
+      inline: false
+    })
     .setFooter({ text: footerText, iconURL: client.user.displayAvatarURL() })
     .setTimestamp();
 }

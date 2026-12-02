@@ -48,7 +48,7 @@ async function execute(interaction, client) {
     .setColor(0xE8510D);
 
   const boutons = [
-    new ButtonBuilder().setLabel('Ajouter le bot').setEmoji('🚀').setStyle(ButtonStyle.Link).setURL(`https://discord.com/oauth2/authorize?client_id=${client.user.id}&permissions=8&integration_type=0&scope=bot%20applications.commands`)
+    new ButtonBuilder().setLabel('Ajouter le bot').setEmoji('🚀').setStyle(ButtonStyle.Link).setURL(require('../core/supportJoin').lienInvitationBot(client.user.id))
   ];
   if (LIEN_SITE) {
     boutons.push(new ButtonBuilder().setLabel('Site web').setEmoji('🌐').setStyle(ButtonStyle.Link).setURL(LIEN_SITE));

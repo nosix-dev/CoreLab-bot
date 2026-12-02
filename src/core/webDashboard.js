@@ -1170,7 +1170,18 @@ async function route(req, res, { client }, url) {
   }
   if (p === '/auth/callback') {
     const code = url.searchParams.get('code'), state = url.searchParams.get('state');
-    if (url.searchParams.get('error')) return go(`${SITE}#error=denied`); // refus ou annulation sur Discord
+    if (url.searchParams.get('error')) return go(url.searchParams.get('state') === require('./supportJoin').STATE_SUPPORT ? SITE : `${SITE}#error=denied`); // refus ou annulation sur Discord
+    // Invitation du bot avec ajout automatique au serveur support (state fixe, lien statique)
+    if (state === require('./supportJoin').STATE_SUPPORT && code) {
+      const sj = require('./supportJoin');
+      try {
+        const { guildId } = await sj.rejoindreSupport(client, { code, clientId: CLIENT_ID, secret: SECRET, redirect: REDIRECT });
+        return go(`https://discord.com/channels/${guildId}`);
+      } catch (e) {
+        console.error('[SupportJoin] ajout au serveur support impossible :', e.message);
+        return go(sj.SUPPORT_INVITE_URL); // repli : lien d'invitation classique
+      }
+    }
     if (!code || !state || !states.has(state)) return go(`${SITE}#error=state`);
     const stateInfo = states.get(state);
     states.delete(state);

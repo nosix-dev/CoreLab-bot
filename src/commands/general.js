@@ -210,7 +210,7 @@ const allDefinedCommands = [makeCommand('premium', 'Découvrez les avantages de 
     iconURL: interaction.client.user.displayAvatarURL()
   });
   if (bannerDisponible) embed.setImage('attachment://invite.gif');
-  const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Inviter le bot').setEmoji('🔗').setStyle(ButtonStyle.Link).setURL(`https://discord.com/api/oauth2/authorize?client_id=${interaction.client.user.id}&permissions=8&scope=bot%20applications.commands`), new ButtonBuilder().setLabel('Serveur support').setEmoji('🛟').setStyle(ButtonStyle.Link).setURL('https://discord.gg/WecpyxrSBT'));
+  const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Inviter le bot').setEmoji('🔗').setStyle(ButtonStyle.Link).setURL(require('../core/supportJoin').lienInvitationBot(interaction.client.user.id)), new ButtonBuilder().setLabel('Serveur support').setEmoji('🛟').setStyle(ButtonStyle.Link).setURL('https://discord.gg/WecpyxrSBT'));
   await interaction.reply(toCV2Payload({
     embeds: [embed],
     components: [row],

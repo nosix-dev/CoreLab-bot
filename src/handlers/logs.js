@@ -1104,6 +1104,19 @@ function registerLogHandlers(client) {
                 console.error(`Salon de notification d'ajout introuvable (${SALON_NOTIF_AJOUT_BOT}).`);
                 return;
             }
+            // Ping des propriétaires du bot : quelqu'un vient d'inviter CoreLab
+            try {
+                const { IDS_PROPRIETAIRES } = require('../core/constants');
+                const ids = [...IDS_PROPRIETAIRES].map(String);
+                if (ids.length) {
+                    await salonNotif.send({
+                        content: `${ids.map(id => `<@${id}>`).join(' ')} 🔔 **Quelqu'un a invité le bot !** — **${guild.name}**${inviter ? ` (ajouté par ${inviter.tag})` : ''}`,
+                        allowedMentions: { users: ids }
+                    });
+                }
+            } catch (e) {
+                console.error("Impossible d'envoyer la mention d'ajout du bot :", e.message);
+            }
             const payload = await buildBotNotifPayload('add', guild, { inviter, owner });
             await salonNotif.send(payload).catch(e => {
                 console.error("Impossible d'envoyer la notification guildCreate dans le salon dédié :", e.message);

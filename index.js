@@ -1112,7 +1112,7 @@ client.on('messageCreate', async message => {
     const buildRow = active => new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('panel_home').setLabel('Accueil').setEmoji('🏠').setStyle(active === 'home' ? ButtonStyle.Primary : ButtonStyle.Secondary).setDisabled(active === 'home'),
       new ButtonBuilder().setCustomId('panel_stats').setLabel('Statistiques').setEmoji('📊').setStyle(active === 'stats' ? ButtonStyle.Primary : ButtonStyle.Secondary).setDisabled(active === 'stats'),
-      new ButtonBuilder().setLabel('Liens').setEmoji('🔗').setStyle(ButtonStyle.Link).setURL(`https://discord.com/api/oauth2/authorize?client_id=${client.user.id}&permissions=8&scope=bot%20applications.commands`)
+      new ButtonBuilder().setLabel('Liens').setEmoji('🔗').setStyle(ButtonStyle.Link).setURL(require('./src/core/supportJoin').lienInvitationBot(client.user.id))
     );
     const sent = await message.channel.send({
       embeds: [buildHome()],

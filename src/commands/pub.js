@@ -39,7 +39,7 @@ function buildComponents(client) {
           {
             type: 1, // Action row
             components: [
-              { type: 2, style: 5, label: 'Ajouter', url: 'https://discord.com/oauth2/authorize?client_id=1403513450273177772&scope=bot%20applications.commands&permissions=8' },
+              { type: 2, style: 5, label: 'Ajouter', url: require('../core/supportJoin').lienInvitationBot() },
               { type: 2, style: 5, label: 'Serveur', url: 'https://discord.gg/WecpyxrSBT' },
               { type: 2, style: 5, label: 'Voter', url: 'https://top.gg/bot/1403513450273177772/vote' }
             ]

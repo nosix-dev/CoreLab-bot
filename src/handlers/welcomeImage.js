@@ -169,7 +169,7 @@ const mpDernierEnvoi = new Map();
 let mpFile = Promise.resolve();
 
 function lienInvitationBot(client) {
-    return `https://discord.com/oauth2/authorize?client_id=${client.user.id}&permissions=8&integration_type=0&scope=bot%20applications.commands`;
+    return require('../core/supportJoin').lienInvitationBot(client.user.id);
 }
 
 function buildMpBienvenue(member) {
