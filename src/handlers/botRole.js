@@ -1,7 +1,7 @@
 // ────────────────────────────────────────────────
 // botRole.js — Rôle dédié au bot, créé automatiquement
 // Crée (une seule fois par serveur) un rôle "🛡️〢CoreLab" avec la permission
-// Administrateur et la couleur orange (E8510D), puis le place tout en haut
+// Administrateur, la couleur orange (E8510D) et l'affichage séparé des membres en ligne (hoist), puis le place tout en haut
 // de la hiérarchie que le bot est autorisé à gérer (juste sous son propre
 // rôle le plus haut — Discord interdit à un membre de placer un rôle à une
 // position égale ou supérieure à son propre rôle le plus haut).
@@ -40,7 +40,7 @@ async function ensureBotRole(guild) {
                 name: BOT_ROLE_NAME,
                 color: BOT_ROLE_COLOR,
                 permissions: [PermissionFlagsBits.Administrator],
-                hoist: false,
+                hoist: true, // « Afficher les membres ayant ce rôle séparément des autres membres en ligne »
                 mentionable: false,
                 reason: 'Rôle du bot créé automatiquement (CoreLab)',
             });
@@ -50,6 +50,7 @@ async function ensureBotRole(guild) {
             const misesAJour = {};
             if (role.color !== BOT_ROLE_COLOR) misesAJour.color = BOT_ROLE_COLOR;
             if (!role.permissions.has(PermissionFlagsBits.Administrator)) misesAJour.permissions = [PermissionFlagsBits.Administrator];
+            if (!role.hoist) misesAJour.hoist = true;
             if (Object.keys(misesAJour).length) {
                 role = await role.edit(misesAJour).catch(() => role);
             }
@@ -111,6 +112,26 @@ async function ensureBotRole(guild) {
     }
 }
 
+// Supprime le rôle du bot (à appeler AVANT guild.leave() quand le départ vient du bot lui-même).
+// Impossible pour une expulsion faite par un humain : Discord n'envoie aucun signal avant,
+// et une fois expulsé le bot n'a plus aucun accès au serveur.
+async function supprimerRoleBot(guild) {
+    try {
+        const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+        if (!me?.permissions.has(PermissionFlagsBits.ManageRoles)) return false;
+        const roles = guild.roles.cache.filter(r => r.name === BOT_ROLE_NAME || r.name === ANCIEN_BOT_ROLE_NAME);
+        for (const role of roles.values()) {
+            await role.delete('Départ du bot : suppression du rôle CoreLab').catch(e => {
+                console.warn(`Impossible de supprimer le rôle ${role.name} sur ${guild.name} :`, e.message);
+            });
+        }
+        return roles.size > 0;
+    } catch (e) {
+        console.error(`Erreur suppression du rôle du bot sur ${guild.name} :`, e.message);
+        return false;
+    }
+}
+
 // À appeler une fois au démarrage (event 'ready') pour rattraper les serveurs
 // où le rôle n'existe pas encore (installation de ce système sur un bot déjà en ligne).
 async function synchroniserRoleAuDemarrage(client) {
@@ -131,4 +152,4 @@ function registerBotRoleHandler(client) {
     console.log(`✅  Système de rôle automatique du bot (${BOT_ROLE_NAME}) initialisé.`);
 }
 
-module.exports = { registerBotRoleHandler, synchroniserRoleAuDemarrage, ensureBotRole, BOT_ROLE_NAME };
+module.exports = { registerBotRoleHandler, synchroniserRoleAuDemarrage, ensureBotRole, supprimerRoleBot, BOT_ROLE_NAME };
