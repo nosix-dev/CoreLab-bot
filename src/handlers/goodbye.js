@@ -15,7 +15,7 @@ const {
 } = require('discord.js');
 const { getGuildConfig } = require('../core/config');
 const { buildLinkButtonsSections } = require('../core/linkButtons');
-const { renderWelcomeCard } = require('../core/glassEmbed');
+const { renderWelcomeCard } = require('../core/welcomeCard');
 
 const SUPPORTED_IMAGE_EXTENSIONS = ['gif', 'png', 'jpg', 'jpeg', 'webp'];
 
@@ -58,7 +58,7 @@ function applyPlaceholders(text, member) {
 // Construit le message d'au revoir en Components V2 (même look que la bienvenue) :
 // titre, séparateur, section message + avatar du membre, lignes de boutons, grande image en bas.
 // includeImage=false permet de reconstruire sans image si l'envoi échoue (payload trop lourd).
-function buildGoodbyeContainer(member, { includeImage = true, glassBuffer = null } = {}) {
+function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null } = {}) {
     const cfg = getGuildConfig(member.guild.id);
     const appearance = cfg.goodbye_appearance || {};
     // Style « classique » (Premium) : on ignore l'image de bannière et on garde la carte générée
@@ -94,11 +94,11 @@ function buildGoodbyeContainer(member, { includeImage = true, glassBuffer = null
         for (const row of rows) container.addActionRowComponents(row);
     }
 
-    // Grande image en bas : image personnalisée du serveur, sinon carte « verre fumé » générée
+    // Grande image en bas : image personnalisée du serveur, sinon carte générée par le bot
     let attachment = null;
-    if (!found && glassBuffer) {
+    if (!found && cardBuffer) {
         const fileName = `goodbye_${Date.now().toString(36)}.png`;
-        attachment = new AttachmentBuilder(glassBuffer, { name: fileName });
+        attachment = new AttachmentBuilder(cardBuffer, { name: fileName });
         container.addSeparatorComponents(separator());
         container.addMediaGalleryComponents(
             new MediaGalleryBuilder().addItems(
@@ -130,9 +130,9 @@ function registerGoodbyeHandler(client) {
             const channel = member.guild.channels.cache.get(String(channelId));
             if (!channel?.isTextBased?.()) return;
 
-            let glassBuffer = null;
+            let cardBuffer = null;
             if (cfg.goodbye_appearance?.cardStyle === 'classique' || !findGoodbyeImageFile(member.guild.id)) {
-                glassBuffer = await renderWelcomeCard({
+                cardBuffer = await renderWelcomeCard({
                     guildId: member.guild.id,
                     kind: 'goodbye',
                     username: member.displayName || member.user.username,
@@ -142,9 +142,9 @@ function registerGoodbyeHandler(client) {
                     card: cfg.goodbye_card,
                     createdTs: member.user.createdTimestamp,
                     joinedTs: member.joinedTimestamp
-                }).catch(e => { console.error('Carte d\'au revoir (verre) impossible :', e.message); return null; });
+                }).catch(e => { console.error('Carte d\'au revoir impossible :', e.message); return null; });
             }
-            const { container, attachment } = buildGoodbyeContainer(member, { glassBuffer });
+            const { container, attachment } = buildGoodbyeContainer(member, { cardBuffer });
             try {
                 await channel.send({
                     components: [container],

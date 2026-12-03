@@ -2,7 +2,7 @@
 
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const battle = require('../handlers/cardBattle');
-const { glassPayload } = require('../core/glassEmbed');
+const { toCV2Payload } = require('../core/componentsV2');
 
 const data = new SlashCommandBuilder()
   .setName('poke-fight')
@@ -41,8 +41,7 @@ async function execute(interaction) {
   else if (sub === 'leaderboard') embed = battle.embedClassement(interaction.guild);
   else embed = battle.embedRegles();
 
-  const payload = await glassPayload({ embeds: [embed], allowedMentions: { parse: [] } },
-    { guild: interaction.guild, client: interaction.client, badge: 'POKÉ-FIGHT', avatar });
+  const payload = toCV2Payload({ embeds: [embed], allowedMentions: { parse: [] } });
   if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
   return interaction.reply(payload);
 }

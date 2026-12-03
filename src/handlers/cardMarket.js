@@ -28,7 +28,6 @@ const cg = require('../core/cardGame');
 const { getItem, getRarity } = require('../core/collectionItems');
 const { getCardImage } = require('../core/pokemonCards');
 const { toCV2Payload } = require('../core/componentsV2');
-const { glassPayload } = require('../core/glassEmbed');
 
 const COULEUR = 0xE8510D;
 const EPH = MessageFlags.Ephemeral;
@@ -124,11 +123,9 @@ function boutons(gid, l) {
   return [row];
 }
 
-// Annonces en cartes « verre fumé » (async : rendu image). edit = true quand on modifie un message existant.
-const payloadAnnonce = (gid, l, edit = false) => glassPayload({ embeds: [embedAnnonce(gid, l)], components: boutons(gid, l), allowedMentions: PAS_DE_PING },
-  { guildId: gid, badge: l.type === 'fixe' ? 'MARCHÉ · VENTE' : 'MARCHÉ · ENCHÈRE', thumbSquare: true, update: edit });
-const payloadFinal = (gid, l, final) => glassPayload({ embeds: [embedAnnonce(gid, l, final)], components: [], allowedMentions: PAS_DE_PING },
-  { guildId: gid, badge: 'MARCHÉ · TERMINÉ', thumbSquare: true, update: true });
+// Annonces du marché. edit = true quand on modifie un message existant.
+const payloadAnnonce = (gid, l, edit = false) => toCV2Payload({ embeds: [embedAnnonce(gid, l)], components: boutons(gid, l), allowedMentions: PAS_DE_PING });
+const payloadFinal = (gid, l, final) => toCV2Payload({ embeds: [embedAnnonce(gid, l, final)], components: [], allowedMentions: PAS_DE_PING });
 
 async function recupererMessage(client, l) {
   try {

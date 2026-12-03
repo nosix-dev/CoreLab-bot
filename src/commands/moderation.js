@@ -24,7 +24,6 @@ const {
 const {
   toCV2Payload
 } = require("../core/componentsV2");
-const { glassPayload } = require('../core/glassEmbed');
 async function sendInfraction(guild, type, member, moderator, reason) {
   if (type !== 'Warn') require('../core/sanctionsLog').enregistrer(guild.id, { type: type.toLowerCase(), member, moderator, reason });
   const icons = {
@@ -67,9 +66,9 @@ async function sendInfraction(guild, type, member, moderator, reason) {
   const cfg = getGuildConfig(guild.id);
   const infractionChannel = cfg.infraction_channel_id ? guild.channels.cache.get(cfg.infraction_channel_id) : null;
   if (infractionChannel) {
-    await infractionChannel.send(await glassPayload({
+    await infractionChannel.send(toCV2Payload({
       embeds: [embed]
-    }, { guild, badge: `SANCTION · ${(labels[type] || type).toUpperCase()}` })).catch(() => {});
+    })).catch(() => {});
   } else {
     await sendLog(guild, embed, 'log_sanctions');
   }
@@ -89,12 +88,12 @@ const kick = {
       flags: MessageFlags.Ephemeral
     });
     try {
-      await member.send(await glassPayload({
+      await member.send(toCV2Payload({
         embeds: [new EmbedBuilder().setTitle('👢 Vous avez été expulsé').setDescription(`Vous avez été **expulsé** du serveur **${interaction.guild.name}**.`).addFields({
           name: 'Raison',
           value: reason
         }).setColor(0xffa500)]
-      }, { guild: interaction.guild, badge: 'SANCTION · EXPULSION' }));
+      }));
     } catch (_) {}
     await member.kick(reason);
     await sendInfraction(interaction.guild, 'Kick', member, interaction.user, reason);
@@ -116,12 +115,12 @@ const ban = {
       flags: MessageFlags.Ephemeral
     });
     try {
-      await member.send(await glassPayload({
+      await member.send(toCV2Payload({
         embeds: [new EmbedBuilder().setTitle('🚫 Vous avez été banni').setDescription(`Vous avez été **banni** du serveur **${interaction.guild.name}**.`).addFields({
           name: 'Raison',
           value: reason
         }).setColor(0xff0000)]
-      }, { guild: interaction.guild, badge: 'SANCTION · BANNISSEMENT' }));
+      }));
     } catch (_) {}
     await member.ban({
       reason
@@ -168,10 +167,10 @@ const warninfos = {
     });
     const lines = warns.map((w, i) => `\`${i + 1}\` ${w.reason} — <t:${Math.floor(new Date(w.date).getTime() / 1000)}:R>`);
     const embed = new EmbedBuilder().setTitle(`Avertissements de ${member.user.username}`).setDescription(lines.join('\n')).setColor(0xffa500);
-    await interaction.reply(await glassPayload({
+    await interaction.reply(toCV2Payload({
       embeds: [embed],
       flags: MessageFlags.Ephemeral
-    }, { guild: interaction.guild, client: interaction.client, badge: 'AVERTISSEMENTS', avatar: member.user.displayAvatarURL({ extension: 'png', size: 256 }) }));
+    }));
   }
 };
 

@@ -28,7 +28,6 @@ const cg = require('../core/cardGame');
 const { getRarity } = require('../core/collectionItems');
 const { getCardImage } = require('../core/pokemonCards');
 const { toCV2Payload, containerFromEmbed } = require('../core/componentsV2');
-const { glassPayload } = require('../core/glassEmbed');
 
 const COULEUR = 0xE8510D;
 const PAS_DE_PING = { parse: [] };
@@ -187,8 +186,7 @@ async function lancerDefi(interaction) {
     new ButtonBuilder().setCustomId('cbd_ok').setLabel('Accepter').setEmoji('⚔️').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId('cbd_no').setLabel('Refuser').setEmoji('✖️').setStyle(ButtonStyle.Danger),
   );
-  await interaction.reply(await glassPayload({ embeds: [embedDefi], components: [ligneDefi], allowedMentions: { users: [cible.id] } },
-    { guild: interaction.guild, client: interaction.client, badge: 'POKÉ-FIGHT', versus: [auteur, cible], versusIcon: '⚔️' }));
+  await interaction.reply(toCV2Payload({ embeds: [embedDefi], components: [ligneDefi], allowedMentions: { users: [cible.id] } }));
   const msg = await interaction.fetchReply();
 
   const col = msg.createMessageComponentCollector({ time: DELAI_DEFI });
@@ -207,8 +205,7 @@ async function lancerDefi(interaction) {
     liberer();
     const e = new EmbedBuilder().setColor(COULEUR).setTitle('⚔️ Défi de combat de cartes')
       .setDescription(decision === 'no' ? `✖️ Le défi a été refusé ou annulé.` : `⌛ ${cible} n'a pas répondu : défi expiré.`);
-    msg.edit(await glassPayload({ embeds: [e], components: [] },
-      { guild: msg.guild, client: msg.client, badge: 'POKÉ-FIGHT', versus: [auteur, cible], versusIcon: decision === 'no' ? '✖️' : '⌛', update: true })).catch(() => { });
+    msg.edit(toCV2Payload({ embeds: [e], components: [] })).catch(() => { });
   });
 }
 

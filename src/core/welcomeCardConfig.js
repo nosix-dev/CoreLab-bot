@@ -1,15 +1,15 @@
 'use strict';
 
 // ─────────────────────────────────────────────────────────────────────────
-// Éditeur de la carte de bienvenue / au revoir par défaut (image « verre fumé »).
+// Éditeur de la carte de bienvenue / au revoir par défaut (image générée par le bot).
 // Ouvert depuis le bouton « 🎨 Carte » du panneau /settings → Premium.
 //
 // Tout est modifiable : titre, sous-titre, étiquettes des pastilles (ou masquées avec « - »),
 // style clair / sombre, couleurs (accent, fond, texte, pseudo, titre, sous-titre, pastilles, contour d'avatar),
 // avatar (forme, taille, côté, contour), mise en page (hauteur, coins, taille du pseudo, format des dates),
-// pastille libre, pied de carte, image de fond (assombrissement, flou, opacité du verre).
+// pastille libre, pied de carte, image de fond (assombrissement, flou, opacité du panneau).
 // Les réglages sont stockés dans cfg.welcome_card / cfg.goodbye_card.
-// Rendu : renderWelcomeCard() dans core/glassEmbed.js.
+// Rendu : renderWelcomeCard() dans core/welcomeCard.js.
 // ─────────────────────────────────────────────────────────────────────────
 
 const fs = require('fs');
@@ -29,7 +29,7 @@ const {
 } = require('discord.js');
 const { getGuildConfig } = require('./config');
 const { persist } = require('./data');
-const { renderWelcomeCard, findCardBackground, CARD_BG_DIR, CARD_BG_EXTS } = require('./glassEmbed');
+const { renderWelcomeCard, findCardBackground, CARD_BG_DIR, CARD_BG_EXTS } = require('./welcomeCard');
 
 const MAX_BG_SIZE = 8 * 1024 * 1024; // 8 Mo
 const PANEL_TIMEOUT_MS = 10 * 60 * 1000;
@@ -38,7 +38,11 @@ const HEX_RE = /^#?([0-9a-f]{6})$/i;
 function keyFor(kind) { return kind === 'goodbye' ? 'goodbye_card' : 'welcome_card'; }
 
 function getCard(guildId, kind) {
-  return getGuildConfig(guildId)[keyFor(kind)] || {};
+  const card = getGuildConfig(guildId)[keyFor(kind)] || {};
+  // anciens serveurs : l'opacité du panneau était enregistrée sous un autre nom
+  const old = 'glassOpacity';
+  if (card[old] !== undefined && card.panelOpacity === undefined) return { ...card, panelOpacity: card[old] };
+  return card;
 }
 
 function patchCard(guildId, kind, patch) {
@@ -73,11 +77,11 @@ function summary(guildId, kind) {
     `**Textes** — titre : ${val(c.title)} · sous-titre : ${val(c.subtitle)}`,
     `Pastilles — n° de membre : ${val(c.pillMember)} · compte créé : ${val(c.pillCreated)}${kind === 'goodbye' ? ` · arrivé le : ${val(c.pillJoined)}` : ''}`,
     `**Pastille libre** — ${c.customPillValue ? `${val(c.customPillLabel, 'sans titre')} → ${val(c.customPillValue)}` : 'aucune'} · **Pied de carte** — ${val(c.footer, 'aucun')}`,
-    `**Style** — ${c.style === 'sombre' ? 'sombre (verre fumé)' : 'clair'} · accent : ${val(c.accent)} · fond : ${val(c.bg)} · texte : ${val(c.textColor)}`,
+    `**Style** — ${c.style === 'sombre' ? 'sombre' : 'clair'} · accent : ${val(c.accent)} · fond : ${val(c.bg)} · texte : ${val(c.textColor)}`,
     `**Couleurs détaillées** — pseudo : ${val(c.nameColor)} · titre : ${val(c.titleColor)} · sous-titre : ${val(c.subColor)} · pastilles : ${val(c.pillBg)} · contour avatar : ${val(c.ringColor)}`,
     `**Avatar** — ${c.hideAvatar ? 'masqué' : `${pick(c.avatarShape, { arrondi: 'carré arrondi', carre: 'carré' }, 'rond')} · ${pick(c.avatarSize, { petit: 'petit', grand: 'grand' }, 'taille normale')} · à ${c.avatarPos === 'droite' ? 'droite' : 'gauche'} · contour ${c.avatarRing === false ? 'masqué' : 'affiché'}`}`,
     `**Mise en page** — hauteur : ${pick(c.height, { compacte: 'compacte', haute: 'haute' }, 'normale')} · coins : ${pick(c.radius, { carre: 'carrés', leger: 'légers', rond: 'très arrondis' }, 'normaux')} · pseudo : ${pick(c.nameSize, { petit: 'petit', moyen: 'moyen', enorme: 'énorme' }, 'grand')} · dates : ${c.dateFormat === 'texte' ? '12 janv. 2026' : '12/01/2026'}`,
-    `**Fond** — image : ${bg ? `✅ (${bg.ext})` : 'aucune'} · assombrissement : ${pct(c.bgDim)} · flou : ${pct(c.bgBlur, '')} · opacité du verre : ${pct(c.glassOpacity)}`,
+    `**Fond** — image : ${bg ? `✅ (${bg.ext})` : 'aucune'} · assombrissement : ${pct(c.bgDim)} · flou : ${pct(c.bgBlur, '')} · opacité du panneau : ${pct(c.panelOpacity)}`,
     '👁️ L\'aperçu ci-dessous se met à jour automatiquement après chaque modification.',
     '',
     'Variables dans les textes : `{user.name}` `{server.name}` `{server.member_count}`',
@@ -230,7 +234,7 @@ async function openCardEditor(i, kind) {
         modal.addLabelComponents(
           selectLabel('style', 'Style', [
             { label: 'Clair', value: 'clair' },
-            { label: 'Sombre (verre fumé)', value: 'sombre' }
+            { label: 'Sombre', value: 'sombre' }
           ], card.style || 'clair'),
           textInput('accent', 'Couleur d\'accent (hex)', card.accent, { max: 7, placeholder: 'Ex : 5865F2', desc: 'Halo du fond en style sombre · vide = inchangé · auto = défaut' }),
           textInput('bg', 'Couleur de fond (hex)', card.bg, { max: 7, placeholder: 'Ex : 101820', desc: 'Remplace le dégradé · vide = inchangé · auto = défaut' }),
@@ -367,17 +371,17 @@ async function openCardEditor(i, kind) {
         const sub = await askModal('bgsetmodal', 'Réglages du fond', [
           textInput('bgDim', 'Assombrissement de l\'image (0-90)', card.bgDim, { max: 3, placeholder: 'Ex : 40', desc: 'Pour que le texte reste lisible · vide = inchangé · auto = défaut' }),
           textInput('bgBlur', 'Flou de l\'image (0-30)', card.bgBlur, { max: 3, placeholder: 'Ex : 8', desc: '0 = net · vide = inchangé · auto = défaut' }),
-          textInput('glassOpacity', 'Opacité du verre (0-100)', card.glassOpacity, { max: 3, placeholder: 'Ex : 55', desc: '0 = transparent, 100 = opaque · vide = inchangé · auto = défaut' })
+          textInput('panelOpacity', 'Opacité du panneau (0-100)', card.panelOpacity, { max: 3, placeholder: 'Ex : 55', desc: '0 = transparent, 100 = opaque · vide = inchangé · auto = défaut' })
         ]);
         if (!sub) return;
         const dim = readNum(sub.fields, 'bgDim', 0, 90);
         const blur = readNum(sub.fields, 'bgBlur', 0, 30);
-        const op = readNum(sub.fields, 'glassOpacity', 0, 100);
+        const op = readNum(sub.fields, 'panelOpacity', 0, 100);
         if (dim === false || blur === false || op === false) {
           return sub.reply({ content: '❌ Valeur invalide. Utilise des nombres, ex. : `40`.', flags: MessageFlags.Ephemeral });
         }
         // 0 ne doit pas être traité comme « vide » par patchCard : on garde le nombre tel quel
-        patchCard(guildId, kind, { bgDim: dim, bgBlur: blur, glassOpacity: op });
+        patchCard(guildId, kind, { bgDim: dim, bgBlur: blur, panelOpacity: op });
         await sub.reply({ content: '✅ Réglages du fond enregistrés.', flags: MessageFlags.Ephemeral });
         return refresh();
       }

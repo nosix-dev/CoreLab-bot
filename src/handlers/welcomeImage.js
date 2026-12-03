@@ -19,7 +19,7 @@ const {
 } = require('discord.js');
 const { getGuildConfig } = require('../core/config');
 const { buildLinkButtonsSections } = require('../core/linkButtons');
-const { renderWelcomeCard } = require('../core/glassEmbed');
+const { renderWelcomeCard } = require('../core/welcomeCard');
 
 const SUPPORTED_IMAGE_EXTENSIONS = ['gif', 'png', 'jpg', 'jpeg', 'webp'];
 
@@ -79,7 +79,7 @@ function salonRef(guild, id) {
 //     ├─ séparateur
 //     └─ grande image/bannière en bas (media gallery)
 // includeImage=false permet de reconstruire sans image si l'envoi échoue (payload trop lourd).
-function buildWelcomeContainer(member, { includeImage = true, glassBuffer = null } = {}) {
+function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null } = {}) {
     const cfg = getGuildConfig(member.guild.id);
     const appearance = cfg.welcome_appearance || {};
     // Style « classique » (Premium) : on ignore l'image de bannière et on garde la carte générée
@@ -124,11 +124,11 @@ function buildWelcomeContainer(member, { includeImage = true, glassBuffer = null
         for (const row of rows) container.addActionRowComponents(row);
     }
 
-    // Grande image en bas : image personnalisée du serveur, sinon carte « verre fumé » générée
+    // Grande image en bas : image personnalisée du serveur, sinon carte générée par le bot
     let attachment = null;
-    if (!found && glassBuffer) {
+    if (!found && cardBuffer) {
         const fileName = `welcome_${Date.now().toString(36)}.png`;
-        attachment = new AttachmentBuilder(glassBuffer, { name: fileName });
+        attachment = new AttachmentBuilder(cardBuffer, { name: fileName });
         container.addSeparatorComponents(separator());
         container.addMediaGalleryComponents(
             new MediaGalleryBuilder().addItems(
@@ -223,10 +223,10 @@ function registerWelcomeImageHandler(client) {
             const channel = member.guild.channels.cache.get(String(channelId));
             if (!channel?.isTextBased?.()) return;
 
-            // Pas d'image perso → carte de bienvenue en verre fumé (avatar, n° de membre, ancienneté du compte)
-            let glassBuffer = null;
+            // Pas d'image perso → carte de bienvenue générée par le bot (avatar, n° de membre, ancienneté du compte)
+            let cardBuffer = null;
             if (cfg.welcome_appearance?.cardStyle === 'classique' || !findWelcomeImageFile(member.guild.id)) {
-                glassBuffer = await renderWelcomeCard({
+                cardBuffer = await renderWelcomeCard({
                     guildId: member.guild.id,
                     kind: 'welcome',
                     username: member.displayName || member.user.username,
@@ -235,9 +235,9 @@ function registerWelcomeImageHandler(client) {
                     memberCount: cfg.welcome_appearance?.showMemberCount === false ? undefined : member.guild.memberCount,
                     card: cfg.welcome_card,
                     createdTs: member.user.createdTimestamp
-                }).catch(e => { console.error('Carte de bienvenue (verre) impossible :', e.message); return null; });
+                }).catch(e => { console.error('Carte de bienvenue impossible :', e.message); return null; });
             }
-            const { container, attachment } = buildWelcomeContainer(member, { glassBuffer });
+            const { container, attachment } = buildWelcomeContainer(member, { cardBuffer });
             try {
                 await channel.send({
                     components: [container],

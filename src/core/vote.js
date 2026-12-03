@@ -12,7 +12,6 @@ const {
 const {
   toCV2Payload
 } = require("./componentsV2");
-const { glassPayload } = require('./glassEmbed');
 const COULEUR_DEFAUT = 0xE8510D;
 const EMOJIS_OPTIONS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣'];
 const MAX_OPTIONS = 8;
@@ -83,8 +82,8 @@ function construireEmbedsSondage(sondage) {
   }
   return embeds;
 }
-// Version « carte verre fumé » : une pastille + barre de progression par option (image = 1re image du sondage)
-function construireEmbedGlassSondage(sondage) {
+// Embed du sondage : une ligne + barre de progression par option (image = 1re image du sondage)
+function construireEmbedSondage(sondage) {
   const totalVotes = sondage.options.reduce((s, o) => s + o.voters.length, 0);
   const couleur = sondage.couleur ?? COULEUR_DEFAUT;
   const embed = new EmbedBuilder().setTitle(sondage.titre || `📊 ${sondage.question}`).setColor(couleur);
@@ -121,10 +120,10 @@ async function fermerSondage(guildId, pollId, message) {
   sondage.ferme = true;
   sauvegarderSondage(guildId, pollId, sondage);
   try {
-    await message.edit(await glassPayload({
-      embeds: [construireEmbedGlassSondage(sondage)],
+    await message.edit(toCV2Payload({
+      embeds: [construireEmbedSondage(sondage)],
       components: construireLignesBoutons(sondage, pollId)
-    }, { guildId, client: message.client, badge: sondage.ferme ? 'SONDAGE · CLOS' : 'SONDAGE', update: true }));
+    }));
   } catch (erreur) {
     console.error('[Vote] Erreur clôture sondage :', erreur.message);
   }
@@ -188,10 +187,10 @@ async function gererBoutonVote(interaction) {
   try {
     // Le rendu de la carte peut dépasser 3 s la 1re fois (images) : on accuse réception d'abord.
     await interaction.deferUpdate();
-    await interaction.editReply(await glassPayload({
-      embeds: [construireEmbedGlassSondage(sondage)],
+    await interaction.editReply(toCV2Payload({
+      embeds: [construireEmbedSondage(sondage)],
       components: construireLignesBoutons(sondage, pollId)
-    }, { guildId, client: interaction.client, badge: 'SONDAGE', update: true }));
+    }));
     await interaction.followUp({
       content: messageRetour,
       flags: MessageFlags.Ephemeral
@@ -222,7 +221,7 @@ module.exports = {
   obtenirSondage,
   sauvegarderSondage,
   construireEmbedsSondage,
-  construireEmbedGlassSondage,
+  construireEmbedSondage,
   construireLignesBoutons,
   fermerSondage,
   routeVoteInteraction,

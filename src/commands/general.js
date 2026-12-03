@@ -1656,14 +1656,11 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
       });
     }
   }
-  // Carte « verre fumé » : suggestion + avatar de l'auteur (1re image en bannière, les suivantes en pièces jointes)
+  // Suggestion (1re image en bannière, les suivantes en pièces jointes)
   const suggestionEmbed = new EmbedBuilder().setTitle('💡 Suggestion').setDescription(suggestion).setColor(0xE8510D)
     .setFooter({ text: `Proposée par ${interaction.member?.displayName || interaction.user.username}` }).setTimestamp();
   if (images[0]) suggestionEmbed.setImage(images[0].url);
-  await channel.send(await require('../core/glassEmbed').glassPayload({ embeds: [suggestionEmbed] }, {
-    guild: interaction.guild, client: interaction.client, badge: 'SUGGESTION',
-    avatar: interaction.user.displayAvatarURL({ extension: 'png', size: 256 })
-  }));
+  await channel.send(require('../core/componentsV2').toCV2Payload({ embeds: [suggestionEmbed] }));
   if (images.length > 1) {
     await channel.send({ files: images.slice(1).map(img => ({ attachment: img.url, name: img.name })) }).catch(() => { });
   }

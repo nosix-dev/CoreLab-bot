@@ -10,7 +10,6 @@ const {
   MessageFlags,
 } = require('discord.js');
 const { toCV2Payload } = require('../core/componentsV2');
-const { glassPayload } = require('../core/glassEmbed');
 const store = require('../core/communityStore');
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -71,15 +70,15 @@ function ligneBoutons(post, desactive = false) {
   );
 }
 
-// Carte « verre fumé » de l'annonce (async : rendu image). edit = true quand on modifie un message existant.
+// Message de l'annonce. edit = true quand on modifie un message existant.
 function payloadAnnonce(post, guild, extra = {}, edit = false) {
   const fini = post.statut !== 'ouvert';
-  return glassPayload({
+  return toCV2Payload({
     embeds: [embedAnnonce(post)],
     components: fini ? [] : [ligneBoutons(post)],
     allowedMentions: PAS_DE_PING,
     ...extra,
-  }, { guild, client: guild && guild.client, badge: 'LFG', update: edit });
+  });
 }
 
 // Boutons : on accuse réception tout de suite (le rendu de la carte peut prendre un instant)
@@ -166,17 +165,17 @@ async function liste(interaction) {
   const cfg = store.lfg(interaction.guild.id);
   const ouvertes = Object.values(cfg.posts).filter(p => p.statut === 'ouvert').sort((a, b) => a.expireLe - b.expireLe);
   if (!ouvertes.length) {
-    return interaction.reply(await glassPayload({ embeds: [emb('🎮 Annonces ouvertes', 'Aucune annonce pour le moment. Lance-en une avec `/lfg create` !')], ephemeral: true }, { guild: interaction.guild, client: interaction.client, badge: 'LFG' }));
+    return interaction.reply(toCV2Payload({ embeds: [emb('🎮 Annonces ouvertes', 'Aucune annonce pour le moment. Lance-en une avec `/lfg create` !')], ephemeral: true }));
   }
   const lignes = ouvertes.slice(0, 15).map(p => {
     const lien = `https://discord.com/channels/${interaction.guild.id}/${p.channelId}/${p.messageId}`;
     return `**${p.jeu}** — ${p.joueurs.length}/${p.places} • <@${p.auteurId}> • [voir l'annonce](${lien})`;
   });
-  return interaction.reply(await glassPayload({
+  return interaction.reply(toCV2Payload({
     embeds: [emb(`🎮 Annonces ouvertes (${ouvertes.length})`, lignes.join('\n'))],
     ephemeral: true,
     allowedMentions: PAS_DE_PING,
-  }, { guild: interaction.guild, client: interaction.client, badge: 'LFG' }));
+  }));
 }
 
 async function annuler(interaction) {
@@ -245,8 +244,7 @@ async function boutonLfg(interaction) {
   const cfg = store.lfg(guild.id);
   const post = cfg.posts[postId];
   if (!post || post.statut !== 'ouvert') {
-    return interaction.update(await glassPayload({ embeds: [embedAnnonce({ ...(post || { jeu: '?', joueurs: [], places: 0, auteurId: '0', expireLe: 0 }), statut: post?.statut || 'ferme' })], components: [], allowedMentions: PAS_DE_PING },
-      { guild, client: interaction.client, badge: 'LFG', update: true })).catch(() => {});
+    return interaction.update(toCV2Payload({ embeds: [embedAnnonce({ ...(post || { jeu: '?', joueurs: [], places: 0, auteurId: '0', expireLe: 0 }), statut: post?.statut || 'ferme' })], components: [], allowedMentions: PAS_DE_PING })).catch(() => {});
   }
   const uid = interaction.user.id;
 

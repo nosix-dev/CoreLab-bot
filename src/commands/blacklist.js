@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { dossierPersistant, fichierPersistant } = require('../core/persistentPath');
 const { sendLog } = require('../core/utils');
-const { glassPayload } = require('../core/glassEmbed');
+const { toCV2Payload } = require('../core/componentsV2');
 
 const kv = require('../core/db');
 const NOM = 'blacklist_members.json';
@@ -30,16 +30,16 @@ function save() {
 }
 const list = guildId => data[guildId] || (data[guildId] = {});
 
-// MP « Vous avez été banni » (même carte verre fumé que /ban). À envoyer AVANT le ban.
+// MP « Vous avez été banni » (même présentation que /ban). À envoyer AVANT le ban.
 async function sendBanDm(user, guild, reason) {
   if (!user) return;
   try {
-    await user.send(await glassPayload({
+    await user.send(toCV2Payload({
       embeds: [new EmbedBuilder().setTitle('🚫 Vous avez été banni')
         .setDescription(`Vous avez été **banni** du serveur **${guild.name}**.`)
         .addFields({ name: 'Raison', value: reason || 'Aucune' })
         .setColor(0xff0000)]
-    }, { guild, badge: 'SANCTION · BANNISSEMENT' }));
+    }));
   } catch (_) { /* MP fermés ou aucun serveur en commun */ }
 }
 

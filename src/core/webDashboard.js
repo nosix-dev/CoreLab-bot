@@ -104,7 +104,7 @@ const HONEYPOT_ACTIONS = O(
 const LANGS = O(['fr', 'Français'], ['en', 'English'], ['es', 'Español'], ['de', 'Deutsch'], ['it', 'Italiano'], ['pt', 'Português'], ['nl', 'Nederlands'], ['pl', 'Polski'], ['ru', 'Русский'], ['tr', 'Türkçe'], ['ar', 'العربية'], ['ja', '日本語'], ['ko', '한국어'], ['zh-CN', '中文 (简体)']);
 
 
-/* ---------- Cartes de bienvenue / d'au revoir (image « verre fumé ») ----------
+/* ---------- Cartes de bienvenue / d'au revoir (image générée par le bot) ----------
    Mêmes réglages que le bouton « 🎨 Carte » du panneau /settings (cfg.welcome_card / cfg.goodbye_card).
    Valeur vide ou « par défaut » = la clé est supprimée, comme le fait l'éditeur du bot. */
 function cardModule(kind) {
@@ -128,7 +128,7 @@ function cardModule(kind) {
     TX('customPillValue', 'Pastille libre : texte', 40, 'Vide = pas de pastille. Variables autorisées.'),
     TX('footer', 'Pied de carte (petit texte en bas)', 100, 'Vide = aucun. Variables autorisées.'),
 
-    SL('style', 'Style', O(['clair', 'Clair'], ['sombre', 'Sombre (verre fumé)']), { section: 'Style & couleurs', def: 'clair', delValue: 'clair' }),
+    SL('style', 'Style', O(['clair', 'Clair'], ['sombre', 'Sombre']), { section: 'Style & couleurs', def: 'clair', delValue: 'clair' }),
     HX('accent', 'Couleur d’accent', { hint: 'Halo du fond en style sombre. Désactivé = défaut.' }),
     HX('bg', 'Couleur de fond', { hint: 'Remplace le dégradé. Désactivé = défaut.' }),
     HX('textColor', 'Couleur du texte'),
@@ -151,7 +151,7 @@ function cardModule(kind) {
 
     ON('bgDim', 'Assombrissement de l’image de fond (0-90)', 0, 90, 'Pour que le texte reste lisible. Vide = défaut.', { section: 'Image de fond' }),
     ON('bgBlur', 'Flou de l’image de fond (0-30)', 0, 30, '0 = net. Vide = défaut.'),
-    ON('glassOpacity', 'Opacité du verre (0-100)', 0, 100, '0 = transparent, 100 = opaque. Vide = défaut.')
+    ON('panelOpacity', 'Opacité du panneau (0-100)', 0, 100, '0 = transparent, 100 = opaque. Vide = défaut.')
   );
   return {
     id: `${kind}card`, name: bye ? '🎨 Carte d’au revoir' : '🎨 Carte de bienvenue', group: 'Membres', toggle: null, preview: kind,
@@ -225,7 +225,7 @@ const MODULES = [
       B('welcome_appearance.showMemberCount', 'Afficher le nombre de membres', true, { hint: 'Dans le message par défaut et sur la carte de bienvenue.' }),
       CH('welcome_rules_channel_id', 'Salon des règles', { hint: 'Cité dans le message par défaut et par la variable {rules}.' }),
       CH('welcome_roles_channel_id', 'Salon des rôles', { hint: 'Cité dans le message par défaut et par la variable {roles}.' }),
-      S('welcome_appearance.cardStyle', 'Style de la carte de bienvenue', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte « verre fumé » générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
+      S('welcome_appearance.cardStyle', 'Style de la carte de bienvenue', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
       { key: 'welcome_appearance.buttons', label: 'Boutons avec lien (bienvenue)', type: 'linkbuttons', def: [], premium: true, hint: '5 boutons maximum. Avec une description, le bouton s’affiche sur sa propre ligne à droite du texte.' },
       B('welcome_dm_enabled', 'Envoyer aussi un message privé', true, { section: 'Message privé' }),
       L('welcome_dm_message', 'Message privé', 1000, { dep: 'welcome_dm_enabled', hint: 'Variables : {user.mention} {user.name} {server.name} {server.member_count}' }),
@@ -238,7 +238,7 @@ const MODULES = [
       T('goodbye_appearance.title', 'Titre', 256, { premium: true, emptyDelete: true }),
       L('goodbye_appearance.description', 'Message', 1500, { premium: true, emptyDelete: true, hint: 'Variables : {user.mention} {user.name} {user.id} {user.joined_at} {server.name} {server.member_count}' }),
       { key: 'goodbye_appearance.color', label: 'Couleur', type: 'color', def: '#e8510d', premium: true },
-      S('goodbye_appearance.cardStyle', 'Style de la carte d’au revoir', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte « verre fumé » générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
+      S('goodbye_appearance.cardStyle', 'Style de la carte d’au revoir', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
       { key: 'goodbye_appearance.buttons', label: 'Boutons avec lien (au revoir)', type: 'linkbuttons', def: [], premium: true, hint: '5 boutons maximum. Avec une description, le bouton s’affiche sur sa propre ligne à droite du texte.' },
 
       /* ----- Boosts ----- */
@@ -2724,7 +2724,7 @@ async function route(req, res, { client }, url) {
 
   /* ---------- Image de fond des cartes (même dossier que le bouton « 🖼️ Image de fond » du bot) ---------- */
   if (bgKind) {
-    const ge = require('./glassEmbed'), fs = require('fs'), path = require('path');
+    const ge = require('./welcomeCard'), fs = require('fs'), path = require('path');
     const removeBg = () => { for (const ext of ge.CARD_BG_EXTS) { const f = path.join(ge.CARD_BG_DIR, `${guildId}_${bgKind}.${ext}`); if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch { /* ignoré */ } } } };
     if (req.method === 'GET') { const bg = ge.findCardBackground(guildId, bgKind); return J(200, { has: !!bg, ext: bg ? bg.ext : null }); }
     if (req.method === 'POST') {
@@ -2789,7 +2789,7 @@ async function route(req, res, { client }, url) {
         if ((f.emptyDelete && r.value === '') || (f.type === 'bool' && f.delWhen !== undefined && r.value === f.delWhen)) delPath(draft, f.key);
         else setPath(draft, f.key, r.value);
       }
-      const { renderWelcomeCard } = require('./glassEmbed');
+      const { renderWelcomeCard } = require('./welcomeCard');
       const u = sess.user, uid = BigInt(u.id);
       const avatarUrl = u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=256` : `https://cdn.discordapp.com/embed/avatars/${Number((uid >> 22n) % 6n)}.png`;
       const buf = await renderWelcomeCard({
@@ -2810,7 +2810,7 @@ async function route(req, res, { client }, url) {
 
   if (previewKind && req.method === 'GET') {
     try {
-      const { renderWelcomeCard } = require('./glassEmbed');
+      const { renderWelcomeCard } = require('./welcomeCard');
       const u = sess.user, uid = BigInt(u.id);
       const avatarUrl = u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=256` : `https://cdn.discordapp.com/embed/avatars/${Number((uid >> 22n) % 6n)}.png`;
       const buf = await renderWelcomeCard({

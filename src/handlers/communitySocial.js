@@ -8,7 +8,6 @@ const {
   MessageFlags,
 } = require('discord.js');
 const { toCV2Payload } = require('../core/componentsV2');
-const { glassPayload, glassUpdate } = require('../core/glassEmbed');
 const store = require('../core/communityStore');
 const { buildRankingPayload } = require('../core/rankingCard');
 
@@ -37,8 +36,8 @@ function emb(titre, desc, couleur = COULEUR) {
 function erreur(interaction, texte) {
   return interaction.reply({ content: texte, flags: MessageFlags.Ephemeral });
 }
-async function repondre(interaction, embed, extra = {}, glassOpts = {}) {
-  const payload = await glassPayload({ embeds: [embed], ...extra }, { guild: interaction.guild, client: interaction.client, badge: 'SOCIAL', ...glassOpts });
+async function repondre(interaction, embed, extra = {}) {
+  const payload = toCV2Payload({ embeds: [embed], ...extra });
   // Si le filet de sécurité d'index.js a déjà defer l'interaction (réseau lent), on passe en followUp.
   if (interaction.deferred || interaction.replied) return interaction.followUp(payload);
   return interaction.reply(payload);
@@ -56,8 +55,8 @@ function boutonsOuiNon(idOui, idNon, labelOui = 'Accepter', labelNon = 'Refuser'
   );
 }
 function expire(ts) { return Date.now() - Number(ts) > DELAI_DEMANDE_MS; }
-async function majMessage(interaction, embed, glassOpts = {}) {
-  return glassUpdate(interaction, { embeds: [embed], components: [], allowedMentions: { parse: [] } }, { badge: 'SOCIAL', ...glassOpts });
+async function majMessage(interaction, embed) {
+  return interaction.update(toCV2Payload({ embeds: [embed], components: [], allowedMentions: { parse: [] } }));
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -177,25 +176,24 @@ async function mariageProposer(interaction) {
       content: `${cible}`,
       components: [boutonsOuiNon(`soc_mar_ok:${moi.id}:${cible.id}:${ts}`, `soc_mar_no:${moi.id}:${cible.id}:${ts}`, 'Oui, je le veux 💖', 'Non merci')],
       allowedMentions: { users: [cible.id] },
-    }, { badge: 'MARIAGE', versus: [moi, cible], versusIcon: '💍' });
+    });
 }
 
 async function boutonMariage(interaction, accepte) {
   const [, de, vers, ts] = interaction.customId.split(':');
   if (interaction.user.id !== vers) return erreur(interaction, '❌ Cette demande ne t\'est pas destinée.');
-  const gm = { badge: 'MARIAGE', versus: await duo(interaction, de, vers), versusIcon: '💍' };
-  if (expire(ts)) return majMessage(interaction, emb('⌛ Demande expirée', `La demande de <@${de}> n'a pas reçu de réponse à temps.`, 0x99AAB5), gm);
-  if (!accepte) return majMessage(interaction, emb('💔 Refusé', `<@${vers}> a décliné la demande de <@${de}>.`, 0xED4245), { ...gm, versusIcon: '💔' });
+  if (expire(ts)) return majMessage(interaction, emb('⌛ Demande expirée', `La demande de <@${de}> n'a pas reçu de réponse à temps.`, 0x99AAB5));
+  if (!accepte) return majMessage(interaction, emb('💔 Refusé', `<@${vers}> a décliné la demande de <@${de}>.`, 0xED4245));
 
   const g = store.social(interaction.guild.id);
   if (g.couples[de] || g.couples[vers]) {
-    return majMessage(interaction, emb('❌ Impossible', 'L\'un de vous deux est déjà marié(e).', 0xED4245), gm);
+    return majMessage(interaction, emb('❌ Impossible', 'L\'un de vous deux est déjà marié(e).', 0xED4245));
   }
   const since = Date.now();
   g.couples[de] = { partnerId: vers, since };
   g.couples[vers] = { partnerId: de, since };
   store.sauverSocial();
-  return majMessage(interaction, emb('💒 Félicitations !', `<@${de}> et <@${vers}> sont maintenant mariés ! 🎉\nQue la route vous soit douce. 🚛💕`, 0x57F287), { ...gm, versusIcon: '💖' });
+  return majMessage(interaction, emb('💒 Félicitations !', `<@${de}> et <@${vers}> sont maintenant mariés ! 🎉\nQue la route vous soit douce. 🚛💕`, 0x57F287));
 }
 
 async function mariageDivorcer(interaction) {
@@ -208,7 +206,7 @@ async function mariageDivorcer(interaction) {
     {
       components: [boutonsOuiNon(`soc_div_ok:${interaction.user.id}:${ts}`, `soc_div_no:${interaction.user.id}:${ts}`, 'Divorcer', 'Annuler')],
       flags: MessageFlags.Ephemeral,
-    }, { badge: 'MARIAGE', versus: await duo(interaction, interaction.user.id, c.partnerId), versusIcon: '💔' });
+    });
 }
 
 async function boutonDivorce(interaction, accepte) {
@@ -222,7 +220,7 @@ async function boutonDivorce(interaction, accepte) {
   delete g.couples[c.partnerId];
   delete g.couples[uid];
   store.sauverSocial();
-  return majMessage(interaction, emb('💔 Divorcés', `<@${uid}> et <@${c.partnerId}> ne sont plus mariés.`, 0xED4245), { badge: 'MARIAGE', versus: await duo(interaction, uid, c.partnerId), versusIcon: '💔' });
+  return majMessage(interaction, emb('💔 Divorcés', `<@${uid}> et <@${c.partnerId}> ne sont plus mariés.`, 0xED4245));
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -246,7 +244,7 @@ async function amiAjouter(interaction) {
       content: `${cible}`,
       components: [boutonsOuiNon(`soc_ami_ok:${moi.id}:${cible.id}:${ts}`, `soc_ami_no:${moi.id}:${cible.id}:${ts}`)],
       allowedMentions: { users: [cible.id] },
-    }, { badge: 'AMIS', versus: [moi, cible], versusIcon: '🤝' });
+    });
 }
 
 async function boutonAmi(interaction, accepte) {
@@ -264,7 +262,7 @@ async function boutonAmi(interaction, accepte) {
   if (!g.amis[de].includes(vers)) g.amis[de].push(vers);
   if (!g.amis[vers].includes(de)) g.amis[vers].push(de);
   store.sauverSocial();
-  return majMessage(interaction, emb('🎉 Nouveaux amis !', `<@${de}> et <@${vers}> sont maintenant amis.`, 0x57F287), { badge: 'AMIS', versus: await duo(interaction, de, vers), versusIcon: '🤝' });
+  return majMessage(interaction, emb('🎉 Nouveaux amis !', `<@${de}> et <@${vers}> sont maintenant amis.`, 0x57F287));
 }
 
 async function amiRetirer(interaction) {
@@ -287,7 +285,7 @@ async function amiListe(interaction) {
     : 'Aucun ami pour l\'instant. Utilise `/social friend add` !';
   return repondre(interaction, emb(`🤝 Amis de ${cible.displayName || cible.username} (${liste.length}/${MAX_AMIS})`, desc), {
     allowedMentions: { parse: [] },
-  }, { badge: 'AMIS', avatar: cible.displayAvatarURL({ extension: 'png', size: 256 }) });
+  });
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -311,7 +309,7 @@ async function profil(interaction) {
   }
   return repondre(interaction, emb(`👤 Profil social — ${cible.displayName || cible.username}`, lignes.join('\n')), {
     allowedMentions: { parse: [] },
-  }, { badge: 'PROFIL', avatar: cible.displayAvatarURL({ extension: 'png', size: 256 }) });
+  });
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -353,7 +351,7 @@ async function clanCreer(interaction) {
 
   return repondre(interaction,
     emb('🛡️ Clan créé !', `**[${tag}] ${nom}** est né, avec ${interaction.user} comme chef 👑\n${clan.roleId ? `Rôle : <@&${clan.roleId}>\n` : ''}\nInvite des membres avec \`/social clan invite\`.`, 0x57F287),
-    { allowedMentions: { parse: [] } }, { badge: 'CLAN' });
+    { allowedMentions: { parse: [] } });
 }
 
 function embedClan(g, clan, guildId) {
@@ -380,7 +378,7 @@ async function clanInfo(interaction) {
   const nom = interaction.options.getString('nom');
   const clan = nom ? trouverClan(g, nom) : clanDe(g, interaction.user.id);
   if (!clan) return erreur(interaction, nom ? '❌ Aucun clan avec ce nom ou ce tag.' : '❌ Tu n\'es dans aucun clan. Précise un nom : `/social clan info nom:...`');
-  return repondre(interaction, embedClan(g, clan, interaction.guild.id), { allowedMentions: { parse: [] } }, { badge: 'CLAN' });
+  return repondre(interaction, embedClan(g, clan, interaction.guild.id), { allowedMentions: { parse: [] } });
 }
 
 async function clanTop(interaction) {
@@ -422,7 +420,7 @@ async function clanInviter(interaction) {
       content: `${cible}`,
       components: [boutonsOuiNon(`soc_clan_ok:${clan.id}:${cible.id}:${interaction.user.id}:${ts}`, `soc_clan_no:${clan.id}:${cible.id}:${interaction.user.id}:${ts}`, 'Rejoindre', 'Refuser')],
       allowedMentions: { users: [cible.id] },
-    }, { badge: 'CLAN', versus: [interaction.user, cible], versusIcon: '🛡️' });
+    });
 }
 
 async function boutonClan(interaction, accepte) {

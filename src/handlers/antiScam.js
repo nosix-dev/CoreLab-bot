@@ -6,14 +6,13 @@ const { store, persist } = require('../core/data');
 const { sendLog } = require('../core/utils');
 const { sendProtectionEmbed } = require('../core/protectionLog');
 const { scanContentForPhishing } = require('../core/phishing');
-const { glassPayload } = require('../core/glassEmbed');
+const { toCV2Payload } = require('../core/componentsV2');
 const { scanMessageWithAi } = require('../core/aiScam');
 
-// Alerte « verre fumé » postée dans le salon (supprimée au bout de 8 s)
+// Alerte postée dans le salon (supprimée au bout de 8 s)
 async function alerteScam(message, texte) {
     const embed = new EmbedBuilder().setTitle('⚠️ Message supprimé').setDescription(texte).setColor(0xff0000);
-    const payload = await glassPayload({ embeds: [embed], content: `${message.author}`, allowedMentions: { users: [message.author.id] } },
-        { guild: message.guild, client: message.client, badge: 'ANTI-SCAM', avatar: message.author.displayAvatarURL({ extension: 'png', size: 256 }) });
+    const payload = toCV2Payload({ embeds: [embed], content: `${message.author}`, allowedMentions: { users: [message.author.id] } });
     return message.channel.send(payload).then(m => setTimeout(() => m.delete().catch(() => {}), 8000));
 }
 

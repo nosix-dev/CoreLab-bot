@@ -9,7 +9,6 @@ const path = require('path');
 const fs = require('fs');
 const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
 const { themedCtx, getTheme } = require('../core/cardTheme');
-const glass = require('../core/glassCard');
 
 // ── Polices (Poppins si présente, sinon police système) ──
 const FONT_DIR = path.join(__dirname, '..', 'assets', 'fonts');
@@ -81,65 +80,10 @@ function fitText(ctx, text, font, size, maxW) {
  * @param {number} o.neededXp   XP nécessaire pour passer au niveau suivant
  * @returns {Buffer} PNG
  */
-// ── Style « verre fumé » (choisi dans /cartes-style) ──
-function generateGlassLevelUp(o) {
-  const canvas = createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
-  const gTheme = getTheme(o.guildId);
-  const accent = gTheme.accent;
-  const ratio = o.neededXp > 0 ? Math.max(0, Math.min(1, o.currentXp / o.neededXp)) : 0;
-  const back = glass.glassBackdrop(W, H, accent, false, gTheme);
-  const blur = glass.blurred(back, W, H);
-  glass.glassPanel(ctx, back, blur, 12, 12, W - 24, H - 24, 44);
-
-  const pad = 62;
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(255,255,255,0.6)';
-  ctx.font = `22px ${FONT_BOLD}`;
-  ctx.fillText('LEVEL UP', pad, 120);
-  ctx.fillStyle = '#ffffff';
-  fitText(ctx, o.username, FONT_BOLD, 58, 500);
-  ctx.fillText(o.username, pad, 190);
-  if (o.badge) {
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.font = `22px ${FONT}`;
-    ctx.fillText(o.badge, pad, 226);
-  }
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.font = `24px ${FONT}`;
-  ctx.fillText(`${fmt(o.totalXp)} XP au total`, pad, 276);
-
-  glass.glassBar(ctx, pad, 328, 580, 26, ratio);
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
-  ctx.font = `20px ${FONT}`;
-  ctx.fillText(`${fmt(o.currentXp)} / ${fmt(o.neededXp)} XP  ·  niveau suivant : ${o.level + 1}`, pad, 394);
-
-  // pastille de niveau (verre dans le verre)
-  const px = 744, py = 100, pw = 242, ph = 290;
-  glass.glassPanel(ctx, back, blur, px, py, pw, ph, 34, { tint: 'rgba(255,255,255,0.08)' });
-  ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
-  ctx.font = `22px ${FONT_BOLD}`;
-  ctx.fillText('NIVEAU', px + pw / 2, py + 54);
-  ctx.fillStyle = '#ffffff';
-  fitText(ctx, String(o.level), FONT_BOLD, 130, pw - 30);
-  ctx.fillText(String(o.level), px + pw / 2, py + 184);
-  ctx.fillStyle = glass.isMono(accent) ? '#ffffff' : '#86efac';
-  ctx.font = `24px ${FONT_BOLD}`;
-  ctx.fillText(`+${fmt(o.gainedXp)} XP`, px + pw / 2, py + 232);
-  ctx.fillStyle = 'rgba(255,255,255,0.55)';
-  ctx.font = `16px ${FONT}`;
-  ctx.fillText(o.source === 'voice' ? 'en vocal' : 'en message', px + pw / 2, py + 262);
-  ctx.textAlign = 'left';
-
-  return canvas.toBuffer('image/png');
-}
 
 function generateLevelUpCard(o) {
   const compactCard = require('../core/compactCard');
   if (compactCard.isCompact(o.guildId)) return compactCard.renderCompactSync(compactCard.levelUpSpec(o));
-  if (getTheme(o.guildId).look === 'fume') return generateGlassLevelUp(o);
   const canvas = createCanvas(W, H);
   const ctx = themedCtx(canvas.getContext('2d'), o.guildId);
   const pad = 60;

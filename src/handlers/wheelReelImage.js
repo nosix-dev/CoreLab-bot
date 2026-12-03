@@ -19,7 +19,7 @@ const path = require('path');
 const fs = require('fs');
 const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
 const { preloadEmojis, drawRich, fitSize, truncateRich } = require('../core/cardEmoji');
-// lookCtx = style choisi dans /card-style (verre fumé…) ; couleurs de rareté conservées
+// lookCtx = style choisi dans /card-style (clair, compact…) ; couleurs de rareté conservées
 const lookCtx = require('../core/cardTheme').lookCtx || (ctx => ctx);
 
 const FONT_DIR = path.join(__dirname, '..', 'assets', 'fonts');

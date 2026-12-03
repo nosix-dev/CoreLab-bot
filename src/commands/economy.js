@@ -22,9 +22,7 @@ const {
 const {
   toCV2Payload
 } = require('../core/componentsV2');
-const { glassPayload } = require('../core/glassEmbed');
-// Carte verre fumé (glassmorphism) à la place de l'embed classique
-const gp = (it, payload, extra = {}) => glassPayload(payload, { guild: it.guild, client: it.client, badge: 'ÉCONOMIE', ...extra });
+const gp = (it, payload) => toCV2Payload(payload);
 const {
   buildSettingsPayload
 } = require('../core/settingsCard');
@@ -558,7 +556,7 @@ async function runEco(interaction, sub) {
           : `${interaction.user} a pêché ${catchResult.emoji} **${catchResult.name}**... Bredouille cette fois-ci !`
       )
       .setColor(0xE8510D);
-    return interaction.reply(await gp(interaction, { embeds: [embed] }, { badge: 'CASINO' }));
+    return interaction.reply(await gp(interaction, { embeds: [embed] }));
   }
 
   // ── pile-ou-face ──
@@ -582,7 +580,7 @@ async function runEco(interaction, sub) {
       .setTitle('🪙 Pile ou face')
       .setDescription(`La pièce tombe sur... **${resultat.toUpperCase()}** !\n\n${gagne ? `🎉 Gagné ! Tu remportes **${formatMoney(mise, settings)}**.` : `💥 Perdu ! Tu perds **${formatMoney(mise, settings)}**.`}\nNouveau solde : **${formatMoney(account.wallet, settings)}**`)
       .setColor(gagne ? 0x00b050 : 0xb00000);
-    return interaction.reply(await gp(interaction, { embeds: [embed] }, { badge: 'CASINO' }));
+    return interaction.reply(await gp(interaction, { embeds: [embed] }));
   }
 
   // ── machine-a-sous ──
@@ -615,7 +613,7 @@ async function runEco(interaction, sub) {
       .setTitle('🎰 Machine à sous')
       .setDescription(`**[ ${display} ]**\n\n${resultLine}\n\n${gain > 0 ? `Tu remportes **${formatMoney(gain, settings)}** !` : `Tu perds **${formatMoney(mise, settings)}**.`}\nNouveau solde : **${formatMoney(account.wallet, settings)}**`)
       .setColor(gain > 0 ? 0x00b050 : 0xb00000);
-    return interaction.reply(await gp(interaction, { embeds: [embed] }, { badge: 'CASINO' }));
+    return interaction.reply(await gp(interaction, { embeds: [embed] }));
   }
 
   // ── blackjack ──
@@ -685,7 +683,7 @@ async function runEco(interaction, sub) {
       saveEconomy();
       const embed = buildEmbed({ revealDealer: true, footer: `Nouveau solde : ${formatMoney(account.wallet, settings)}` });
       embed.setDescription(msg);
-      const bjPayload = await gp(i, { embeds: [embed], components: [] }, { badge: 'CASINO', update: true });
+      const bjPayload = await gp(i, { embeds: [embed], components: [] });
       if (i.update) return i.update(bjPayload);
       return i.editReply(bjPayload);
     }
@@ -710,7 +708,7 @@ async function runEco(interaction, sub) {
       return interaction.reply(await gp(interaction, { embeds: [embed] }));
     }
 
-    await interaction.reply(await gp(interaction, { embeds: [buildEmbed()], components: buildRows(true) }, { badge: 'CASINO' }));
+    await interaction.reply(await gp(interaction, { embeds: [buildEmbed()], components: buildRows(true) }));
     const message = await interaction.fetchReply();
     const collector = message.createMessageComponentCollector({ time: 120000 });
 
@@ -724,7 +722,7 @@ async function runEco(interaction, sub) {
         const value = handValue(state.playerCards);
         if (value > 21) { collector.stop('finished'); return settle('lose', i); }
         if (value === 21) { collector.stop('finished'); return dealerPlaysAndSettle(i); }
-        return i.update(await gp(i, { embeds: [buildEmbed()], components: buildRows(false) }, { badge: 'CASINO', update: true }));
+        return i.update(await gp(i, { embeds: [buildEmbed()], components: buildRows(false) }));
       }
       if (i.customId === doubleId) {
         if (account.wallet < state.mise) {
@@ -761,7 +759,7 @@ async function runEco(interaction, sub) {
       state.finished = true;
       const embed = buildEmbed({ revealDealer: true, footer: `Nouveau solde : ${formatMoney(account.wallet, settings)}` });
       embed.setDescription('⏱️ Temps écoulé — partie terminée automatiquement.');
-      try { await interaction.editReply(await gp(interaction, { embeds: [embed], components: [] }, { badge: 'CASINO', update: true })); } catch { }
+      try { await interaction.editReply(await gp(interaction, { embeds: [embed], components: [] })); } catch { }
     });
     return;
   }

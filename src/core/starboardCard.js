@@ -9,7 +9,6 @@ const path = require('path');
 const fs = require('fs');
 const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
 const { themedCtx, getTheme } = require('./cardTheme');
-const glass = require('./glassCard');
 const compact = require('./compactCard');
 
 // ── Polices (Poppins si présente dans src/assets/fonts, sinon police système) ──
@@ -116,97 +115,6 @@ async function safeLoad(src) {
 }
 
 
-// ── Style « verre fumé » (défaut) : la photo est en fond plein, le verre dépoli par-dessus ──
-function glassStarboard(o, photo) {
-  const score = Math.max(0, o.score | 0);
-  const th = Math.max(score, o.threshold | 0, 1);
-  const author = String(o.author || 'Inconnu');
-  const content = o.content ? String(o.content) : '';
-  const footer = o.footer || 'ScaraBot · StarBoard';
-  const accent = getTheme(o.guildId).accent;
-  const mono = glass.isMono(accent);
-  const hi = mono ? '#ffffff' : accent;
-
-  const canvas = createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
-
-  // Fond : toujours le fond de la couleur choisie (la photo n'est que dans le bloc de verre)
-  const theme = getTheme(o.guildId);
-  const back = glass.glassBackdrop(W, H, accent, false, theme);
-  const blur = back; // aucun flou : le verre garde le fond net
-
-  // Panneau de verre pleine largeur ; la photo est affichée DANS le panneau (à droite)
-  const px = 6, py = 6, ph = H - 12, pw = W - 12;
-  glass.glassPanel(ctx, back, blur, px, py, pw, ph, 30, { tint: glass.tintFor(theme, photo ? 0.5 : 0.55) });
-
-  // Largeur de la colonne texte (à gauche de la photo)
-  const PH_PAD = 20;
-  const fh = ph - PH_PAD * 2, PH_W = fh; // carré dédié à la photo publiée
-  const fx = px + pw - PH_PAD - PH_W, fy = py + PH_PAD;
-  const textW = photo ? fx - (px + 44) - 28 : 860;
-  if (photo) {
-    // Ombre douce + photo arrondie dans le verre
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 8;
-    glass.roundRect(ctx, fx, fy, PH_W, fh, 20);
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    glass.roundRect(ctx, fx, fy, PH_W, fh, 20);
-    ctx.clip();
-    // Carré : uniquement la photo publiée (recadrée pour remplir)
-    drawCover(ctx, photo, fx, fy, PH_W, fh);
-    ctx.restore();
-    // Liseré de verre autour de la photo
-    glass.roundRect(ctx, fx + 1, fy + 1, PH_W - 2, fh - 2, 20);
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
-  const L = px + 44;
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.font = `${BOLD}20px ${FONT_BOLD}`;
-  ctx.fillText('STARBOARD', L, 90);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `${BOLD}32px ${FONT_BOLD}`;
-  ctx.fillText(author.slice(0, 22), L, 134);
-
-  // Gros score + étoile
-  ctx.font = `${BOLD}118px ${FONT_BOLD}`;
-  const tw = ctx.measureText(String(score)).width;
-  ctx.fillText(String(score), L, 262);
-  ctx.save();
-  ctx.shadowColor = 'rgba(255,255,255,0.6)';
-  ctx.shadowBlur = 14;
-  ctx.fillStyle = hi;
-  drawStarPath(ctx, L + tw + 118 * 0.42, 262 - 118 * 0.36, 118 * 0.28);
-  ctx.fill();
-  ctx.restore();
-
-  // Message : 1 ligne avec photo, 2 lignes sans photo
-  const maxLines = photo ? 1 : 2;
-  const barY = photo ? 336 : 344;
-  if (content) {
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.font = `19px ${FONT}`;
-    wrap(ctx, content, textW, maxLines).forEach((l, i) => ctx.fillText(l, L, 302 + i * 26));
-  }
-
-  // Barre de progression en verre + pied
-  glass.glassBar(ctx, L, barY, photo ? textW : 420, 14, score / th);
-  ctx.fillStyle = 'rgba(255,255,255,0.6)';
-  ctx.font = `15px ${FONT}`;
-  ctx.fillText(`${score} / ${th} étoiles · ${footer}`, L, barY + 36);
-
-  return canvas.toBuffer('image/png');
-}
 
 function drawStarPath(ctx, cx, cy, R) {
   const r = R * 0.45;
@@ -241,7 +149,6 @@ async function generateStarboardCard(o) {
   const content = o.content ? String(o.content) : '';
   const footer = o.footer || 'ScaraBot · StarBoard';
   const photo = await safeLoad(o.imageUrl);
-  if (getTheme(o.guildId).look === 'fume') return glassStarboard(o, photo);
 
   const canvas = createCanvas(W, H);
   const ctx = themedCtx(canvas.getContext('2d'), o.guildId);

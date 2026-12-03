@@ -9,12 +9,12 @@ const {
   hexToInt,
   genererIdSondage,
   sauvegarderSondage,
-  construireEmbedGlassSondage,
+  construireEmbedSondage,
   construireLignesBoutons,
   MAX_OPTIONS,
   MAX_IMAGES
 } = require('../core/vote');
-const { glassPayload } = require('../core/glassEmbed');
+const { toCV2Payload } = require('../core/componentsV2');
 const data = new SlashCommandBuilder().setName('vote').setDescription('Créer un sondage à choix multiples avec boutons').addStringOption(o => o.setName('question').setDescription('La question du sondage').setRequired(true).setMaxLength(200)).addStringOption(o => o.setName('choix1').setDescription('Option 1').setRequired(true).setMaxLength(80)).addStringOption(o => o.setName('choix2').setDescription('Option 2').setRequired(true).setMaxLength(80)).addStringOption(o => o.setName('choix3').setDescription('Option 3').setRequired(false).setMaxLength(80)).addStringOption(o => o.setName('choix4').setDescription('Option 4').setRequired(false).setMaxLength(80)).addStringOption(o => o.setName('choix5').setDescription('Option 5').setRequired(false).setMaxLength(80)).addStringOption(o => o.setName('choix6').setDescription('Option 6').setRequired(false).setMaxLength(80)).addStringOption(o => o.setName('choix7').setDescription('Option 7').setRequired(false).setMaxLength(80)).addStringOption(o => o.setName('choix8').setDescription('Option 8').setRequired(false).setMaxLength(80)).addIntegerOption(o => o.setName('duree').setDescription('Durée du sondage en minutes (optionnel)').setMinValue(1).setMaxValue(10080).setRequired(false)).addStringOption(o => o.setName('titre').setDescription('🎨 Personnalisation — Titre personnalisé de l\'embed').setRequired(false).setMaxLength(150)).addStringOption(o => o.setName('couleur').setDescription('🎨 Personnalisation — Couleur hex, ex : FC964B').setRequired(false).setMaxLength(7)).addAttachmentOption(o => o.setName('image1').setDescription('🎨 Personnalisation — Image 1 affichée dans le sondage').setRequired(false)).addAttachmentOption(o => o.setName('image2').setDescription('🎨 Personnalisation — Image 2 affichée dans le sondage').setRequired(false)).addAttachmentOption(o => o.setName('image3').setDescription('🎨 Personnalisation — Image 3 affichée dans le sondage').setRequired(false)).addAttachmentOption(o => o.setName('image4').setDescription('🎨 Personnalisation — Image 4 affichée dans le sondage').setRequired(false));
 async function execute(interaction) {
   const question = interaction.options.getString('question');
@@ -83,10 +83,10 @@ async function execute(interaction) {
     ferme: false,
     finTimestamp: duree ? Date.now() + duree * 60000 : null
   };
-  await interaction.reply(await glassPayload({
-    embeds: [construireEmbedGlassSondage(sondage)],
+  await interaction.reply(toCV2Payload({
+    embeds: [construireEmbedSondage(sondage)],
     components: construireLignesBoutons(sondage, pollId)
-  }, { guild: interaction.guild, client: interaction.client, badge: 'SONDAGE' }));
+  }));
   const guildId = interaction.guild.id;
   sauvegarderSondage(guildId, pollId, sondage);
   if (sondage.finTimestamp) {

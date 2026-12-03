@@ -24,7 +24,6 @@
 const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const { getGuildConfig, persist } = require('../core/config');
 const { toCV2Payload } = require('../core/componentsV2');
-const { glassPayload } = require('../core/glassEmbed');
 
 const DISBOARD_ID = '302050872383242240';
 const COOLDOWN_MS = 2 * 60 * 60 * 1000;      // Disboard : 1 bump toutes les 2 h
@@ -189,10 +188,10 @@ async function traiterMessage(message) {
       : `Merci${qui} d'avoir bumpé le serveur !\nProchain bump possible : <t:${ts}:R>`;
     const merci = new EmbedBuilder().setTitle('🙏 Merci pour le bump !')
       .setDescription(texteMerci).setColor(0xE8510D);
-    await message.channel.send(await glassPayload({
+    await message.channel.send(toCV2Payload({
       embeds: [merci],
       allowedMentions: { users: utilisateur?.id ? [utilisateur.id] : [] },
-    }, { guild: message.guild, client: message.client, badge: 'BUMP', avatar: utilisateur?.displayAvatarURL ? utilisateur.displayAvatarURL({ extension: 'png', size: 256 }) : undefined })).catch(() => { });
+    })).catch(() => { });
   }
 }
 
@@ -225,11 +224,11 @@ async function envoyerRappel(guild, cfg) {
     .setDescription(description)
     .setColor(0xE8510D);
 
-  const envoye = await salon.send(await glassPayload({
+  const envoye = await salon.send(toCV2Payload({
     content: mentions || undefined,
     embeds: [embed],
     allowedMentions: { roles: idsRoles, users: idUser ? [idUser] : [] },
-  }, { guild, client: guild.client, badge: 'RAPPEL BUMP' }));
+  }));
   return envoye;
 }
 

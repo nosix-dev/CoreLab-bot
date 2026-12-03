@@ -2,7 +2,7 @@
 
 // ───────────────────────────────────────────────────────────
 // Moteur de cartes pour les logs. Style par défaut : « tuile + bandeau » (tuile d'icône + bandeau coloré).
-//   Autres styles (spec.logStyle) : neon, sobre, clair, compact, fume.
+//   Autres styles (spec.logStyle) : neon, sobre, clair, compact.
 //
 // await generateLogCardAsync({            // recommandé : télécharge les emojis avant de dessiner
 //   guildId, theme, title, time, sub,
@@ -20,7 +20,6 @@ const path = require('path');
 const fs = require('fs');
 const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
 const { themedCtx, getTheme } = require('../core/cardTheme');
-const glass = require('../core/glassCard');
 const {
   tokenize,
   preloadEmojis,
@@ -312,7 +311,6 @@ const rgba = (h, a) => { const [r, g, b] = hexRgb(h); return `rgba(${r},${g},${b
 const PAL = {
   sobre: { bg: '#1a1b1e', border: '#2e3035', text: '#f2f3f5', muted: '#8b8d93', dim: '#6d6f76', box: '#232428', line: '#2e3035', ring: '#5a5c63', dark: true },
   clair: { bg: '#eef1f4', border: '#d5dbe2', text: '#1b2430', muted: '#76808c', dim: '#8a94a0', box: '#ffffff', line: '#d5dbe2', ring: '#b8c1cc', dark: false },
-  fume: { bg: 'transparent', border: 'rgba(255,255,255,0.3)', text: '#ffffff', muted: 'rgba(255,255,255,0.65)', dim: 'rgba(255,255,255,0.5)', box: 'rgba(0,0,0,0.28)', line: 'rgba(255,255,255,0.16)', ring: 'rgba(255,255,255,0.45)', dark: true },
   compact: { bg: '#111214', border: '#26282c', text: '#f2f3f5', muted: '#8b8d93', dim: '#6d6f76', box: '#1a1b1e', line: '#26282c', ring: '#5a5c63', dark: true },
   // Anthracite : palette unique de TOUTES les cartes du bot (style « tuile + bandeau »)
   anthracite: { bg: '#1c1f26', border: '#2a2e37', text: '#f3f4f6', muted: '#9ca3af', dim: '#6b7280', box: '#252932', line: '#2a2e37', ring: '#4b5563', dark: true }
@@ -710,32 +708,6 @@ function generateSplitCard(spec) {
 }
 
 
-// Style « verre fumé » : fond sombre + panneau de verre dépoli, mise en page « sobre »
-function generateGlassCard(spec) {
-  const gt = getTheme(spec.guildId);
-  const base = THEMES[spec.theme] || THEMES.green;
-  // Seule la carte « green » suit la couleur du serveur (blanc en monochrome) ; les autres gardent leur teinte
-  const accent = spec.theme === 'green' ? (glass.isMono(gt.accent) ? '#ffffff' : gt.accent) : base.accent;
-  const th = { ...base, accent };
-  const pal = PAL.fume;
-  const M = 6;
-  const px = 56;
-  const run = c => contentCard(c, th, pal, accent, spec, 'sobre');
-
-  const probe = createCanvas(W, 3000);
-  const yEnd = run(probe.getContext('2d'));
-  const H = Math.max(240, Math.ceil(yEnd + 78)) + M;
-
-  const canvas = createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
-  const back = glass.glassBackdrop(W, H, gt.accent, false, gt);
-  const blur = glass.blurred(back, W, H);
-  glass.glassPanel(ctx, back, blur, M, M, W - 2 * M, H - 2 * M, 28, { tint: glass.tintFor(gt, 0.55) });
-
-  run(ctx);
-  footerStyled(ctx, pal, spec, H - M, px, false);
-  return canvas.toBuffer('image/png');
-}
 
 // ───────────────────────────────────────────────────────────
 // Style « tuile + bandeau » (défaut) : fond anthracite, bandeau en-tête avec tuile d'icône teintée
@@ -912,7 +884,6 @@ function generateTileBandCard(spec) {
 function generateLogCard(spec) {
   const style = spec.logStyle || 'tuile';
   if (style === 'tuile') return generateTileBandCard(spec);
-  if (style === 'fume') return generateGlassCard(spec);
   if (style === 'clair') return generateSplitCard(spec);
   if (style && style !== 'neon' && PAL[style]) return generateStyledCard(style, spec);
   return generateNeonCard(spec);

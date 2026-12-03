@@ -132,11 +132,8 @@ async function alerteSalon(message, titre, texte) {
         const embed = new EmbedBuilder().setTitle(titre).setDescription(texte).setColor(0xe8510d);
         let payload = { embeds: [embed], content: `${message.author}`, allowedMentions: { users: [message.author.id] } };
         try {
-            const { glassPayload } = require('../core/glassEmbed');
-            payload = await glassPayload(payload, {
-                guild: message.guild, client: message.client, badge: 'PROTECTION',
-                avatar: message.author.displayAvatarURL({ extension: 'png', size: 256 }),
-            });
+            const { toCV2Payload } = require('../core/componentsV2');
+            payload = toCV2Payload(payload);
         } catch { /* repli : embed classique */ }
         const m = await message.channel.send(payload);
         setTimeout(() => m.delete().catch(() => {}), 12000);

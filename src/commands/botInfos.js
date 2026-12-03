@@ -10,7 +10,7 @@ const {
   EmbedBuilder,
   MessageFlags
 } = require('discord.js');
-const { glassPayload } = require('../core/glassEmbed');
+const { toCV2Payload } = require('../core/componentsV2');
 const {
   BOT_OWNER_ID
 } = require('../core/constants');
@@ -58,15 +58,10 @@ async function execute(interaction, client) {
     new ButtonBuilder().setLabel('Support Discord').setEmoji('📌').setStyle(ButtonStyle.Link).setURL(LIEN_SUPPORT)
   );
 
-  // Carte « verre fumé » : logo du bot, stats en pastilles, boutons sous la carte.
-  const payload = await glassPayload({
+  // Carte d'infos : logo du bot, stats, boutons sous la carte.
+  const payload = toCV2Payload({
     embeds: [embed],
     components: [new ActionRowBuilder().addComponents(boutons)]
-  }, {
-    guild: interaction.guild,
-    client,
-    badge: 'INFORMATIONS DU BOT',
-    avatar: client.user.displayAvatarURL({ extension: 'png', size: 256 })
   });
   // Si index.js a déjà « defer » l'interaction (filet de sécurité à 2 s, en éphémère),
   // on supprime l'attente et on renvoie le message en public.

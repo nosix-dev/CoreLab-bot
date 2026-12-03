@@ -13,10 +13,10 @@ async function envoyerLog(guilde, embed, categorie = null) {
   const salon = guilde.channels.cache.get(idSalonLog);
   if (salon?.isTextBased?.()) {
     try {
-      // Carte « verre fumé » (retombe sur l'embed classique si le rendu image échoue)
+      // Envoi du log en message Components V2 (retombe sur l'embed classique en cas d'erreur)
       const emb = embed instanceof EmbedBuilder ? embed : new EmbedBuilder(embed);
-      const { glassPayload } = require('./glassEmbed');
-      await salon.send(await glassPayload({ embeds: [emb] }, { guild: guilde, badge: categorie === 'log_sanctions' ? 'SANCTION' : 'LOG' }));
+      const { toCV2Payload } = require('./componentsV2');
+      await salon.send(toCV2Payload({ embeds: [emb] }));
     } catch (erreur) {
       console.error('Erreur log:', erreur.message);
     }
