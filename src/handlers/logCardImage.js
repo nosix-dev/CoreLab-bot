@@ -749,7 +749,7 @@ function generateTileBandCard(spec) {
     ctx.textBaseline = 'alphabetic';
 
     // Bandeau anthracite (légèrement plus clair que le fond) + fine ligne de séparation
-    ctx.fillStyle = mixHex(pal.bg, '#ffffff', 0.035);
+    ctx.fillStyle = spec.bgImage ? rgba(mixHex(pal.bg, '#ffffff', 0.035), 0.82) : mixHex(pal.bg, '#ffffff', 0.035);
     ctx.fillRect(0, 0, W, BAND_H);
     ctx.fillStyle = pal.line;
     ctx.fillRect(0, BAND_H - 2, W, 2);
@@ -853,6 +853,19 @@ function generateTileBandCard(spec) {
   ctx.clip();
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, W, H);
+  if (spec.bgImage) {
+    // Image de fond choisie par le serveur : la carte reste identique, l'image passe simplement derrière
+    const bi = spec.bgImage;
+    const sc = Math.max(W / bi.width, H / bi.height);
+    const sw = W / sc, sh = H / sc;
+    const blur = Math.max(0, Math.min(30, Number(spec.bgBlur) || 0));
+    ctx.save();
+    if (blur) { try { ctx.filter = `blur(${blur}px)`; } catch { /* filtre non supporté : image nette */ } }
+    ctx.drawImage(bi, (bi.width - sw) / 2, (bi.height - sh) / 2, sw, sh, blur ? -blur : 0, blur ? -blur : 0, W + (blur ? 2 * blur : 0), H + (blur ? 2 * blur : 0));
+    ctx.restore();
+    const dim = Math.max(0, Math.min(90, Number.isFinite(Number(spec.bgDim)) ? Number(spec.bgDim) : 35));
+    if (dim) { ctx.fillStyle = `rgba(0,0,0,${dim / 100})`; ctx.fillRect(0, 0, W, H); }
+  }
   run(ctx);
   if (hasPhoto) {
     const sx = W - px - PHOTO_S, sy = H - 78 - PHOTO_S;

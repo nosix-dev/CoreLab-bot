@@ -2629,9 +2629,9 @@ async function route(req, res, { client }, url) {
     }
   }
 
-  const m = p.match(/^\/api\/guilds\/(\d+)(?:\/(meta)|\/modules\/(\w+)|\/preview\/(welcome|goodbye)|\/card-bg\/(welcome|goodbye)|\/(activity)|\/honeypot\/(generate|regenerate|refresh)|\/honeypot-media\/(banner|thumbnail))?$/);
+  const m = p.match(/^\/api\/guilds\/(\d+)(?:\/(meta)|\/modules\/(\w+)|\/preview\/(welcome|goodbye)|\/card-bg\/(welcome|goodbye)|\/card-banner\/(welcome|goodbye)|\/(activity)|\/honeypot\/(generate|regenerate|refresh)|\/honeypot-media\/(banner|thumbnail))?$/);
   if (!m) return J(404, { error: 'not_found' });
-  const [, guildId, isMeta, modId, previewKind, bgKind, isActivity, hpAction, hpMediaKind] = m;
+  const [, guildId, isMeta, modId, previewKind, bgKind, bannerKind, isActivity, hpAction, hpMediaKind] = m;
   if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
   const guild = client.guilds.cache.get(guildId);
   if (!guild) return J(404, { error: 'bot_absent' });
@@ -2738,6 +2738,40 @@ async function route(req, res, { client }, url) {
       removeBg();
       fs.writeFileSync(path.join(ge.CARD_BG_DIR, `${guildId}_${bgKind}.${ext}`), buf);
       console.log(`[WebDashboard] ${sess.user.username} a changé l'image de fond (${bgKind}) sur ${guild.name}`);
+      return J(200, { ok: true, has: true, ext });
+    }
+    return J(405, { error: 'method' });
+  }
+
+  /* ---------- Bannière des messages de bienvenue / d'au revoir (grande image en bas du message) ---------- */
+  if (bannerKind) {
+    const fs = require('fs'), path = require('path');
+    const { dossierPersistant } = require('./persistentPath');
+    const dir = dossierPersistant(bannerKind === 'goodbye' ? 'goodbye_images' : 'welcome_images');
+    const EXTS = ['gif', 'png', 'jpg', 'jpeg', 'webp'];
+    const find = () => { for (const ext of EXTS) { const filePath = path.join(dir, `${guildId}.${ext}`); if (fs.existsSync(filePath)) return { filePath, ext }; } return null; };
+    const removeBanner = () => { for (const ext of EXTS) { const f = path.join(dir, `${guildId}.${ext}`); if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch { /* ignoré */ } } } };
+    if (req.method === 'GET') {
+      const found = find();
+      if (url.searchParams.get('img')) {
+        if (!found) return J(404, { error: 'not_found' });
+        const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[found.ext];
+        res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store', ...cors(ORIGIN) });
+        return res.end(fs.readFileSync(found.filePath));
+      }
+      return J(200, { has: !!found, ext: found ? found.ext : null });
+    }
+    if (req.method === 'POST') {
+      if (!premiumOk(sess.user.id)) return J(403, { error: 'premium' });
+      if (url.searchParams.get('remove')) { removeBanner(); return J(200, { ok: true, has: false }); }
+      let buf;
+      try { buf = await readRaw(req, 8 * 1024 * 1024); } catch { return J(413, { error: 'too_big' }); }
+      const ext = sniffImage(buf);
+      if (!ext) return J(400, { error: 'invalid_image' });
+      fs.mkdirSync(dir, { recursive: true });
+      removeBanner();
+      fs.writeFileSync(path.join(dir, `${guildId}.${ext}`), buf);
+      console.log(`[WebDashboard] ${sess.user.username} a changé la bannière (${bannerKind}) sur ${guild.name}`);
       return J(200, { ok: true, has: true, ext });
     }
     return J(405, { error: 'method' });
