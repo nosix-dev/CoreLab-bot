@@ -886,6 +886,10 @@ function buildCaptchaEmbed(code, attemptsLeft, timeoutMinutes) {
     text: '⚠️ Attention : vous serez expulsé si vous échouez ou si le temps expire.'
   });
 }
+// Mode puzzle : nécessite DISCORD_CLIENT_SECRET, sinon on garde le code à recopier.
+function captchaUsesPuzzle(cfg) {
+  return cfg.captcha_mode === 'puzzle' && require('../core/captchaActivity').isAvailable();
+}
 async function assignCaptcha(member) {
   const cfg = getGuildConfig(member.guild.id);
   if (!cfg.captcha_enabled || !cfg.captcha_role_id || !cfg.captcha_channel_id) return;
@@ -912,9 +916,12 @@ async function assignCaptcha(member) {
   const maxAttempts = Number(cfg.captcha_max_attempts) || 3;
   const timeoutMinutes = Number(cfg.captcha_timeout_minutes) || 5;
   const difficulty = ['easy', 'standard', 'hard'].includes(cfg.captcha_difficulty) ? cfg.captcha_difficulty : 'standard';
-  const code = generateCaptchaCode(difficulty);
+  const puzzle = captchaUsesPuzzle(cfg);
+  const code = puzzle ? null : generateCaptchaCode(difficulty);
   const entry = {
     code,
+    puzzle,
+    expiresAt: Date.now() + timeoutMinutes * 60000,
     difficulty,
     attempts: maxAttempts,
     maxAttempts,
@@ -928,6 +935,8 @@ async function assignCaptcha(member) {
   entry.timeoutHandle = setTimeout(() => {
     handleCaptchaTimeout(guild, member.id).catch(e => console.error('Erreur timeout captcha :', e.message));
   }, timeoutMinutes * 60000);
+  // Mode puzzle : aucun message à l'arrivée, le panneau « Me vérifier » du salon suffit.
+  if (puzzle) return;
   const embed = buildCaptchaEmbed(code, maxAttempts, timeoutMinutes);
   try {
     await channel.send(toCV2Payload({
@@ -956,6 +965,7 @@ async function handleCaptchaMessage(message) {
 
   // Garder le salon propre
   await message.delete().catch(() => { });
+  if (entry.puzzle) return true; // en mode puzzle, rien à taper
   if (message.content.trim() === entry.code) {
     await captchaVerifySuccess(message.guild, message.author.id, entry);
   } else {
@@ -1037,13 +1047,52 @@ async function startCaptchaFromButton(interaction) {
   if (!cfg.captcha_enabled || !cfg.captcha_role_id || !cfg.captcha_channel_id) return reply('La vérification est désactivée sur ce serveur.');
   const member = interaction.member?.roles?.cache ? interaction.member : await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
   if (!member) return reply('Impossible de te retrouver sur le serveur.');
-  if (captchaPending.has(`${interaction.guild.id}_${member.id}`)) return reply(`Un code t'attend déjà dans <#${cfg.captcha_channel_id}>.`);
+  const pending = captchaPending.get(`${interaction.guild.id}_${member.id}`);
+  if (pending?.puzzle) return launchCaptchaActivity(interaction);
+  if (pending) return reply(`Un code t'attend déjà dans <#${cfg.captcha_channel_id}>.`);
   const verified = cfg.captcha_verified_role_id && member.roles.cache.has(String(cfg.captcha_verified_role_id));
   if (verified) return reply('Tu es déjà vérifié ✅');
+  if (captchaUsesPuzzle(cfg)) {
+    const exempt = (cfg.captcha_exempt_roles || []).some(id => member.roles.cache.has(String(id)));
+    if (exempt) { await assignCaptcha(member); return reply('Tu es dispensé de vérification ✅'); }
+    // L'Activity doit être lancée en moins de 3 s : on prépare la vérification en parallèle.
+    const prepared = assignCaptcha(member).catch(e => console.error('Erreur captcha puzzle :', e.message));
+    await launchCaptchaActivity(interaction);
+    return prepared;
+  }
   await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => { });
   await assignCaptcha(member);
   return interaction.editReply({ content: `Un code vient d'être envoyé dans <#${cfg.captcha_channel_id}>.` }).catch(() => { });
 }
+async function launchCaptchaActivity(interaction) {
+  try {
+    await interaction.launchActivity();
+  } catch (e) {
+    console.error('Erreur lancement Activity captcha :', e.message);
+    await interaction.reply({ content: 'Impossible d’ouvrir la vérification. Préviens un administrateur.', flags: MessageFlags.Ephemeral }).catch(() => { });
+  }
+}
+// Pont utilisé par le serveur de l'Activity (src/core/captchaActivity.js).
+const captchaActivityBridge = {
+  getPending(guildId, userId) {
+    const entry = captchaPending.get(`${guildId}_${userId}`);
+    return entry?.puzzle ? entry : null;
+  },
+  async succeed(guild, userId) {
+    const entry = this.getPending(guild.id, userId);
+    if (!entry) return false;
+    await captchaVerifySuccess(guild, userId, entry);
+    return true;
+  },
+  async miss(guild, userId) {
+    const entry = this.getPending(guild.id, userId);
+    if (!entry) return 0;
+    entry.attempts -= 1;
+    if (entry.attempts <= 0) await captchaVerifyFailed(guild, userId, entry, 'attempts');
+    return Math.max(0, entry.attempts);
+  },
+  rulesChannelId: guildId => getGuildConfig(guildId).rules_channel_id || null
+};
 async function handleCaptchaTimeout(guild, userId) {
   const key = `${guild.id}_${userId}`;
   const entry = captchaPending.get(key);
@@ -2380,13 +2429,13 @@ function buildCaptchaConfigView(cfg, guild, notice = null) {
   const roleSelect = new RoleSelectMenuBuilder().setCustomId('protect_captcha_role_select').setPlaceholder('Rôle "non vérifié" (accès restreint)').setMinValues(1).setMaxValues(1);
   const channelSelect = new ChannelSelectMenuBuilder().setCustomId('protect_captcha_channel_select').setPlaceholder('Salon où taper le code (existant)').setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
   const verifiedRoleSelect = new RoleSelectMenuBuilder().setCustomId('protect_captcha_verified_role_select').setPlaceholder('Rôle "vérifié" à donner (optionnel)').setMinValues(1).setMaxValues(1);
-  const actionRow = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('protect_captcha_create_channel').setLabel('➕ Créer le salon').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('protect_captcha_disable').setLabel('🔴 Désactiver le captcha').setStyle(ButtonStyle.Danger), backButton());
+  const actionRow = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('protect_captcha_create_channel').setLabel('➕ Créer le salon').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('protect_captcha_disable').setLabel('🔴 Désactiver le captcha').setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId('protect_captcha_mode').setLabel(cfg.captcha_mode === 'puzzle' ? '🧩 Type : puzzle' : '⌨️ Type : code').setStyle(ButtonStyle.Secondary), backButton());
 
   const container = new ContainerBuilder().setAccentColor(0xE8510D);
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent('## 🔒 Configuration du Captcha'));
   if (notice) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(String(notice).slice(0, 500)));
   container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://captcha.png')));
-  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`Un code à taper est envoyé dans le salon choisi à chaque arrivée. En attendant, le membre reçoit le rôle "non vérifié" (qui doit restreindre l'accès via les permissions).\n-# Le bouton ➕ Créer le salon crée automatiquement un salon dans la même catégorie que le HoneyPot.`));
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`${cfg.captcha_mode === 'puzzle' ? 'Un bouton de vérification (puzzle à glisser)' : 'Un code à taper'} est envoyé dans le salon choisi à chaque arrivée. En attendant, le membre reçoit le rôle "non vérifié" (qui doit restreindre l'accès via les permissions).\n-# Le bouton ➕ Créer le salon crée automatiquement un salon dans la même catégorie que le HoneyPot.`));
   container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
   container.addActionRowComponents(new ActionRowBuilder().addComponents(roleSelect), new ActionRowBuilder().addComponents(channelSelect), new ActionRowBuilder().addComponents(verifiedRoleSelect), actionRow);
 
@@ -3290,6 +3339,12 @@ async function routeProtectionInteraction(interaction) {
       if (id === 'protect_captcha_start') return startCaptchaFromButton(interaction);
       if (id === 'protect_captcha_btn') return openCaptchaConfig(interaction);
       if (id === 'protect_captcha_create_channel') return createCaptchaChannel(interaction);
+      if (id === 'protect_captcha_mode') {
+        const cfg = getGuildConfig(interaction.guild.id);
+        cfg.captcha_mode = cfg.captcha_mode === 'puzzle' ? 'code' : 'puzzle';
+        persist('configuration');
+        return interaction.update(buildCaptchaConfigView(cfg, interaction.guild));
+      }
       if (id === 'protect_minage_btn') return openMinAgePanel(interaction);
       if (id === 'protect_minage_edit') return openMinAgeModal(interaction);
       if (id === 'protect_minage_disable') {
@@ -3461,6 +3516,7 @@ const PANEL_OPENERS = {
   honeypot: openHoneypotConfig
 };
 module.exports = {
+  captchaActivityBridge,
   registerProtectionHandlers,
   routeProtectionInteraction,
   buildProtectDashboard,

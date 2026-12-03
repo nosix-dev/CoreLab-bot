@@ -15,7 +15,10 @@ async function registerCommands(client) {
         console.error('❌ Impossible de récupérer l\'ID de l\'application, synchronisation annulée.');
         return;
     }
-    await rest.put(Routes.applicationCommands(appId), { body });
+    // La commande « Entry Point » (type 4, créée par les Activities) doit être conservée, sinon Discord refuse la synchro.
+    const existing = await rest.get(Routes.applicationCommands(appId));
+    const entryPoints = existing.filter(c => c.type === 4);
+    await rest.put(Routes.applicationCommands(appId), { body: [...body, ...entryPoints] });
     lastLanguage = language;
     console.log(`✅  ${body.length} commandes synchronisées (descriptions : ${language === 'en' ? 'English' : 'Français + English'})`);
     watchCommandLanguage(client);
