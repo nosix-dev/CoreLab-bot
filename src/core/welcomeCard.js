@@ -1,2969 +1,419 @@
-// src/core/webDashboard.js : API du dashboard web CoreLab
-// Fonctionne avec le serveur http natif de index.js (pas besoin d'Express).
-// Routes : /panel/auth/login, /panel/auth/callback, /panel/api/...
-// Variables d'environnement : DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI, DASHBOARD_URL
-//   (DISCORD_CLIENT_ID est facultatif : 1403513450273177772 par défaut)
+'use strict';
+
+// ─────────────────────────────────────────────────────────────────────────
+// Carte de bienvenue / au revoir (image générée par le bot)
 //
-// Les réglages lus/écrits ici sont EXACTEMENT ceux de /settings, /protect, /xp_config, /rankup…
-// (bot_config.json via obtenirConfigGuilde, et rankup.json pour le Rankup).
+//  • renderWelcomeCard(o) : carte avec avatar, compteur de membres et pastilles.
+//    Sans personnalisation, la carte utilise le rendu « tuile + bandeau » (core/compactCard.js) ;
+//    avec une image de fond choisie par le serveur, elle utilise ce rendu sur mesure (panneaux unis).
+//  • findCardBackground / CARD_BG_DIR / CARD_BG_EXTS : image de fond propre à chaque serveur.
+// ─────────────────────────────────────────────────────────────────────────
 
-const crypto = require('crypto');
-const fs = require('fs');
 const path = require('path');
-const { ChannelType, PermissionFlagsBits } = require('discord.js');
-const { obtenirConfigGuilde, persister } = require('./config');
 const { dossierPersistant } = require('./persistentPath');
-const sec = require('./securityStore');
-const AM = require('./automodStore');
-const SEC = require('./securitySettings');
+const fs = require('fs');
+const { createCanvas, GlobalFonts, loadImage } = require('@napi-rs/canvas');
+const { getTheme } = require('./cardTheme');
+const { preloadEmojis, measureRich, drawRich, splitUnits } = require('./cardEmoji');
 
-const DISCORD = 'https://discord.com/api/v10';
-const ADMIN = 0x8n;
-const MANAGE_GUILD = 0x20n;
-const TEXT_CHANNEL_TYPES = [0, 5];
-const ANN_SEND_LAST = new Map(); // anti-spam de l'envoi immédiat d'annonces (utilisateur + serveur)
-const CATEGORY_TYPE = 4;
-const MAX_LIST = 25;
-const previewBusy = new Map(); // userId → horodatage du dernier rendu d'aperçu (-1 = rendu en cours)
-const TICKET_IMAGE_DIR = dossierPersistant('src/data/ticket_images', 'ticket_images');
-const HONEYPOT_MEDIA_DIR = dossierPersistant('src/data/protect_images', 'protect_images');
+// ── Polices (Poppins si présente, sinon police système) ──
+const FONT_DIR = path.join(__dirname, '..', 'assets', 'fonts');
+let FONT = 'sans-serif';
+let FONT_BOLD = 'sans-serif';
+try {
+  const b = path.join(FONT_DIR, 'Poppins-Bold.ttf');
+  const r = path.join(FONT_DIR, 'Poppins-Regular.ttf');
+  if (fs.existsSync(b) && fs.existsSync(r)) {
+    GlobalFonts.registerFromPath(b, 'WelcomeCardBold');
+    GlobalFonts.registerFromPath(r, 'WelcomeCardRegular');
+    FONT = 'WelcomeCardRegular';
+    FONT_BOLD = 'WelcomeCardBold';
+  }
+} catch { /* police système */ }
 
-/* ============================================================
-   Modules affichés dans le dashboard.
-   store : 'config' (bot_config.json, par défaut) ou 'rankup'
-   Types : bool | text | longtext | number | select | color
-           channel | category | role | channels | roles | ranks | xproles
-   Options : section (titre de groupe), hint, dep (clé bool qui active le champ),
-             premium (réservé aux abonnés personnalisation), assign (le bot donne ce rôle),
-             emptyDelete (champ vide = clé supprimée → valeur par défaut du bot)
-   ============================================================ */
-const B = (key, label, def, x) => ({ key, label, type: 'bool', def, ...x });
-const T = (key, label, max, x) => ({ key, label, type: 'text', max, def: '', ...x });
-const L = (key, label, max, x) => ({ key, label, type: 'longtext', max, def: '', ...x });
-const N = (key, label, def, min, max, x) => ({ key, label, type: 'number', def, min, max, ...x });
-const S = (key, label, def, options, x) => ({ key, label, type: 'select', def, options, ...x });
-const CH = (key, label, x) => ({ key, label, type: 'channel', def: '', ...x });
-const CAT = (key, label, x) => ({ key, label, type: 'category', def: '', ...x });
-const RO = (key, label, x) => ({ key, label, type: 'role', def: '', assign: true, ...x });
-const CHS = (key, label, x) => ({ key, label, type: 'channels', def: [], ...x });
-const ROS = (key, label, x) => ({ key, label, type: 'roles', def: [], assign: true, ...x });
-const O = (...pairs) => pairs.map(([v, l]) => ({ v, l }));
-// Champs des modules « Mode nuit », « Alertes réseau » et « Permissions sensibles »
-const TM = (key, label, def, x) => ({ key, label, type: 'time', def, ...x });
-const DY = (key, label, x) => ({ key, label, type: 'days', def: [0, 1, 2, 3, 4, 5, 6], ...x });
-const TZ = (key, label, x) => ({ key, label, type: 'tz', def: 'Europe/Paris', ...x });
-const NS = (key, label, def, values, x) => ({ key, label, type: 'numselect', def, options: values.map(v => ({ v, l: String(v) })), ...x });
+const W = 1100;
+const OUT = 14;   // marge extérieure du panneau
+const PAD = 58;   // marge intérieure
+const X0 = OUT + PAD;
 
-/* Événements de logs choisis un par un depuis le dashboard (page « Logs »).
-   cat = ancien réglage par catégorie (log_messages…) utilisé tant que l'événement n'a jamais été enregistré.
-   sent:false = le bot n'envoie pas encore ce log. */
-const LOG_EVENTS = {
-  thread_create: { label: 'Création d’un fil', cat: 'log_channels', sent: true },
-  thread_delete: { label: 'Suppression d’un fil', cat: 'log_channels', sent: false },
-  invite_create: { label: 'Création d’une invitation', cat: 'log_server', sent: true },
-  invite_delete: { label: 'Suppression d’une invitation', cat: 'log_server', sent: false },
-  voice_join: { label: 'Connexion vocale', cat: 'log_voice', sent: true },
-  voice_leave: { label: 'Déconnexion vocale', cat: 'log_voice', sent: true },
-  voice_move: { label: 'Changement de salon vocal', cat: 'log_voice', sent: true },
-  message_delete: { label: 'Message supprimé', cat: 'log_messages', sent: true },
-  message_edit: { label: 'Message modifié', cat: 'log_messages', sent: true },
-  member_join: { label: 'Arrivée d’un membre', cat: 'log_members', sent: true },
-  member_leave: { label: 'Départ d’un membre', cat: 'log_members', sent: true },
-  nickname_change: { label: 'Changement de pseudo', cat: 'log_members_update', sent: true },
-  channel_create: { label: 'Création d’un salon', cat: 'log_channels', sent: true },
-  channel_delete: { label: 'Suppression d’un salon', cat: 'log_channels', sent: true },
-  role_create: { label: 'Création d’un rôle', cat: 'log_roles', sent: true },
-  role_delete: { label: 'Suppression d’un rôle', cat: 'log_roles', sent: true },
-  mod_ban: { label: 'Bannissement', cat: 'log_bans', sent: true },
-  mod_unban: { label: 'Débannissement', cat: 'log_bans', sent: true },
-  mod_kick: { label: 'Expulsion', cat: 'log_members', sent: false },
-  mod_timeout: { label: 'Exclusion temporaire', cat: 'log_members_update', sent: true },
-  mod_warn: { label: 'Avertissement', cat: 'log_sanctions', sent: false },
-  mod_purge: { label: 'Suppression en masse', cat: 'log_messages', sent: true }
-};
-// Lecture : un événement jamais enregistré reprend le comportement historique (salon des logs + type de log).
-function readLogEvents(cfg) {
-  const saved = (cfg && typeof cfg.logs_events === 'object' && cfg.logs_events) || {};
-  const out = {};
-  for (const [k, m] of Object.entries(LOG_EVENTS)) {
-    const e = saved[k];
-    if (e && typeof e === 'object') out[k] = { enabled: e.enabled === true, channel: e.channel ? String(e.channel) : '' };
-    else out[k] = { enabled: !!m.sent && !!cfg?.log_channel_id && cfg?.[m.cat] !== false, channel: cfg?.log_channel_id ? String(cfg.log_channel_id) : '' };
+const DARK = { text: '#ffffff', muted: 'rgba(255,255,255,0.62)', pill: 'rgba(255,255,255,0.07)', light: false };
+const LIGHT = { text: '#1b2430', muted: 'rgba(27,36,48,0.62)', pill: 'rgba(255,255,255,0.55)', light: true };
+
+const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const pad2 = n => String(n).padStart(2, '0');
+
+
+function fmtDate(ts, style) {
+  const d = new Date(ts * 1000);
+  const date = `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  switch (style) {
+    case 't': return time;
+    case 'T': return `${time}:${pad2(d.getSeconds())}`;
+    case 'd': return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+    case 'F': case 'f': return `${date} à ${time}`;
+    default: return date;
+  }
+}
+
+
+
+function wrapRich(ctx, text, family, size, maxW, maxLines) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    if (!para.trim()) { out.push(''); continue; }
+    let line = '';
+    for (const w of para.split(' ')) {
+      const test = line ? `${line} ${w}` : w;
+      if (measureRich(ctx, test, family, size) <= maxW) { line = test; continue; }
+      if (line) out.push(line);
+      if (measureRich(ctx, w, family, size) > maxW) {
+        let chunk = '';
+        for (const u of splitUnits(w)) {
+          if (measureRich(ctx, chunk + u, family, size) > maxW) { out.push(chunk); chunk = u; } else chunk += u;
+        }
+        line = chunk;
+      } else line = w;
+    }
+    if (line) out.push(line);
+  }
+  if (out.length > maxLines) {
+    out.length = maxLines;
+    out[maxLines - 1] = out[maxLines - 1].replace(/[\s.,;:]*$/, '') + '…';
   }
   return out;
 }
 
-const ACTIONS = O(['kick', 'Expulser'], ['ban', 'Bannir'], ['timeout', 'Mettre en sourdine (timeout)']);
-const HONEYPOT_ACTIONS = O(
-  ['ban', 'Bannir'],
-  ['kick', 'Expulser'],
-  ['timeout', 'Timeout temporaire'],
-  ['mute', 'Mute (timeout)'],
-  ['warn', 'Avertissement']
-);
-const LANGS = O(['fr', 'Français'], ['en', 'English'], ['es', 'Español'], ['de', 'Deutsch'], ['it', 'Italiano'], ['pt', 'Português'], ['nl', 'Nederlands'], ['pl', 'Polski'], ['ru', 'Русский'], ['tr', 'Türkçe'], ['ar', 'العربية'], ['ja', '日本語'], ['ko', '한국어'], ['zh-CN', '中文 (简体)']);
 
-
-/* ---------- Cartes de bienvenue / d'au revoir (image générée par le bot) ----------
-   Mêmes réglages que le bouton « 🎨 Carte » du panneau /settings (cfg.welcome_card / cfg.goodbye_card).
-   Valeur vide ou « par défaut » = la clé est supprimée, comme le fait l'éditeur du bot. */
-function cardModule(kind) {
-  const bye = kind === 'goodbye', k = `${kind}_card.`;
-  const P = { premium: true, emptyDelete: true };
-  const HID = 'Vide = valeur par défaut · « - » = masquer.';
-  const VARS = 'Variables : {user.name} {server.name} {server.member_count}.';
-  const TX = (key, label, max, hint, x) => T(k + key, label, max, { ...P, hint, ...x });
-  const HX = (key, label, x) => ({ key: k + key, label, type: 'hexcolor', def: '', hint: 'Désactivé = couleur par défaut du thème.', ...P, ...x });
-  const SL = (key, label, options, x) => S(k + key, label, 'defaut', options, { ...P, delValue: 'defaut', ...x });
-  const ON = (key, label, min, max, hint, x) => ({ key: k + key, label, type: 'optnumber', min, max, def: '', hint, ...P, ...x });
-  const fields = [
-    TX('title', 'Titre (petit texte du haut)', 40, `${HID} Défaut : ${bye ? 'AU REVOIR' : 'BIENVENUE'}.`, { section: 'Textes' }),
-    TX('subtitle', 'Sous-titre', 120, `${VARS} Vide = texte par défaut.`),
-    TX('pillMember', 'Pastille « numéro de membre »', 24, `${HID} Défaut : ${bye ? 'MEMBRES RESTANTS' : 'MEMBRE N°'}.`),
-    TX('pillCreated', 'Pastille « compte créé »', 24, `${HID} Défaut : COMPTE CRÉÉ.`)
-  ];
-  if (bye) fields.push(TX('pillJoined', 'Pastille « arrivé le »', 24, `${HID} Défaut : ARRIVÉ LE.`));
-  fields.push(
-    TX('customPillLabel', 'Pastille libre : titre', 24, '« - » = masquer le titre.', { section: 'Pastille libre & pied de carte' }),
-    TX('customPillValue', 'Pastille libre : texte', 40, 'Vide = pas de pastille. Variables autorisées.'),
-    TX('footer', 'Pied de carte (petit texte en bas)', 100, 'Vide = aucun. Variables autorisées.'),
-
-    SL('style', 'Style', O(['clair', 'Clair'], ['sombre', 'Sombre']), { section: 'Style & couleurs', def: 'clair', delValue: 'clair' }),
-    HX('accent', 'Couleur d’accent', { hint: 'Halo du fond en style sombre. Désactivé = défaut.' }),
-    HX('bg', 'Couleur de fond', { hint: 'Remplace le dégradé. Désactivé = défaut.' }),
-    HX('textColor', 'Couleur du texte'),
-    HX('nameColor', 'Couleur du pseudo', { section: 'Couleurs détaillées' }),
-    HX('titleColor', 'Couleur du titre'),
-    HX('subColor', 'Couleur du sous-titre'),
-    HX('pillBg', 'Fond des pastilles', { hint: 'Fond du cadre du sous-titre (et des pastilles avec une image de fond). Désactivé = défaut.' }),
-    HX('ringColor', 'Contour de l’icône (et de l’avatar)'),
-
-    B(k + 'hideAvatar', 'Masquer l’avatar du membre', false, { premium: true, delWhen: false, section: 'Avatar' }),
-    SL('avatarShape', 'Forme', O(['defaut', 'Rond'], ['arrondi', 'Carré arrondi'], ['carre', 'Carré'])),
-    SL('avatarSize', 'Taille', O(['petit', 'Petit'], ['defaut', 'Normal'], ['grand', 'Grand'])),
-    SL('avatarPos', 'Position', O(['defaut', 'À gauche'], ['droite', 'À droite'])),
-    B(k + 'avatarRing', 'Afficher le contour de l’avatar', true, { premium: true, delWhen: true }),
-
-    SL('height', 'Hauteur de la carte', O(['compacte', 'Compacte'], ['defaut', 'Normale'], ['haute', 'Haute']), { section: 'Mise en page' }),
-    SL('radius', 'Arrondi des coins', O(['carre', 'Carrés'], ['leger', 'Légèrement arrondis'], ['defaut', 'Normaux'], ['rond', 'Très arrondis'])),
-    SL('nameSize', 'Taille du pseudo', O(['petit', 'Petit'], ['moyen', 'Moyen'], ['defaut', 'Grand'], ['enorme', 'Énorme'])),
-    SL('dateFormat', 'Format des dates', O(['defaut', '12/01/2026'], ['texte', '12 janv. 2026'])),
-
-    ON('bgDim', 'Assombrissement de l’image de fond (0-90)', 0, 90, 'Pour que le texte reste lisible. Vide = défaut.', { section: 'Image de fond' }),
-    ON('bgBlur', 'Flou de l’image de fond (0-30)', 0, 30, '0 = net. Vide = défaut.'),
-    ON('panelOpacity', 'Opacité du panneau (0-100)', 0, 100, '0 = transparent, 100 = opaque. Vide = défaut.')
-  );
-  return {
-    id: `${kind}card`, name: bye ? '🎨 Carte d’au revoir' : '🎨 Carte de bienvenue', group: 'Membres', toggle: null, preview: kind,
-    desc: `Apparence de l’image envoyée ${bye ? 'quand un membre part' : 'quand un membre arrive'} (personnalisation Premium). Les textes, pastilles, pied de carte et couleurs s’appliquent directement. L’avatar, la mise en page et les réglages du fond ne s’activent qu’avec une image de fond.`,
-    fields
-  };
-}
-
-const MODULES = [
-  /* ---------- Général ---------- */
-  {
-    id: 'general', name: '⚙️ Général', group: 'Général', toggle: null,
-    desc: 'Langue du bot, rôle de mute et salons divers.',
-    fields: [
-      S('language', 'Langue du bot', 'fr', O(['fr', 'Français'], ['en', 'English'])),
-      T('prefix', 'Préfixe des commandes', 5, { def: '!', validate: v => require('./guildPrefix').valider(v), hint: 'Caractère(s) à taper avant une commande texte (ex. !help). 1 à 5 caractères, sans espace. Défaut : !' }),
-      RO('mute_role', 'Rôle de mute', { hint: 'Utilisé par les commandes de sanction.' }),
-      CH('suggestion_channel_id', 'Salon des suggestions', { section: 'Salons' }),
-      CH('photo_channel_id', 'Salon photo'),
-      CH('repost_channel_id', 'Salon de repost'),
-      RO('photo_winner_role_id', 'Rôle du gagnant photo'),
-      CH('announce_channel_id', 'Salon des annonces', { section: 'Salons', hint: 'Utilisé pour les annonces d’événements du bot.' })
-    ]
-  },
-  {
-    id: 'logs', name: '📋 Logs', group: 'Général', toggle: null,
-    desc: 'Journal des événements du serveur (messages, membres, bans…).',
-    fields: [
-      B('logs_enabled', 'Activer les logs', true),
-      { key: 'logs_events', label: 'Événements', type: 'logevents', def: {}, hidden: true },
-      CH('log_channel_id', 'Salon des logs', { hint: 'Sans salon, aucun log n’est envoyé.' }),
-      S('log_style', 'Style des logs', 'image', O(['image', 'Carte image'], ['embed', 'Embed classique'])),
-      B('log_messages', 'Messages (supprimés / modifiés)', true, { section: 'Types de logs' }),
-      B('log_members', 'Arrivées et départs', true),
-      B('log_members_update', 'Changements de profil et de rôles', true),
-      B('log_roles', 'Création / suppression de rôles', true),
-      B('log_channels', 'Salons', true),
-      B('log_voice', 'Salons vocaux', true),
-      B('log_emojis', 'Emojis', true),
-      B('log_server', 'Réglages du serveur', true),
-      B('log_bans', 'Bans et débans', true),
-      B('log_messages_sent', 'Messages envoyés', true),
-      B('log_sanctions', 'Sanctions (warns, mutes, blacklist…)', true)
-    ]
-  },
-  {
-    id: 'translation', name: '🌐 Traduction auto', group: 'Général', toggle: 'translation_enabled',
-    desc: 'Traduit automatiquement les messages.',
-    fields: [
-      B('translation_enabled', 'Activer la traduction', false),
-      S('translation_scope', 'Portée', 'server', O(['server', 'Serveur entier'], ['channel', 'Salon précis']), { dep: 'translation_enabled' }),
-      CH('translation_channel_id', 'Salon à traduire', { hint: 'Utilisé si la portée est « Salon précis ».', dep: 'translation_enabled' }),
-      S('translation_target_lang', 'Langue cible', 'fr', LANGS, { dep: 'translation_enabled' }),
-      B('translation_omnidirectional', 'Traduction dans les deux sens', false, { dep: 'translation_enabled' })
-    ]
-  },
-
-  /* ---------- Membres ---------- */
-  {
-    id: 'welcome', name: '👋 Bienvenue & départs', group: 'Membres', toggle: null,
-    desc: 'Messages d’arrivée, de départ et de boost, MP de bienvenue, rôles d’arrivée.',
-    fields: [
-      /* ----- Message de bienvenue ----- */
-      B('welcome_enabled', 'Envoyer un message de bienvenue', true, { section: 'Message de bienvenue' }),
-      CH('welcome_channel_id', 'Salon de bienvenue', { hint: 'Sans salon, aucun message de bienvenue.' }),
-      T('welcome_appearance.title', 'Titre', 256, { premium: true, emptyDelete: true, hint: 'Vide = titre par défaut. Variables : {user.mention} {user.name} {server.name} {server.member_count}' }),
-      L('welcome_appearance.description', 'Message', 1500, { premium: true, emptyDelete: true, hint: 'Variables : {user.mention} {user.name} {user.id} {user.joined_at} {server.name} {server.member_count} {rules} {roles}' }),
-      T('welcome_appearance.footer', 'Pied de message', 200, { emptyDelete: true, hint: 'Petite ligne en bas du message. Mêmes variables que le message. Vide = aucun pied.' }),
-      { key: 'welcome_appearance.color', label: 'Couleur', type: 'color', def: '#e8510d', premium: true },
-      B('welcome_appearance.showAvatar', 'Afficher l’avatar du membre', true),
-      B('welcome_appearance.showMemberCount', 'Afficher le nombre de membres', true, { hint: 'Dans le message par défaut et sur la carte de bienvenue.' }),
-      CH('welcome_rules_channel_id', 'Salon des règles', { hint: 'Cité dans le message par défaut et par la variable {rules}.' }),
-      CH('welcome_roles_channel_id', 'Salon des rôles', { hint: 'Cité dans le message par défaut et par la variable {roles}.' }),
-      S('welcome_appearance.cardStyle', 'Style de la carte de bienvenue', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
-      { key: 'welcome_appearance.buttons', label: 'Boutons avec lien (bienvenue)', type: 'linkbuttons', def: [], premium: true, hint: '5 boutons maximum. Avec une description, le bouton s’affiche sur sa propre ligne à droite du texte.' },
-      B('welcome_dm_enabled', 'Envoyer aussi un message privé', true, { section: 'Message privé' }),
-      L('welcome_dm_message', 'Message privé', 1000, { dep: 'welcome_dm_enabled', hint: 'Variables : {user.mention} {user.name} {server.name} {server.member_count}' }),
-      B('send_rules_dm', 'Envoyer le règlement en MP', false),
-      L('rules_dm_text', 'Texte du règlement en MP', 1500, { dep: 'send_rules_dm' }),
-
-      /* ----- Message de départ ----- */
-      B('goodbye_enabled', 'Dire au revoir quand quelqu’un part', true, { section: 'Message de départ' }),
-      CH('goodbye_channel_id', 'Salon d’au revoir', { hint: 'Sans salon, aucun message de départ.' }),
-      T('goodbye_appearance.title', 'Titre', 256, { premium: true, emptyDelete: true }),
-      L('goodbye_appearance.description', 'Message', 1500, { premium: true, emptyDelete: true, hint: 'Variables : {user.mention} {user.name} {user.id} {user.joined_at} {server.name} {server.member_count}' }),
-      { key: 'goodbye_appearance.color', label: 'Couleur', type: 'color', def: '#e8510d', premium: true },
-      S('goodbye_appearance.cardStyle', 'Style de la carte d’au revoir', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
-      { key: 'goodbye_appearance.buttons', label: 'Boutons avec lien (au revoir)', type: 'linkbuttons', def: [], premium: true, hint: '5 boutons maximum. Avec une description, le bouton s’affiche sur sa propre ligne à droite du texte.' },
-
-      /* ----- Boosts ----- */
-      B('boost_enabled', 'Remercier les membres qui boostent', false, { section: 'Boosts' }),
-      CH('boost_channel_id', 'Salon des boosts', { hint: 'Reçoit les remerciements et les annonces de niveau.' }),
-      T('boost_title', 'Titre', 256, { dep: 'boost_enabled', emptyDelete: true, hint: 'Vide = « Serveur boosté ! ». Variables : {user.name} {server.name} {boost_count} {boost_level}' }),
-      L('boost_message', 'Message', 1500, { dep: 'boost_enabled', emptyDelete: true, hint: 'Vide = message par défaut. Variables : {user.mention} {user.name} {user.id} {server.name} {server.member_count} {boost_count} {boost_level}' }),
-      B('boost_levelup_enabled', 'Annoncer les nouveaux niveaux de boost', true),
-      L('boost_levelup_message', 'Message de montée de niveau', 1500, { dep: 'boost_levelup_enabled', emptyDelete: true, hint: 'Vide = message par défaut. Variables : {server.name} {server.member_count} {boost_count} {boost_level}' }),
-      RO('boost_role_id', 'Rôle des boosters', { hint: 'Donné quand un membre booste, retiré quand il arrête. Ne touche pas au rôle booster de Discord.' }),
-
-      /* ----- Rôles à l'arrivée ----- */
-      B('autorole_enabled', 'Donner des rôles à l’arrivée', false, { section: 'Rôles à l’arrivée', hint: 'Délai et validation du règlement : page « Rôles automatiques ».' }),
-      ROS('autorole_role_ids', 'Rôles des nouveaux membres', { dep: 'autorole_enabled' }),
-      ROS('autorole_bot_role_ids', 'Rôles des nouveaux bots', { dep: 'autorole_enabled' }),
-      RO('member_role_id', 'Rôle membre (après le règlement)', { section: 'Règlement et sécurité' }),
-      RO('member_role_id_2', 'Second rôle membre'),
-      N('min_account_age_days', 'Âge minimum du compte (jours)', 0, 0, 365, { hint: '0 = désactivé. Les comptes plus récents sont expulsés.' })
-    ]
-  },
-  {
-    id: 'autorole', name: '🎭 Rôles automatiques', group: 'Membres', toggle: 'autorole_enabled',
-    desc: 'Donne automatiquement des rôles aux nouveaux arrivants et aux bots.',
-    fields: [
-      B('autorole_enabled', 'Activer les rôles automatiques', false),
-      ROS('autorole_role_ids', 'Rôles donnés aux membres', { dep: 'autorole_enabled' }),
-      ROS('autorole_bot_role_ids', 'Rôles donnés aux bots', { dep: 'autorole_enabled' }),
-      N('autorole_delay_seconds', 'Délai avant attribution (secondes)', 0, 0, 3600, { dep: 'autorole_enabled' }),
-      B('autorole_wait_screening', 'Attendre la validation du règlement Discord', true, { dep: 'autorole_enabled' })
-    ]
-  },
-  {
-    id: 'tagrole', name: '🏷️ Rôle de tag', group: 'Membres', toggle: 'tag_role_enabled',
-    desc: 'Donne un rôle aux membres qui portent le tag du serveur.',
-    fields: [
-      B('tag_role_enabled', 'Activer le rôle de tag', false),
-      RO('tag_role_id', 'Rôle donné', { dep: 'tag_role_enabled' })
-    ]
-  },
-  {
-    id: 'birthday', name: '🎂 Anniversaires', group: 'Membres', toggle: null,
-    desc: 'Annonce des anniversaires et rôle du jour.',
-    fields: [
-      CH('anniversaire_channel_id', 'Salon des anniversaires'),
-      RO('anniversaire_role_id', 'Rôle d’anniversaire')
-    ]
-  },
-
-  /* ---------- Animation ---------- */
-  {
-    id: 'levels', name: '⭐ Niveaux & XP', group: 'Animation', toggle: 'xp_enabled',
-    desc: 'Les messages donnent de l’XP, des niveaux et des rôles de récompense.',
-    fields: [
-      B('xp_enabled', 'Activer l’XP', false),
-      N('xp_cooldown', 'Délai entre deux gains (secondes)', 60, 0, 3600, { dep: 'xp_enabled' }),
-      N('xp_min', 'XP minimum par message', 15, 1, 1000, { dep: 'xp_enabled' }),
-      N('xp_max', 'XP maximum par message', 25, 1, 1000, { dep: 'xp_enabled' }),
-      CH('xp_level_channel_id', 'Salon des annonces de niveau', { dep: 'xp_enabled', hint: 'Vide = dans le salon du message.' }),
-      CHS('xp_ignored_channels', 'Salons ignorés (pas d’XP)', { dep: 'xp_enabled' }),
-      S('xp_roles_mode', 'Mode des rôles de récompense', 'stack', O(['stack', 'Cumulatif : garde tous les rôles'], ['replace', 'Remplacement : garde le plus haut']), { section: 'Récompenses', dep: 'xp_enabled' }),
-      { key: 'xp_roles', label: 'Rôles par niveau', type: 'xproles', def: [], assign: true, dep: 'xp_enabled' }
-    ],
-    check: v => (v.xp_min > v.xp_max ? 'L’XP minimum doit être inférieur ou égal à l’XP maximum.' : null)
-  },
-  {
-    id: 'rankup', name: '🏆 Rankup', group: 'Animation', toggle: 'enabled', store: 'rankup',
-    desc: 'Des rôles automatiques selon les messages et le temps passé en vocal.',
-    fields: [
-      B('enabled', 'Activer le Rankup', true),
-      S('mode', 'Condition quand un palier demande messages et vocal', 'all', O(['all', 'Les deux'], ['any', 'L’un des deux']), { dep: 'enabled' }),
-      CH('channelId', 'Salon d’annonce (optionnel)', { dep: 'enabled' }),
-      { key: 'ranks', label: 'Paliers', type: 'ranks', def: [], assign: true, dep: 'enabled', hint: '0 = pas de condition sur ce critère. Les rôles dangereux, gérés par un bot ou au-dessus du bot sont refusés.' }
-    ]
-  },
-  {
-    id: 'starboard', name: '🌟 Starboard', group: 'Animation', toggle: 'starboard_enabled',
-    desc: 'Met en avant les messages qui reçoivent assez d’étoiles.',
-    fields: [
-      B('starboard_enabled', 'Activer le starboard', false),
-      CH('starboard_channel_id', 'Salon du starboard', { dep: 'starboard_enabled' }),
-      // Emoji du starboard : tous les emojis Unicode + ceux du serveur. Vide = cœur par défaut du bot.
-      { key: 'starboard_emoji_raw', label: 'Emoji du starboard', type: 'emoji', def: '', emptyDelete: true, customFlag: 'starboard_emoji_customized',
-        hint: 'L’emoji sur lequel les membres réagissent. Vide = cœur par défaut de CoreLab.', dep: 'starboard_enabled',
-        after: (dest, v) => { const c = parseCustomEmoji(v); dest.starboard_emoji_customized = !!v; dest.starboard_emoji_id = c ? c.id : null; if (!v) delete dest.starboard_emoji_raw; } },
-      N('starboard_threshold', 'Nombre de réactions requises', 3, 1, 100, { dep: 'starboard_enabled' }),
-      S('starboard_content_filter', 'Messages acceptés', 'all', O(['all', 'Tous les messages'], ['media', 'Uniquement les messages avec image / vidéo'], ['text', 'Uniquement les messages texte (sans pièce jointe)']), { dep: 'starboard_enabled', delValue: 'all' }),
-      { key: 'starboard_max_age_days', label: 'Âge maximum du message (jours)', type: 'optnumber', min: 1, max: 365, def: '', emptyDelete: true, dep: 'starboard_enabled',
-        hint: 'Les messages plus vieux ne peuvent plus entrer dans le starboard. Vide = pas de limite.' },
-      CHS('starboard_ignored_channels', 'Salons ignorés', { dep: 'starboard_enabled' }),
-      ROS('starboard_ignored_roles', 'Rôles ignorés', { dep: 'starboard_enabled', assign: false, hint: 'Les messages des membres ayant l’un de ces rôles ne montent jamais dans le starboard.' }),
-      B('starboard_allow_self_star', 'Compter la réaction de l’auteur', true, { dep: 'starboard_enabled' }),
-      B('starboard_ignore_nsfw', 'Ignorer les salons NSFW', false, { dep: 'starboard_enabled' }),
-      B('starboard_remove_on_unstar', 'Retirer le message si les réactions repassent sous le seuil', true, { dep: 'starboard_enabled' })
-    ]
-  },
-  {
-    id: 'counting', name: '🔢 Comptage', group: 'Animation', toggle: 'counting_enabled',
-    desc: 'Jeu de comptage dans un salon.',
-    fields: [
-      B('counting_enabled', 'Activer le comptage', false),
-      CH('counting_channel_id', 'Salon de comptage', { dep: 'counting_enabled' }),
-      B('counting_allow_consecutive', 'Autoriser un membre à compter deux fois de suite', false, { dep: 'counting_enabled', section: 'Règles du jeu' }),
-      B('counting_delete_wrong', 'Supprimer les mauvais nombres', true, { dep: 'counting_enabled' }),
-      B('counting_reset_on_error', 'Remettre à zéro en cas d’erreur', true, { dep: 'counting_enabled' }),
-      B('counting_math', 'Accepter les calculs (ex. 2+2, 3*4, 10/2)', false, { dep: 'counting_enabled', hint: 'Le résultat du calcul doit être un nombre entier. Seuls + − × ÷ et les parenthèses sont acceptés.' }),
-      B('counting_ignore_text', 'Autoriser la discussion (ignorer les messages qui ne sont pas des nombres)', false, { dep: 'counting_enabled', hint: 'Un message sans nombre n’est ni supprimé ni compté comme une erreur. Un mauvais nombre reste sanctionné.' }),
-      ROS('counting_ignored_roles', 'Rôles exclus du comptage', { dep: 'counting_enabled', assign: false, hint: 'Les messages des membres ayant l’un de ces rôles sont ignorés par le jeu.' }),
-      B('counting_react_ok', 'Réagir ✅ aux bons nombres', true, { dep: 'counting_enabled', section: 'Réactions et annonces' }),
-      B('counting_announce_break', 'Annoncer quand le compte est cassé', true, { dep: 'counting_enabled' }),
-      B('counting_celebrate', 'Célébrer les paliers atteints', true, { dep: 'counting_enabled' }),
-      N('counting_milestone_every', 'Palier de célébration : tous les X nombres', 0, 0, 100000, { dep: 'counting_celebrate', hint: '0 = paliers par défaut (50, 100, 250, 500, 1000).' })
-    ]
-  },
-  {
-    id: 'bump', name: '📣 Rappel de bump', group: 'Animation', toggle: 'bump_enabled',
-    desc: 'Rappelle de bumper le serveur et remercie les membres.',
-    fields: [
-      B('bump_enabled', 'Activer le rappel de bump', false),
-      CH('bump_channel_id', 'Salon du rappel', { dep: 'bump_enabled' }),
-      { key: 'bump_role_id', label: 'Rôle à mentionner', type: 'role', def: '', dep: 'bump_enabled' },
-      ROS('bump_extra_roles', 'Rôles supplémentaires à mentionner', { dep: 'bump_enabled', assign: false }),
-      B('bump_mention_last', 'Mentionner aussi le dernier membre qui a bumpé', false, { dep: 'bump_enabled' }),
-      B('bump_delete_previous', 'Supprimer l’ancien rappel quand le serveur est bumpé', false, { dep: 'bump_enabled' }),
-      T('bump_reminder_title', 'Titre du rappel', 100, { dep: 'bump_enabled', emptyDelete: true, section: 'Message du rappel', hint: 'Vide = titre par défaut.' }),
-      L('bump_reminder_message', 'Texte du rappel', 1000, { dep: 'bump_enabled', emptyDelete: true, hint: 'Variables : {role} (rôles mentionnés), {user} (dernier bumpeur), {server}. Vide = texte par défaut.' }),
-      N('bump_repeat_after_min', 'Relancer si personne ne bumpe après X minutes (0 = jamais)', 0, 0, 720, { dep: 'bump_enabled', section: 'Relances' }),
-      N('bump_repeat_max', 'Nombre maximum de relances', 1, 1, 5, { dep: 'bump_enabled' }),
-      B('bump_thanks', 'Remercier après un bump', true, { dep: 'bump_enabled', section: 'Remerciement' }),
-      L('bump_thanks_message', 'Texte du remerciement', 500, { dep: 'bump_thanks', emptyDelete: true, hint: 'Variables : {user} et {next} (prochain bump possible). Vide = texte par défaut.' }),
-      B('bump_quiet_enabled', 'Ne pas envoyer de rappel pendant des heures calmes', false, { dep: 'bump_enabled', section: 'Heures calmes', hint: 'Le rappel est envoyé dès la fin de la plage.' }),
-      TM('bump_quiet_start', 'Début', '23:00', { dep: 'bump_quiet_enabled' }),
-      TM('bump_quiet_end', 'Fin', '08:00', { dep: 'bump_quiet_enabled' }),
-      TZ('bump_quiet_tz', 'Fuseau horaire', { dep: 'bump_quiet_enabled' })
-    ]
-  },
-
-  /* ---------- Protection ---------- */
-  {
-    id: 'automod', name: '🛡️ Anti-spam & anti-scam', group: 'Protection', toggle: null,
-    desc: 'Filtres automatiques de messages et de comptes.',
-    fields: [
-      CH('protection_log_channel_id', 'Salon des logs de protection'),
-      B('antispam', 'Anti-spam', false, { section: 'Messages' }),
-      B('antieveryone', 'Anti @everyone / @here', false),
-      B('anti_link_enabled', 'Anti-liens', false),
-      B('anti_phishing', 'Anti-phishing', false),
-      B('anti_scam_image', 'Anti-scam par image', false),
-      B('anti_scam_ai', 'Anti-scam par IA', false),
-      B('anti_token_enabled', 'Anti-token / anti-secret (tokens, clés, webhooks)', false),
-      B('dangerous_files_enabled', 'Filtre de fichiers dangereux (.exe, .bat, macros…)', false),
-      B('compromised_account_enabled', 'Détection de compte piraté (spam multi-salons)', false),
-      B('anti_ghostping_enabled', 'Détection des ghost pings', false),
-      B('anti_bot_enabled', 'Anti-bot (refuser les bots non autorisés)', false, { section: 'Comptes' }),
-      B('anti_alt_enabled', 'Anti-alt (comptes trop récents)', false),
-      N('anti_alt_min_days', 'Âge minimum anti-alt (jours)', 7, 1, 365, { dep: 'anti_alt_enabled' }),
-      B('automod_apply_staff', 'Appliquer l’automodération aussi aux administrateurs et modérateurs', false),
-      // Page « Automodération » du dashboard (règles, automod intelligent, liens, nouveaux membres, limite)
-      { key: 'automod_rules', label: 'Règles', type: 'amrules', def: [], hidden: true },
-      { key: 'automod_smart', label: 'Automod intelligent', type: 'amsmart', def: {}, hidden: true },
-      { key: 'automod_links', label: 'Filtre de liens', type: 'amlinks', def: {}, hidden: true },
-      { key: 'automod_newmembers', label: 'Nouveaux membres', type: 'amnewm', def: {}, hidden: true },
-      { key: 'automod_ratelimit', label: 'Limite de publication', type: 'amrate', def: {}, hidden: true },
-      { key: 'automod_stats', label: 'Statistiques', type: 'amstats', def: {}, hidden: true }
-    ]
-  },
-  // Tous les filtres de /protect (onglets Protection et Arrivées) dans la section Protection du dashboard.
-  // Mêmes clés que le module « automod » ci-dessus : /protect, l'automodération et cette page restent alignés.
-  {
-    id: 'filters', name: '🚫 Filtres de protection', group: 'Protection', toggle: null,
-    desc: 'Tous les filtres de /protect : spam, liens, arnaques, fuites de secrets, fichiers dangereux, comptes suspects, anti-raid, anti-nuke et anti-flood.',
-    fields: [
-      CH('protection_log_channel_id', 'Salon des logs de protection'),
-      B('antispam', 'Anti-spam', false, { section: 'Messages' }),
-      B('antieveryone', 'Anti @everyone / @here', false),
-      B('anti_link_enabled', 'Anti-liens', false),
-      B('anti_ghostping_enabled', 'Détection des ghost pings', false),
-      B('anti_phishing', 'Anti-phishing (faux Nitro, faux Steam, domaines imitant Discord)', false, { section: 'Arnaques' }),
-      B('anti_scam_image', 'Anti-scam par image (OCR)', false),
-      B('anti_scam_ai', 'Anti-scam et modération par IA', false),
-      B('anti_token_enabled', 'Anti-token / anti-secret (tokens, clés, webhooks)', false, { section: 'Fuites et attaques' }),
-      B('dangerous_files_enabled', 'Filtre de fichiers dangereux (.exe, .bat, macros…)', false),
-      B('compromised_account_enabled', 'Détection de compte piraté (spam multi-salons)', false),
-      B('anti_bot_enabled', 'Anti-bot (refuser les bots non autorisés)', false, { section: 'Comptes' }),
-      B('anti_alt_enabled', 'Anti-alt (comptes trop récents)', false),
-      N('anti_alt_min_days', 'Âge minimum anti-alt (jours)', 7, 1, 365, { dep: 'anti_alt_enabled' }),
-      N('min_account_age_days', 'Âge minimum du compte pour rejoindre (jours)', 0, 0, 365, { hint: '0 = désactivé. Les comptes plus récents sont expulsés.' }),
-      // Anti-raid, Anti-nuke et Anti-flood : mêmes clés que les pages dédiées (#/g/<id>/raid, /antinuke, /ddos)
-      B('raidmode_enabled', 'Anti-raid (arrivées massives de membres)', false, { section: 'Anti-raid' }),
-      N('raidmode_threshold', 'Arrivées avant déclenchement', 10, 2, 200, { dep: 'raidmode_enabled' }),
-      N('raidmode_window_seconds', 'Fenêtre de détection (secondes)', 30, 5, 600, { dep: 'raidmode_enabled' }),
-      S('raidmode_action', 'Action', 'kick', ACTIONS, { dep: 'raidmode_enabled' }),
-      N('raidmode_duration_minutes', 'Durée de la sanction (minutes)', 15, 1, 10080, { dep: 'raidmode_enabled', hint: 'Pour le timeout.' }),
-      B('dm_lock_enabled', 'Verrouiller les MP des membres entrants', false, { dep: 'raidmode_enabled' }),
-      B('anti_nuke_enabled', 'Anti-nuke (suppressions massives de salons, rôles et membres)', false, { section: 'Anti-nuke' }),
-      N('anti_nuke_threshold', 'Actions tolérées', 3, 1, 50, { dep: 'anti_nuke_enabled' }),
-      N('anti_nuke_window_seconds', 'Fenêtre de détection (secondes)', 10, 1, 300, { dep: 'anti_nuke_enabled' }),
-      B('anti_perm_escalation_enabled', 'Bloquer l’escalade de permissions', false),
-      B('anti_ddos_enabled', 'Anti-flood des salons textuels (vagues de messages)', false, { section: 'Anti-flood' }),
-      N('anti_ddos_threshold', 'Messages avant déclenchement', 30, 5, 1000, { dep: 'anti_ddos_enabled' }),
-      N('anti_ddos_window_seconds', 'Fenêtre (secondes)', 10, 1, 300, { dep: 'anti_ddos_enabled' }),
-      N('anti_ddos_min_users', 'Membres différents minimum', 5, 1, 100, { dep: 'anti_ddos_enabled' }),
-      N('anti_ddos_duration_minutes', 'Durée de la protection (minutes)', 10, 1, 1440, { dep: 'anti_ddos_enabled' }),
-      S('anti_ddos_action', 'Action', 'slowmode', O(['slowmode', 'Mode lent'], ['lock', 'Verrouiller le salon']), { dep: 'anti_ddos_enabled' }),
-      B('anti_ddos_voice_enabled', 'Anti-flood des salons vocaux (vagues de connexions)', false),
-      N('anti_ddos_voice_threshold', 'Connexions avant déclenchement', 15, 3, 500, { dep: 'anti_ddos_voice_enabled' }),
-      N('anti_ddos_voice_window_seconds', 'Fenêtre vocal (secondes)', 10, 1, 300, { dep: 'anti_ddos_voice_enabled' }),
-      N('anti_ddos_voice_min_users', 'Membres différents minimum (vocal)', 6, 1, 100, { dep: 'anti_ddos_voice_enabled' }),
-      N('anti_ddos_voice_duration_minutes', 'Durée de la protection vocale (minutes)', 10, 1, 1440, { dep: 'anti_ddos_voice_enabled' }),
-      S('anti_ddos_voice_action', 'Action vocal', 'lock', O(['lock', 'Verrouiller le salon'], ['slowmode', 'Mode lent']), { dep: 'anti_ddos_voice_enabled' }),
-      B('automod_apply_staff', 'Appliquer aussi aux administrateurs et modérateurs', false, { section: 'Staff' })
-    ]
-  },
-  // Page « CoreLab Security » du dashboard (vue d'ensemble, Anti-Nuke, verrouillage, configuration)
-  {
-    id: 'security', name: '🛡️ CoreLab Security', group: 'Protection', toggle: null, internal: true,
-    desc: 'Centre de sécurité : mode, alertes, Anti-Nuke et verrouillage d’urgence.',
-    fields: [
-      B('security_enabled', 'Activer CoreLab Security', false),
-      S('security_mode', 'Mode', 'monitor', O(['monitor', 'Surveillance'], ['protect', 'Protection'])),
-      CH('security_alert_channel', 'Salon des alertes'),
-      ROS('security_alert_roles', 'Rôles à mentionner', { assign: false }),
-      S('security_alert_min', 'Niveau minimum des alertes', 'medium', O(['low', 'Tous'], ['medium', 'Moyens et plus'], ['high', 'Graves et critiques'])),
-      NS('security_retention_days', 'Conservation des incidents (jours)', 90, [30, 60, 90, 180, 365]),
-      ROS('security_ignored_roles', 'Rôles ignorés', { assign: false }),
-      { key: 'security_antinuke', label: 'Anti-Nuke', type: 'secanti', def: {}, hidden: true },
-      { key: 'security_lockdown', label: 'Verrouillage', type: 'seclock', def: {}, hidden: true }
-    ]
-  },
-  {
-    id: 'antinuke', name: '☢️ Anti-nuke', group: 'Protection', toggle: 'anti_nuke_enabled',
-    desc: 'Bloque les suppressions massives de salons, rôles et membres.',
-    fields: [
-      B('anti_nuke_enabled', 'Activer l’anti-nuke', false),
-      N('anti_nuke_threshold', 'Actions tolérées', 3, 1, 50, { dep: 'anti_nuke_enabled' }),
-      N('anti_nuke_window_seconds', 'Fenêtre de détection (secondes)', 10, 1, 300, { dep: 'anti_nuke_enabled' }),
-      B('anti_perm_escalation_enabled', 'Bloquer l’escalade de permissions', false)
-    ]
-  },
-  {
-    id: 'raid', name: '🚨 Anti-raid', group: 'Protection', toggle: 'raidmode_enabled',
-    desc: 'Détecte les arrivées massives de membres.',
-    fields: [
-      B('raidmode_enabled', 'Activer le mode anti-raid', false),
-      N('raidmode_threshold', 'Arrivées avant déclenchement', 10, 2, 200, { dep: 'raidmode_enabled' }),
-      N('raidmode_window_seconds', 'Fenêtre de détection (secondes)', 30, 5, 600, { dep: 'raidmode_enabled' }),
-      S('raidmode_action', 'Action', 'kick', ACTIONS, { dep: 'raidmode_enabled' }),
-      N('raidmode_duration_minutes', 'Durée de la sanction (minutes)', 15, 1, 10080, { dep: 'raidmode_enabled', hint: 'Pour le timeout.' }),
-      B('dm_lock_enabled', 'Verrouiller les MP des membres entrants', false)
-    ]
-  },
-  {
-    id: 'ddos', name: '🌊 Anti-flood', group: 'Protection', toggle: null,
-    desc: 'Réagit aux vagues de messages et de connexions en vocal.',
-    fields: [
-      B('anti_ddos_enabled', 'Anti-flood des salons textuels', false, { section: 'Texte' }),
-      N('anti_ddos_threshold', 'Messages avant déclenchement', 30, 5, 1000, { dep: 'anti_ddos_enabled' }),
-      N('anti_ddos_window_seconds', 'Fenêtre (secondes)', 10, 1, 300, { dep: 'anti_ddos_enabled' }),
-      N('anti_ddos_min_users', 'Membres différents minimum', 5, 1, 100, { dep: 'anti_ddos_enabled' }),
-      N('anti_ddos_duration_minutes', 'Durée de la protection (minutes)', 10, 1, 1440, { dep: 'anti_ddos_enabled' }),
-      S('anti_ddos_action', 'Action', 'slowmode', O(['slowmode', 'Mode lent'], ['lock', 'Verrouiller le salon']), { dep: 'anti_ddos_enabled' }),
-      B('anti_ddos_voice_enabled', 'Anti-flood des salons vocaux', false, { section: 'Vocal' }),
-      N('anti_ddos_voice_threshold', 'Connexions avant déclenchement', 15, 3, 500, { dep: 'anti_ddos_voice_enabled' }),
-      N('anti_ddos_voice_window_seconds', 'Fenêtre (secondes)', 10, 1, 300, { dep: 'anti_ddos_voice_enabled' }),
-      N('anti_ddos_voice_min_users', 'Membres différents minimum', 6, 1, 100, { dep: 'anti_ddos_voice_enabled' }),
-      N('anti_ddos_voice_duration_minutes', 'Durée de la protection (minutes)', 10, 1, 1440, { dep: 'anti_ddos_voice_enabled' }),
-      S('anti_ddos_voice_action', 'Action', 'lock', O(['lock', 'Verrouiller le salon'], ['slowmode', 'Mode lent']), { dep: 'anti_ddos_voice_enabled' })
-    ]
-  },
-  {
-    id: 'captcha', name: '🔒 Captcha', group: 'Protection', toggle: 'captcha_enabled',
-    desc: 'Vérifie les nouveaux membres avant de leur donner l’accès.',
-    fields: [
-      B('captcha_enabled', 'Activer le captcha', false),
-      CH('captcha_channel_id', 'Salon de vérification', { dep: 'captcha_enabled' }),
-      RO('captcha_role_id', 'Rôle donné pendant la vérification', { dep: 'captcha_enabled' }),
-      RO('captcha_verified_role_id', 'Rôle donné une fois vérifié', { dep: 'captcha_enabled' }),
-      S('captcha_mode', 'Type de captcha', 'code', O(['code', 'Code à recopier'], ['puzzle', 'Puzzle à glisser (Activity Discord)']), { dep: 'captcha_enabled' }),
-      S('captcha_difficulty', 'Difficulté du défi', 'standard', O(['easy', 'Facile (4 lettres)'], ['standard', 'Standard (5 caractères)'], ['hard', 'Difficile (7 caractères)']), { dep: 'captcha_enabled' }),
-      { key: 'captcha_exempt_roles', label: 'Rôles dispensés de vérification', type: 'roles', def: [], dep: 'captcha_enabled', hint: 'Ces membres n’ont pas de captcha à passer.' },
-      N('captcha_timeout_minutes', 'Temps pour répondre (minutes)', 5, 1, 120, { dep: 'captcha_enabled' }),
-      N('captcha_max_attempts', 'Essais autorisés', 3, 1, 20, { dep: 'captcha_enabled' }),
-      B('captcha_kick_on_fail', 'Expulser en cas d’échec', true, { dep: 'captcha_enabled' })
-    ]
-  },
-  {
-    id: 'nightmode', name: '🌙 Mode nuit', group: 'Protection', toggle: 'night_enabled',
-    desc: 'Renforce automatiquement la protection pendant les horaires de nuit.',
-    fields: [
-      B('night_enabled', 'Activer le mode nuit', false),
-      TM('night_start', 'Début', '00:00'),
-      TM('night_end', 'Fin', '08:00'),
-      TZ('night_tz', 'Fuseau horaire'),
-      DY('night_days', 'Nuits concernées'),
-      B('night_slowmode', 'Mode lent', false),
-      NS('night_slowmode_delay', 'Délai entre deux messages (secondes)', 10, [5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]),
-      CHS('night_slowmode_channels', 'Salons'),
-      B('night_block_links', 'Liens des nouveaux membres', false),
-      B('night_block_media', 'Images et fichiers des nouveaux membres', false),
-      N('night_new_days', 'Un membre est « nouveau » s’il est arrivé il y a moins de (jours)', 7, 1, 90),
-      B('night_block_invites', 'Invitations vers d’autres serveurs', false),
-      B('night_pause_invites', 'Suspendre les arrivées', false),
-      B('night_antiraid', 'Anti-raid renforcé', false),
-      CH('night_announce_channel', 'Annoncer le début et la fin dans'),
-      ROS('night_exempt_roles', 'Rôles jamais concernés', { assign: false }),
-      TZ('night_schedule_tz', 'Fuseau horaire des horaires de salons'),
-      { key: 'night_schedules', label: 'Horaires des salons', type: 'schedules', def: [] }
-    ],
-    check(v) {
-      if (v.night_start === v.night_end && v.night_enabled) return 'le début et la fin de la nuit doivent être différents';
-      return null;
-    }
-  },
-  {
-    id: 'netalerts', name: '🌐 Alertes réseau', group: 'Protection', toggle: 'net_receive_alerts',
-    desc: 'Alertes partagées entre serveurs sur les comptes et menaces connus.',
-    fields: [
-      B('net_share_bans', 'Partager mes bans', false),
-      B('net_receive_alerts', 'Recevoir les alertes', false)
-    ],
-    extra: guildId => ({ stats: sec.networkStats(guildId) })
-  },
-  {
-    id: 'sensperms', name: '🔑 Permissions sensibles', group: 'Protection', toggle: 'perm_alerts_enabled',
-    desc: 'Surveille les permissions dangereuses données à des rôles ou des membres.',
-    fields: [
-      B('perm_alerts_enabled', 'Alertes de permissions', false),
-      { key: 'perm_watched', label: 'Permissions surveillées', type: 'perms', def: sec.PERM_DEF },
-      NS('perm_autorevert', 'Annulation automatique (minutes, 0 = jamais)', 0, [0, 5, 10, 30, 60]),
-      B('perm_bots', 'Bots ajoutés', true),
-      B('perm_ignore_owner', 'Ignorer le propriétaire', true),
-      { key: 'perm_trusted', label: 'Membres de confiance', type: 'members', def: [] }
-    ],
-    extra: guildId => ({ alerts: sec.recentPermAlerts(guildId, 10) })
-  },
-  {
-    id: 'honeypot', name: '🍯 HoneyPot', group: 'Protection', toggle: 'honeypot_enabled',
-    desc: 'Génère le salon piège et son avertissement, puis configure les sanctions, les images, la couleur, le salon de revue, le rôle ignoré et les logs.',
-    fields: [
-      B('honeypot_enabled', 'Activer le HoneyPot', false),
-      CH('honeypot_channel_id', 'Salon piège', { dep: 'honeypot_enabled' }),
-      CH('honeypot_review_channel_id', 'Salon de revue du staff', { dep: 'honeypot_enabled', hint: 'Si défini, le membre reçoit un timeout de 24 h et le staff choisit ensuite de le bannir ou non.' }),
-      { key: 'honeypot_ignored_role_id', label: 'Rôle ignoré par le HoneyPot', type: 'role', def: '', dep: 'honeypot_enabled' },
-      CH('infraction_channel_id', 'Salon des infractions', { section: 'Sanctions par défaut' }),
-      S('infraction_default_action', 'Action par défaut', 'timeout', HONEYPOT_ACTIONS, { hint: 'Utilisée par le HoneyPot si aucun salon de revue staff n’est configuré.' }),
-      N('infraction_default_duration_minutes', 'Durée par défaut (minutes)', 1440, 1, 40320, { hint: 'Utilisée uniquement si l’action par défaut est « Timeout ».' }),
-      T('infraction_default_reason', 'Raison par défaut', 500, { emptyDelete: true, hint: 'Vide = aucune raison pré-remplie.' }),
-      S('honeypot_lang', 'Langue du message du salon piège', 'fr', O(['fr', 'Français'], ['en', 'English']), { section: 'HoneyPot' }),
-      { key: 'honeypot_color', label: 'Couleur du composant V2', type: 'color', def: '#e8510d', premium: true, section: 'Apparence du message', hint: 'Couleur de la bordure du message. Enregistre, puis clique sur « Régénérer le message » pour l’appliquer.' }
-    ]
-  },
-  {
-    id: 'auth', name: '🪪 Vérification des comptes', group: 'Protection', toggle: 'auth_enabled',
-    desc: 'Contrôle manuel des nouveaux comptes suspects.',
-    fields: [
-      B('auth_enabled', 'Activer la vérification', false),
-      RO('auth_pending_role_id', 'Rôle en attente de validation', { dep: 'auth_enabled' }),
-      CH('auth_review_channel_id', 'Salon de validation par le staff', { dep: 'auth_enabled' }),
-      B('auth_double_detection_enabled', 'Détection des doubles comptes', true, { dep: 'auth_enabled' })
-    ]
-  },
-  {
-    id: 'transparency', name: '🔍 Signalements & transparence', group: 'Protection', toggle: null,
-    desc: 'Signalements des membres et journal public des sanctions.',
-    fields: [
-      B('signalement_enabled', 'Activer les signalements', false),
-      CH('signalement_channel_id', 'Salon des signalements', { dep: 'signalement_enabled' }),
-      B('transparence_enabled', 'Activer le journal de transparence', false),
-      CH('transparence_channel_id', 'Salon de transparence', { dep: 'transparence_enabled' })
-    ]
-  },
-
-  /* ---------- Serveur ---------- */
-  {
-    id: 'rules', name: '📜 Règlement', group: 'Serveur', toggle: null,
-    desc: 'Personnalise le titre, le texte, la couleur et le délai avec un aperçu en direct. Les réglages s’appliquent immédiatement au message publié, ou à la prochaine publication avec /reglement.',
-    fields: [
-      CH('rules_channel_id', 'Salon du règlement', { hint: 'Normalement défini par /reglement.' }),
-      T('rules_title', 'Titre du règlement', 256, { emptyDelete: true, hint: 'Vide = « 📜 Règlement du serveur ».' }),
-      { key: 'rules_color', label: 'Couleur du règlement', type: 'color', def: '#e8510d' },
-      N('rules_accept_delay', 'Délai avant de pouvoir accepter (secondes)', 0, 0, 3600, { hint: '0 = acceptation immédiate.' })
-    ]
-  },
-  {
-    id: 'tickets', name: '🎫 Tickets', group: 'Serveur', toggle: null,
-    desc: 'Crée et personnalise les panneaux de tickets : message, motifs, accès, questions, équipe, transcriptions et logs.',
-    fields: [
-      CH('ticket_channel_id', 'Salon des logs de tickets'),
-      CH('ticket_panel_channel_id', 'Salon du panel de tickets')
-    ]
-  },
-  {
-    id: 'partenariat', name: '🤝 Partenariats auto', group: 'Serveur', toggle: null,
-    desc: 'Message envoyé automatiquement quand un partenariat est enregistré.',
-    fields: [
-      CH('partenariatAuto.salonId', 'Salon du message', { hint: 'Vide = désactivé.' }),
-      RO('partenariatAuto.roleId', 'Rôle donné au partenaire'),
-      T('partenariatAuto.titre', 'Titre du message', 256, { emptyDelete: true }),
-      L('partenariatAuto.description', 'Texte du message', 1500, { emptyDelete: true })
-    ]
-  },
-  {
-    id: 'autoresponses', name: '💬 Réponses automatiques', group: 'Serveur', toggle: 'autoresponse_enabled',
-    desc: 'Choisis les mots ou phrases déclencheurs, la réponse envoyée, les salons autorisés et les rôles concernés.',
-    fields: [
-      B('autoresponse_enabled', 'Activer les réponses automatiques', true)
-    ]
-  },
-  {
-    id: 'diamant', name: '💎 Diamant', group: 'Serveur', toggle: 'diamant_gains_enabled',
-    desc: 'Active les gains gratuits de gemmes par messages et vocal pour la mascotte Diamant. Les données du diamant appartiennent aux utilisateurs.',
-    fields: [
-      B('diamant_gains_enabled', 'Activer les gains du diamant', true),
-      CH('diamant_announcement_channel_id', 'Salon des annonces du diamant', { hint: 'Salon optionnel pour les annonces publiques de progression.' }),
-      CHS('diamant_excluded_channels', 'Salons sans gain', { hint: 'Les messages et le temps vocal dans ces salons ne donnent aucune gemme.' })
-    ]
-  },
-  {
-    id: 'ai', name: '🤖 Assistant IA', group: 'Serveur', toggle: null,
-    desc: 'L’assistant IA CoreLab. Le salon et la catégorie se créent avec /config-ia.',
-    fields: [
-      B('ia_enabled', 'Activer l’assistant IA', false, { hint: 'Sans salon IA enregistré (/config-ia), l’assistant ne répondra pas.' }),
-      B('ia_mention_enabled', 'Répondre quand on écrit « corelab »', true, { hint: 'Si un membre écrit le mot « corelab » dans n’importe quel salon, CoreLab lui répond comme ChatGPT. Fonctionne sans /config-ia.' }),
-      CH('ia_channel_id', 'Salon de l’assistant', { dep: 'ia_enabled' }),
-      CAT('ia_category_id', 'Catégorie de l’assistant', { dep: 'ia_enabled' })
-    ]
-  },
-  {
-    id: 'serverstats', name: '📊 Statistiques du serveur', group: 'Serveur', toggle: 'serverstats_enabled',
-    desc: 'Salons vocaux compteurs mis à jour toutes les 10 minutes. Les compteurs se créent avec /bot-stats.',
-    fields: [
-      B('serverstats_enabled', 'Activer les compteurs', false),
-      CAT('serverstats_category_id', 'Catégorie des compteurs', { dep: 'serverstats_enabled' })
-    ]
-  },
-  {
-    id: 'stafftools', name: '👥 Staff', group: 'Serveur', toggle: 'stafftools_enabled',
-    desc: 'Votes du staff (délai, minimum de votants) et alerte quand aucun membre du staff n’est actif.',
-    fields: [
-      B('stafftools_enabled', 'Activer le module', false),
-      CH('stafftools_vote_channel', 'Salon privé du vote', { dep: 'stafftools_enabled', hint: 'Le vote est publié dans ce salon : seul le staff doit pouvoir le voir.' }),
-      S('stafftools_vote_hours', 'Délai du vote', '24', O(['6', '6 heures'], ['12', '12 heures'], ['24', '24 heures'], ['48', '48 heures'], ['72', '72 heures']), { dep: 'stafftools_enabled' }),
-      N('stafftools_vote_min', 'Minimum de votants', 3, 1, 50, { dep: 'stafftools_enabled', hint: 'Sans ce nombre de votes à la fin du délai, le vote est rejeté.' }),
-      B('stafftools_gap_alert', 'Alerter quand aucun staff n’est actif', false, { hint: 'Une alerte est envoyée quand aucun membre du staff n’a été actif pendant la durée choisie.' }),
-      S('stafftools_gap_hours', 'Durée sans staff avant l’alerte', '4', O(['2', '2 heures'], ['4', '4 heures'], ['6', '6 heures'], ['8', '8 heures']), { dep: 'stafftools_gap_alert' }),
-      CH('stafftools_gap_channel', 'Salon d’alerte', { dep: 'stafftools_gap_alert' })
-    ]
-  },
-
-  /* ---------- Modules internes (pages Modération du dashboard ; absents de la liste des modules) ---------- */
-  {
-    id: 'pending', name: 'À traiter', group: 'Modération', toggle: null, internal: true,
-    desc: 'Délai des conversations sans réponse et récap quotidien du staff.',
-    fields: [
-      N('pending_unanswered_hours', 'Conversation sans réponse après (heures)', 4, 1, 72),
-      B('pending_recap_enabled', 'Récap quotidien', false),
-      CH('pending_recap_channel', 'Salon du staff', { dep: 'pending_recap_enabled' }),
-      { key: 'pending_recap_time', label: 'Heure d’envoi', type: 'time', def: '09:00', dep: 'pending_recap_enabled' }
-    ]
-  },
-  {
-    id: 'discipline', name: 'Sanctions', group: 'Modération', toggle: null, internal: true,
-    desc: 'Paliers de sanctions, strikes, quarantaine, validation et contestations.',
-    fields: [
-      { key: 'discipline_tiers', label: 'Paliers de sanctions', type: 'tiers', def: [] },
-      N('discipline_strike_expiry_days', 'Durée de vie d’un strike (jours)', 0, 0, 365),
-      B('discipline_strike_dm', 'Prévenir le membre en message privé', true),
-      B('discipline_quarantine_enabled', 'Activer la quarantaine', false),
-      RO('discipline_quarantine_role', 'Rôle de quarantaine', { dep: 'discipline_quarantine_enabled' }),
-      B('discipline_validation_enabled', 'Faire valider les sanctions lourdes', false),
-      CH('discipline_validation_channel', 'Salon de validation', { dep: 'discipline_validation_enabled' }),
-      B('discipline_appeals_enabled', 'Autoriser les contestations', false),
-      CH('discipline_appeals_channel', 'Salon des contestations', { dep: 'discipline_appeals_enabled' }),
-      N('discipline_appeals_days', 'Délai pour contester (jours)', 7, 1, 90, { dep: 'discipline_appeals_enabled' })
-    ]
-  }
-];
-MODULES.splice(MODULES.findIndex(m => m.id === 'welcome') + 1, 0, cardModule('welcome'), cardModule('goodbye'));
-
-/* ============================================================ */
-
-const sessions = new Map(); // (conservé pour les tests) token -> { user, guilds, exp }
-const SESSION_MS = 30 * 24 * 3600 * 1000; // 30 jours
-
-/* Session « sans état » : le jeton contient lui-même la session, signé en HMAC.
-   Elle survit donc aux redémarrages / mises en veille de Render. */
-function signerSession(data, secret) {
-  const body = Buffer.from(JSON.stringify(data)).toString('base64url');
-  const sig = crypto.createHmac('sha256', secret).update(body).digest('base64url');
-  return `${body}.${sig}`;
-}
-function lireSession(tok, secret) {
-  if (!tok || !secret || tok.length > 12000) return null;
-  const [body, sig] = tok.split('.');
-  if (!body || !sig) return null;
-  const attendu = crypto.createHmac('sha256', secret).update(body).digest('base64url');
-  const a = Buffer.from(sig), b = Buffer.from(attendu);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+async function loadRemote(url) {
+  if (!url) return null;
   try {
-    const d = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-    return d && d.exp > Date.now() ? d : null;
+    let u = String(url);
+    if (/cdn\.discordapp\.com/.test(u)) u = u.replace(/\.webp(\?|$)/, '.png$1');
+    const res = await fetch(u, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return null;
+    return await loadImage(Buffer.from(await res.arrayBuffer()));
   } catch { return null; }
 }
-const states = new Map();   // state -> timestamp
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, s] of sessions) if (s.exp < now) sessions.delete(k);
-  for (const [k, s] of states) {
-    const timestamp = typeof s === 'number' ? s : s?.timestamp;
-    if (timestamp && now - timestamp > 600000) states.delete(k);
-  }
-}, 300000).unref();
 
-const hasAccess = (perms, owner) => {
-  if (owner) return true;
-  try { const p = BigInt(perms || '0'); return (p & ADMIN) === ADMIN || (p & MANAGE_GUILD) === MANAGE_GUILD; }
-  catch { return false; }
-};
-/* Serveurs où CoreLab est présent et où la personne a accès (propriétaire, Administrateur ou Gérer le serveur),
-   même s'ils ne figuraient pas dans sa session : serveur créé ou rejoint après la connexion, bot invité depuis un autre onglet… */
-const extraGuilds = new Map();   // userId -> { n, ts, list }
-const noAccess = new Map();      // "userId:guildId" -> date du dernier refus
-async function guildsSupplementaires(client, sess) {
-  const uid = String(sess.user?.id || '');
-  if (!uid) return [];
-  const n = client.guilds.cache.size;
-  const c = extraGuilds.get(uid);
-  if (c && c.n === n && Date.now() - c.ts < 60000) return c.list;
-  if (noAccess.size > 5000) noAccess.clear();
-  const known = new Set(sess.guilds.map(g => g.id));
-  const found = [], todo = [];
-  for (const g of client.guilds.cache.values()) {
-    if (known.has(g.id)) continue;
-    if (String(g.ownerId) === uid) { found.push(g); continue; }
-    const m = g.members.cache.get(uid);
-    if (m) { if (m.permissions.has('ManageGuild')) found.push(g); continue; }
-    const t = noAccess.get(`${uid}:${g.id}`);
-    if (t && Date.now() - t < 600000) continue;
-    todo.push(g);
-  }
-  for (let i = 0; i < todo.length && i < 300; i += 10) {
-    await Promise.all(todo.slice(i, i + 10).map(async g => {
-      const m = await g.members.fetch(uid).catch(() => null);
-      if (m && m.permissions.has('ManageGuild')) found.push(g);
-      else noAccess.set(`${uid}:${g.id}`, Date.now());
-    }));
-  }
-  const list = found.map(g => ({ id: g.id, name: String(g.name || '').slice(0, 60), icon: g.icon }));
-  extraGuilds.set(uid, { n, ts: Date.now(), list });
-  return list;
+function drawCover(ctx, img, x, y, w, h) {
+  const s = Math.max(w / img.width, h / img.height);
+  const dw = img.width * s; const dh = img.height * s;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
 }
-const publicField = f => ({ key: f.key, label: f.label, type: f.type, hint: f.hint, min: f.min, max: f.max, options: f.options, section: f.section, dep: f.dep, premium: !!f.premium, assign: !!f.assign });
 
-const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
-const setPath = (o, p, v) => {
-  const ks = p.split('.'); let c = o;
-  for (let i = 0; i < ks.length - 1; i++) { if (c[ks[i]] == null || typeof c[ks[i]] !== 'object') c[ks[i]] = {}; c = c[ks[i]]; }
-  c[ks[ks.length - 1]] = v;
-};
-const delPath = (o, p) => {
-  const ks = p.split('.'); let c = o;
-  for (let i = 0; i < ks.length - 1; i++) { c = c?.[ks[i]]; if (c == null) return; }
-  delete c[ks[ks.length - 1]];
-};
 
-function readRaw(req, limit) {
-  return new Promise((ok, ko) => {
-    const parts = []; let n = 0;
-    req.on('data', c => { const b = Buffer.isBuffer(c) ? c : Buffer.from(c); n += b.length; if (n > limit) { ko(new Error('trop gros')); req.destroy(); return; } parts.push(b); });
-    req.on('end', () => ok(Buffer.concat(parts)));
-    req.on('error', ko);
-  });
+/** Panneau uni arrondi : le fond de la carte, une teinte par-dessus et une fine bordure (sans flou ni reflet). */
+function panel(ctx, back, x, y, w, h, r, o = {}) {
+  ctx.save();
+  rrPath(ctx, x, y, w, h, r);
+  ctx.clip();
+  ctx.drawImage(back, 0, 0);
+  ctx.fillStyle = o.tint || 'rgba(14,14,16,0.55)';
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  rrPath(ctx, x + 0.5, y + 0.5, w - 1, h - 1, r);
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
 }
-// Reconnaît le type réel de l'image (on ne se fie pas au Content-Type envoyé)
-function sniffImage(b) {
-  if (b.length < 12) return null;
-  if (b[0] === 0x89 && b.toString('latin1', 1, 4) === 'PNG') return 'png';
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
-  if (b.toString('latin1', 0, 4) === 'GIF8') return 'gif';
-  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+
+function makeBackdrop(H, theme, custom = {}) {
+  const light = theme.look === 'clair';
+  let back;
+  if (custom.bgHex) {
+    back = createCanvas(W, H);
+    const c = back.getContext('2d');
+    const g = c.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, shade(custom.bgHex, light ? 0.25 : -0.25));
+    g.addColorStop(0.5, custom.bgHex);
+    g.addColorStop(1, shade(custom.bgHex, light ? 0.1 : -0.5));
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+  } else if (light) {
+    back = createCanvas(W, H);
+    const c = back.getContext('2d');
+    const g = c.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#eef1f4'); g.addColorStop(0.5, '#d5dbe2'); g.addColorStop(1, '#e6eaef');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+  } else {
+    back = createCanvas(W, H);
+    const c = back.getContext('2d');
+    const g = c.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#202125'); g.addColorStop(0.5, '#17181b'); g.addColorStop(1, '#1d1e22');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+  }
+  if (custom.bgImg) {
+    const bctx = back.getContext('2d');
+    const blurPx = Number(custom.bgBlur) || 0;
+    if (blurPx > 0) {
+      // flou : on réduit l'image puis on la ré-étire (rapide et sans dépendre de ctx.filter)
+      const f = Math.max(1, blurPx / 2.5);
+      const sw = Math.max(8, Math.round(W / f)); const sh = Math.max(8, Math.round(H / f));
+      const small = createCanvas(sw, sh);
+      const sctx = small.getContext('2d');
+      sctx.imageSmoothingEnabled = true; sctx.imageSmoothingQuality = 'high';
+      drawCover(sctx, custom.bgImg, 0, 0, sw, sh);
+      bctx.imageSmoothingEnabled = true; bctx.imageSmoothingQuality = 'high';
+      bctx.drawImage(small, 0, 0, sw, sh, 0, 0, W, H);
+    } else {
+      drawCover(bctx, custom.bgImg, 0, 0, W, H);
+    }
+    const dim = Number(custom.bgDim) || 0;
+    if (dim > 0) { bctx.fillStyle = `rgba(0,0,0,${Math.min(0.9, dim / 100)})`; bctx.fillRect(0, 0, W, H); }
+  }
+  const ta = Number.isFinite(custom.tintAlpha) ? Math.max(0, Math.min(1, custom.tintAlpha)) : null;
+  return { back, P: light ? LIGHT : DARK, tint: light ? `rgba(255,255,255,${ta ?? 0.5})` : `rgba(14,14,16,${ta ?? 0.55})` };
+}
+
+// ── Avatar à forme variable (rond / carré arrondi / carré) pour la carte de bienvenue ──
+function rrPath(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+function avatarPath(ctx, cx, cy, r, shape) {
+  if (shape === 'carre') rrPath(ctx, cx - r, cy - r, 2 * r, 2 * r, r * 0.1);
+  else if (shape === 'arrondi') rrPath(ctx, cx - r, cy - r, 2 * r, 2 * r, r * 0.36);
+  else { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); }
+}
+function drawAvatarShaped(ctx, img, cx, cy, r, P, o = {}) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8;
+  avatarPath(ctx, cx, cy, r, o.shape);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+  ctx.restore();
+  if (img) {
+    ctx.save();
+    avatarPath(ctx, cx, cy, r, o.shape); ctx.clip();
+    drawCover(ctx, img, cx - r, cy - r, r * 2, r * 2);
+    ctx.restore();
+  }
+  if (o.ring === false) return;
+  avatarPath(ctx, cx, cy, r + 1, o.shape);
+  if (o.ringHex) ctx.strokeStyle = o.ringHex;
+  else if (P.light) ctx.strokeStyle = 'rgba(20,24,29,0.35)';
+  else {
+    const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    g.addColorStop(0, 'rgba(255,255,255,0.85)'); g.addColorStop(0.5, 'rgba(255,255,255,0.15)'); g.addColorStop(1, 'rgba(255,255,255,0.55)');
+    ctx.strokeStyle = g;
+  }
+  ctx.lineWidth = 4; ctx.stroke();
+}
+function hexToRgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+// ── Personnalisation de la carte de bienvenue / au revoir ──────────────────
+// Réglages stockés dans cfg.welcome_card / cfg.goodbye_card (voir core/welcomeCardConfig.js) :
+//   title, subtitle, pillMember, pillCreated, pillJoined  (texte ; « - » = masquer la pastille/le titre)
+//   style ('clair' | 'sombre'), accent, bg, textColor (hex), hideAvatar (bool)
+//   nameColor, titleColor, subColor, pillBg, ringColor (hex)
+//   avatarShape ('arrondi' | 'carre'), avatarPos ('droite'), avatarSize ('petit' | 'grand'), avatarRing (false)
+//   height ('compacte' | 'haute'), radius ('carre' | 'leger' | 'rond'), nameSize ('petit' | 'moyen' | 'enorme'), dateFormat ('texte')
+//   customPillLabel, customPillValue, footer (texte) · bgDim (0-90), bgBlur (0-30), panelOpacity (0-100)
+// + image de fond optionnelle : card_backgrounds/<guildId>_<welcome|goodbye>.<ext>
+const CARD_BG_DIR = dossierPersistant('card_backgrounds');
+const CARD_BG_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
+
+function findCardBackground(guildId, kind) {
+  for (const ext of CARD_BG_EXTS) {
+    const filePath = path.join(CARD_BG_DIR, `${guildId}_${kind}.${ext}`);
+    if (fs.existsSync(filePath)) return { filePath, ext };
+  }
   return null;
 }
 
-function readBody(req, limit = 60000) {
-  return new Promise((ok, ko) => {
-    let d = '';
-    req.on('data', c => { d += c; if (d.length > limit) { ko(new Error('trop gros')); req.destroy(); } });
-    req.on('end', () => { try { ok(d ? JSON.parse(d) : {}); } catch (e) { ko(e); } });
-    req.on('error', ko);
-  });
+function validHex(v) {
+  const m = String(v ?? '').trim().match(/^#?([0-9a-f]{6})$/i);
+  return m ? `#${m[1].toLowerCase()}` : null;
 }
 
-/* ---------- Accès aux données (config du bot ou Rankup) ---------- */
-function rankupApi() { try { return require('../commands/rankup').dashboard || null; } catch { return null; } }
-function source(mod, guildId) {
-  if (mod.store === 'rankup') {
-    const api = rankupApi();
-    if (!api) return { enabled: false, mode: 'all', channelId: null, ranks: [] };
-    return api.cfgOf(guildId, false) || { enabled: false, mode: 'all', channelId: null, ranks: [] };
-  }
-  return obtenirConfigGuilde(guildId);
-}
-function commit(mod, guildId) {
-  if (mod.store === 'rankup') {
-    const api = rankupApi();
-    if (!api) throw new Error('Rankup indisponible');
-    api.cfgOf(guildId, true); // crée l'entrée si besoin
-    return api.save();
-  }
-  return persister('configuration');
-}
-function target(mod, guildId) {
-  if (mod.store === 'rankup') {
-    const api = rankupApi();
-    if (!api) throw new Error('Rankup indisponible');
-    return api.cfgOf(guildId, true);
-  }
-  return obtenirConfigGuilde(guildId);
+function shade(hex, amt) { // amt > 0 éclaircit, < 0 assombrit
+  const n = parseInt(hex.slice(1), 16);
+  const f = c => Math.max(0, Math.min(255, Math.round(amt >= 0 ? c + (255 - c) * amt : c * (1 + amt))));
+  return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`;
 }
 
-function premiumOk(userId) {
-  try { return !!require('./premium').estPremiumCustomisation(userId); } catch { return false; }
+function applyCardPlaceholders(text, o) {
+  return String(text)
+    .replace(/\{(?:user\.name|user\.mention|membre)\}/g, String(o.username || 'Membre'))
+    .replace(/\{(?:server\.name|serveur)\}/g, String(o.serverName || ''))
+    .replace(/\{(?:server\.member_count|nombre_membres)\}/g, Number.isFinite(o.memberCount) ? String(o.memberCount) : '');
 }
 
-/* ---------- Emoji du starboard ---------- */
-function parseCustomEmoji(v) {
-  const m = /^<(a?):(\w{2,32}):(\d{17,20})>$/.exec(String(v || ''));
-  return m ? { animated: !!m[1], name: m[2], id: m[3] } : null;
-}
-// Emoji unicode (y compris drapeaux, claviers, teintes, séquences ZWJ) : refuse le texte ordinaire.
-const UNICODE_EMOJI_RE = /^[\p{Extended_Pictographic}\p{Emoji_Component}\p{Regional_Indicator}\u{E0020}-\u{E007F}]+$/u;
-function validEmoji(v) {
-  const s = String(v || '');
-  if (!s || s.length > 40 || /^[0-9#*\uFE0F]+$/.test(s)) return false;
-  return UNICODE_EMOJI_RE.test(s);
-}
-
-/* ---------- Lecture d'un champ ---------- */
-function readField(f, raw) {
-  switch (f.type) {
-    case 'bool': return raw === undefined || raw === null ? !!f.def : raw !== false;
-    case 'text': case 'longtext': case 'emoji': return typeof raw === 'string' ? raw : (f.def || '');
-    case 'number': { const n = Number(raw); return raw === null || raw === undefined || !Number.isFinite(n) ? f.def : n; }
-    case 'select': return typeof raw === 'string' && raw ? raw : f.def;
-    case 'channel': case 'category': case 'role': return raw ? String(raw) : '';
-    case 'channels': case 'roles': return Array.isArray(raw) ? raw.map(String) : [];
-    case 'time': return typeof raw === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw) ? raw : f.def;
-    case 'days': return Array.isArray(raw) ? raw.map(Number).filter(n => n >= 0 && n <= 6) : f.def;
-    case 'tz': return typeof raw === 'string' && sec.validTz(raw) ? raw : f.def;
-    case 'numselect': { const n = Number(raw); return raw !== null && raw !== undefined && f.options.some(o => o.v === n) ? n : f.def; }
-    case 'perms': return Array.isArray(raw) ? raw.filter(k => sec.PERM_KEYS.includes(k)) : f.def;
-    case 'members': return Array.isArray(raw) ? raw.map(String) : [];
-    case 'schedules': return Array.isArray(raw) ? raw : [];
-    case 'tiers': return Array.isArray(raw) ? raw : [];
-    case 'linkbuttons': return Array.isArray(raw) ? raw.slice(0, 5).map(b => ({ label: String(b?.label || ''), url: String(b?.url || ''), description: String(b?.description || '') })) : [];
-    case 'hexcolor': return typeof raw === 'string' && /^#[0-9a-f]{6}$/i.test(raw) ? raw.toLowerCase() : '';
-    case 'optnumber': return raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw)) ? '' : Number(raw);
-    case 'color': return Number.isInteger(raw) ? '#' + raw.toString(16).padStart(6, '0') : (f.def || '#ffffff');
-    case 'ranks': return Array.isArray(raw) ? raw.map(r => ({ roleId: String(r.roleId), messages: r.messages | 0, minutes: r.minutes | 0 })) : [];
-    case 'xproles': return Array.isArray(raw) ? raw.map(r => ({ level: r.level | 0, roleId: String(r.roleId) })) : [];
-    default: return raw;
+async function renderWelcomeCard(o) {
+  const card = o.card || {};
+  const H = ({ compacte: 380, haute: 500 })[card.height] || 440;
+  // Mise en page : normale (440) dessinée telle quelle, haute (500) recentrée, compacte (380) avec ses propres positions
+  const dy = H > 440 ? (H - 440) / 2 : 0;
+  const L = H < 440
+    ? { titleY: 88, nameGap: 16, subGap: 40, subLine: 30, pillY: 256, avY: 190, footerY: 356 }
+    : { titleY: 118, nameGap: 18, subGap: 46, subLine: 34, pillY: 312, avY: 220, footerY: 413 };
+  const kind = o.kind === 'goodbye' ? 'goodbye' : 'welcome';
+  // Style unifié (tuile + bandeau) pour les cartes non personnalisées ; une carte personnalisée
+  // (couleur, style, fond…) garde son rendu sur mesure (option payante « Personnalisation »).
+  const ccw = require('./compactCard');
+  const PLAIN_KEYS = new Set(['title', 'subtitle', 'pillMember', 'pillCreated', 'pillJoined', 'hideAvatar']);
+  // Anthracite partout : seule une image de fond choisie par le serveur garde le rendu sur mesure
+  // L'image de fond ne change plus le look : la carte reste la même, l'image passe derrière.
+  if (ccw.isCompact(o.guildId)) {
+    const bgFileC = findCardBackground(o.guildId, kind);
+    const bgImage = bgFileC ? await loadImage(bgFileC.filePath).catch(() => null) : null;
+    const avatarPhoto = card.hideAvatar ? null : await loadRemote(o.avatarUrl).catch(() => null); // avatar du membre qui arrive / part
+    const txt = t => (typeof t === 'string' && t.trim() && t.trim() !== '-' ? applyCardPlaceholders(t.trim(), o) : null);
+    const isHidden = t => typeof t === 'string' && t.trim() === '-';
+    const day = ts => new Date(ts).toLocaleDateString('fr-FR', card.dateFormat === 'texte'
+      ? { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', year: 'numeric' }
+      : { timeZone: 'Europe/Paris' });
+    const blocks = [];
+    if (Number.isFinite(o.memberCount) && !isHidden(card.pillMember)) blocks.push({ label: txt(card.pillMember) || (kind === 'goodbye' ? 'Membres restants' : 'Membre n°'), value: String(o.memberCount) });
+    if (o.createdTs && !isHidden(card.pillCreated)) blocks.push({ label: txt(card.pillCreated) || 'Compte créé', value: day(o.createdTs) });
+    if (o.joinedTs && !isHidden(card.pillJoined)) blocks.push({ label: txt(card.pillJoined) || (kind === 'goodbye' ? 'Était arrivé le' : 'Arrivé le'), value: day(o.joinedTs) });
+    // pastille libre (texte au choix)
+    const extra = txt(card.customPillValue);
+    if (extra) blocks.push({ label: isHidden(card.customPillLabel) ? '' : (txt(card.customPillLabel) || ''), value: extra });
+    const heading = txt(card.title) || (kind === 'goodbye' ? 'AU REVOIR' : 'BIENVENUE');
+    const footerText = isHidden(card.footer) ? undefined : (txt(card.footer) || (o.serverName ? String(o.serverName) : undefined));
+    const custom = {};
+    for (const k of ['accent', 'bg', 'textColor', 'titleColor', 'nameColor', 'subColor', 'pillBg', 'ringColor']) {
+      const v = validHex(card[k]); if (v) custom[k] = v;
+    }
+    return ccw.renderCompact({
+      guildId: o.guildId, theme: kind === 'goodbye' ? 'orange' : 'green',
+      title: `${kind === 'goodbye' ? '👋' : '🎉'} ${heading}`,
+      sub: String(o.username || 'Membre'),
+      blocks,
+      quotes: (txt(card.subtitle) || (o.subtitle && applyCardPlaceholders(o.subtitle, o))) ? [{ label: '', text: txt(card.subtitle) || applyCardPlaceholders(o.subtitle, o), maxLines: 3 }] : [],
+      footerLeft: footerText,
+      custom,
+      ...(avatarPhoto ? { photo: avatarPhoto } : {}),
+      ...(bgImage ? { bgImage, bgDim: Number.isFinite(Number(card.bgDim)) && card.bgDim !== undefined && card.bgDim !== '' ? Number(card.bgDim) : 35, bgBlur: Number(card.bgBlur) || 0 } : {})
+    });
   }
-}
-function readValues(mod, guildId) {
-  const src = source(mod, guildId), out = {};
-  for (const f of mod.fields) {
-    const key = mod.store === 'rankup' ? f.key : f.key;
-    if (f.customFlag && !getPath(src, f.customFlag)) { out[f.key] = ''; continue; } // emoji jamais personnalisé = valeur par défaut
-    out[f.key] = f.type === 'logevents' ? readLogEvents(src) : f.type.startsWith('am') ? AM.read(f.type, src) : f.type.startsWith('sec') ? SEC.read(f.type, src) : readField(f, getPath(src, key));
-  }
-  return out;
-}
-
-/* ---------- Validation d'un champ ---------- */
-function checkField(f, v, cur, ctx) {
-  const bad = reason => ({ err: reason });
-  const roleCheck = id => {
-    const role = ctx.guild.roles.cache.get(String(id));
-    if (!role || role.id === ctx.guild.id) return 'rôle introuvable';
-    if (f.assign) { const p = ctx.roleProblem(ctx.guild, role, ctx.executor); if (p) return `${role.name} : ${p}`; }
-    return null;
+  const baseTheme = getTheme(o.guildId);
+  const accent = validHex(card.accent);
+  const theme = {
+    ...baseTheme,
+    ...(card.style === 'sombre' ? { look: 'sombre' } : card.style === 'clair' ? { look: 'clair' } : {}),
+    ...(accent ? { accent } : {})
   };
-  switch (f.type) {
-    case 'bool': return { value: v === true };
-    case 'text': case 'longtext': {
-      const s = String(v ?? '').slice(0, f.max || 200);
-      if (f.validate) { const e = f.validate(s); if (e) return bad(e); }
-      return { value: s };
-    }
-    case 'number': {
-      const n = Number(v);
-      if (!Number.isFinite(n)) return bad('nombre invalide');
-      return { value: Math.min(f.max ?? 1e9, Math.max(f.min ?? -1e9, Math.round(n))) };
-    }
-    case 'select': {
-      const s = String(v ?? '');
-      if (!f.options.some(o => o.v === s) && s !== cur) return bad('choix invalide');
-      return { value: f.delValue !== undefined && s === f.delValue ? '' : s };
-    }
-    case 'emoji': {
-      const s = String(v ?? '').trim();
-      if (!s) return { value: '' };
-      const c = parseCustomEmoji(s);
-      if (c) {
-        const cc = parseCustomEmoji(cur);
-        if ((!cc || cc.id !== c.id) && !ctx.guild.emojis.cache.has(c.id)) return bad('cet emoji n’existe pas sur ce serveur');
-        return { value: s };
-      }
-      return validEmoji(s) ? { value: s } : bad('emoji invalide');
-    }
-    case 'hexcolor': {
-      if (v === '' || v == null) return { value: '' };
-      const m = /^#?([0-9a-f]{6})$/i.exec(String(v));
-      return m ? { value: '#' + m[1].toLowerCase() } : bad('couleur invalide');
-    }
-    case 'optnumber': {
-      if (v === '' || v == null) return { value: '' };
-      const n = Number(v);
-      if (!Number.isFinite(n)) return bad('nombre invalide');
-      return { value: Math.min(f.max ?? 1e9, Math.max(f.min ?? -1e9, Math.round(n))) };
-    }
-    case 'color': {
-      const m = /^#?([0-9a-f]{6})$/i.exec(String(v ?? ''));
-      return m ? { value: parseInt(m[1], 16) } : bad('couleur invalide');
-    }
-    case 'channel': case 'category': {
-      const id = v ? String(v) : '';
-      if (id && id !== String(cur || '') && !(f.type === 'channel' ? ctx.chanIds : ctx.catIds).has(id)) return bad('salon introuvable');
-      return { value: id || null };
-    }
-    case 'role': {
-      const id = v ? String(v) : '';
-      if (id && id !== String(cur || '')) { const e = roleCheck(id); if (e) return bad(e); }
-      return { value: id || null };
-    }
-    case 'channels': {
-      if (!Array.isArray(v) || v.length > MAX_LIST * 2) return bad('liste invalide');
-      const ids = [...new Set(v.map(String))];
-      const old = new Set((cur || []).map(String));
-      for (const id of ids) if (!old.has(id) && !ctx.chanIds.has(id)) return bad('salon introuvable');
-      return { value: ids };
-    }
-    case 'roles': {
-      if (!Array.isArray(v) || v.length > MAX_LIST) return bad('liste invalide');
-      const ids = [...new Set(v.map(String))];
-      const old = new Set((cur || []).map(String));
-      for (const id of ids) if (!old.has(id)) { const e = roleCheck(id); if (e) return bad(e); }
-      return { value: ids };
-    }
-    case 'ranks': {
-      if (!Array.isArray(v) || v.length > MAX_LIST) return bad(`${MAX_LIST} paliers maximum`);
-      const old = new Set((cur || []).map(r => String(r.roleId)));
-      const seen = new Set(), out = [];
-      for (const r of v) {
-        const roleId = String(r?.roleId || '');
-        const messages = Math.min(10_000_000, Math.max(0, Math.round(Number(r?.messages) || 0)));
-        const minutes = Math.min(6_000_000, Math.max(0, Math.round(Number(r?.minutes) || 0)));
-        if (!roleId) return bad('choisis un rôle pour chaque palier');
-        if (seen.has(roleId)) return bad('un rôle ne peut être utilisé que dans un seul palier');
-        if (!messages && !minutes) return bad('chaque palier demande au moins des messages ou du vocal');
-        if (!old.has(roleId)) { const e = roleCheck(roleId); if (e) return bad(e); }
-        seen.add(roleId); out.push({ roleId, messages, minutes });
-      }
-      return { value: out };
-    }
-    case 'amrules': case 'amsmart': case 'amlinks': case 'amnewm': case 'amrate': return AM.check(f.type, v, cur, ctx);
-    case 'amstats': return bad('lecture seule');
-    case 'secanti': case 'seclock': return SEC.check(f.type, v, cur, ctx);
-    case 'logevents': {
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return bad('format invalide');
-      const out = {};
-      for (const k of Object.keys(LOG_EVENTS)) {
-        const e = v[k];
-        if (!e || typeof e !== 'object') continue;
-        const ch = e.channel ? String(e.channel) : '';
-        const old = String(cur?.[k]?.channel || '');
-        if (ch && ch !== old && !ctx.chanIds.has(ch)) return bad(`salon introuvable (${LOG_EVENTS[k].label})`);
-        out[k] = { enabled: e.enabled === true, channel: ch };
-      }
-      return { value: out };
-    }
-    case 'xproles': {
-      if (!Array.isArray(v) || v.length > 50) return bad('50 rôles maximum');
-      const old = new Set((cur || []).map(r => String(r.roleId)));
-      const out = [];
-      for (const r of v) {
-        const roleId = String(r?.roleId || '');
-        const level = Math.min(1000, Math.max(1, Math.round(Number(r?.level) || 0)));
-        if (!roleId) return bad('choisis un rôle pour chaque niveau');
-        if (!old.has(roleId)) { const e = roleCheck(roleId); if (e) return bad(e); }
-        out.push({ level, roleId });
-      }
-      return { value: out };
-    }
-    case 'linkbuttons': {
-      if (!Array.isArray(v) || v.length > 5) return bad('5 boutons maximum');
-      const out = [];
-      for (let n = 0; n < v.length; n++) {
-        const label = String(v[n]?.label || '').trim();
-        const url = String(v[n]?.url || '').trim();
-        const description = String(v[n]?.description || '').trim();
-        if (!label && !url && !description) continue; // ligne vide ignorée
-        if (!label) return bad(`bouton ${n + 1} : texte manquant`);
-        if (!/^https?:\/\/\S+$/i.test(url) || url.length > 512) return bad(`bouton ${n + 1} : lien invalide (il doit commencer par https://)`);
-        const b = { label: label.slice(0, 80), url };
-        if (description) b.description = description.slice(0, 200);
-        out.push(b);
-      }
-      return { value: out };
-    }
-    case 'tiers': {
-      if (!Array.isArray(v) || v.length > 20) return bad('20 paliers maximum');
-      const out = [];
-      for (const r of v) {
-        const strikes = Math.round(Number(r?.strikes));
-        const action = String(r?.action || '');
-        const duration = Math.max(0, Math.round(Number(r?.duration) || 0));
-        if (!Number.isFinite(strikes) || strikes < 1 || strikes > 50) return bad('nombre de strikes invalide (1 à 50)');
-        if (!['warn', 'timeout', 'kick', 'ban', 'quarantine', 'strip_roles'].includes(action)) return bad('sanction invalide');
-        if (action === 'timeout' && (duration < 1 || duration > 40320)) return bad('durée de timeout invalide (28 jours maximum)');
-        out.push({ strikes, action, duration: ['kick', 'warn', 'strip_roles'].includes(action) ? 0 : duration });
-      }
-      return { value: out.sort((a, b) => a.strikes - b.strikes) };
-    }
-    case 'time': {
-      const t = String(v ?? '');
-      return /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? { value: t } : bad('heure invalide (HH:MM)');
-    }
-    case 'days': {
-      if (!Array.isArray(v)) return bad('jours invalides');
-      const ds = [...new Set(v.map(Number))];
-      if (ds.some(n => !Number.isInteger(n) || n < 0 || n > 6)) return bad('jours invalides');
-      return { value: ds.sort((a, b) => a - b) };
-    }
-    case 'tz': return sec.validTz(v) ? { value: String(v) } : bad('fuseau horaire invalide');
-    case 'numselect': {
-      const n = Number(v);
-      return f.options.some(o => o.v === n) ? { value: n } : bad('choix invalide');
-    }
-    case 'perms': {
-      if (!Array.isArray(v)) return bad('liste invalide');
-      const ks = [...new Set(v.map(String))];
-      if (ks.some(k => !sec.PERM_KEYS.includes(k))) return bad('permission inconnue');
-      return { value: sec.PERM_KEYS.filter(k => ks.includes(k)) };
-    }
-    case 'members': {
-      if (!Array.isArray(v) || v.length > 50) return bad('50 membres maximum');
-      const out = [];
-      for (const raw of v) {
-        const q = String(raw || '').trim().replace(/^<@!?(\d+)>$/, '$1').replace(/^@/, '');
-        if (!q) continue;
-        let id = null;
-        if (/^\d{17,20}$/.test(q)) id = q;
-        else {
-          const low = q.toLowerCase();
-          const m = ctx.guild.members.cache.find(x => x.user.username.toLowerCase() === low || (x.displayName || '').toLowerCase() === low || (x.user.globalName || '').toLowerCase() === low);
-          if (m) id = m.id;
-        }
-        if (!id) return bad(`membre introuvable : « ${q.slice(0, 40)} » (utilise son ID)`);
-        if (!out.includes(id)) out.push(id);
-      }
-      return { value: out };
-    }
-    case 'schedules': {
-      if (!Array.isArray(v) || v.length > 25) return bad('25 horaires maximum');
-      const hm = /^([01]\d|2[0-3]):[0-5]\d$/, seen = new Set(), out = [];
-      const oldIds = new Set((cur || []).map(r => String(r.channelId)));
-      for (const r of v) {
-        const channelId = String(r?.channelId || '');
-        if (!channelId) return bad('choisis un salon pour chaque horaire');
-        if (seen.has(channelId)) return bad('un salon ne peut avoir qu’un seul horaire');
-        if (!oldIds.has(channelId) && !ctx.chanIds.has(channelId) && !ctx.guild.channels.cache.has(channelId)) return bad('salon introuvable');
-        if (!hm.test(String(r.open)) || !hm.test(String(r.close))) return bad('heure invalide');
-        if (r.open === r.close) return bad('l’ouverture et la fermeture doivent être différentes');
-        const days = [...new Set((Array.isArray(r.days) ? r.days : []).map(Number))].filter(n => Number.isInteger(n) && n >= 0 && n <= 6).sort((a, b) => a - b);
-        if (!days.length) return bad('choisis au moins un jour pour chaque horaire');
-        seen.add(channelId); out.push({ channelId, open: r.open, close: r.close, days });
-      }
-      return { value: out };
-    }
-    default: return bad('type inconnu');
+  const img = card.hideAvatar ? null : await loadRemote(o.avatarUrl);
+  const custom = t => (typeof t === 'string' && t.trim() ? applyCardPlaceholders(t.trim(), o) : null);
+  const hidden = t => typeof t === 'string' && t.trim() === '-';
+
+  const title = custom(card.title) || (kind === 'goodbye' ? 'AU REVOIR' : 'BIENVENUE');
+  const username = String(o.username || 'Membre');
+  const server = String(o.serverName || '');
+  const sub = custom(card.subtitle) || o.subtitle || (kind === 'goodbye'
+    ? (server ? `a quitté ${server}` : 'a quitté le serveur')
+    : (server ? `vient de rejoindre ${server}` : 'vient de rejoindre le serveur'));
+  const dstyle = card.dateFormat === 'texte' ? 'D' : 'd';
+  const pills = [];
+  if (Number.isFinite(o.memberCount) && !hidden(card.pillMember)) {
+    pills.push({ l: custom(card.pillMember) || (kind === 'goodbye' ? 'MEMBRES RESTANTS' : 'MEMBRE N°'), v: Number(o.memberCount).toLocaleString('fr-FR') });
   }
+  if (o.createdTs && !hidden(card.pillCreated)) {
+    pills.push({ l: custom(card.pillCreated) || 'COMPTE CRÉÉ', v: fmtDate(Math.floor(o.createdTs / 1000), dstyle) });
+  }
+  if (kind === 'goodbye' && o.joinedTs && !hidden(card.pillJoined)) {
+    pills.push({ l: custom(card.pillJoined) || 'ARRIVÉ LE', v: fmtDate(Math.floor(o.joinedTs / 1000), dstyle) });
+  }
+  // pastille libre (texte au choix, variables autorisées)
+  const extraValue = hidden(card.customPillValue) ? null : custom(card.customPillValue);
+  if (extraValue) pills.push({ l: hidden(card.customPillLabel) ? '' : (custom(card.customPillLabel) || ''), v: extraValue });
+  const footer = hidden(card.footer) ? null : custom(card.footer);
+  await preloadEmojis([username, sub, title, ...(footer ? [footer] : []), ...pills.map(p => p.l), ...pills.map(p => p.v)]);
+
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext('2d');
+  const bgHex = validHex(card.bg);
+  const bgFile = findCardBackground(o.guildId, kind);
+  const bgImg = bgFile ? await loadImage(bgFile.filePath).catch(() => null) : null;
+  const panelOp = Number(card.panelOpacity);
+  const { back, P: baseP, tint } = makeBackdrop(H, theme, {
+    bgHex, bgImg,
+    bgDim: Number(card.bgDim) || 0,
+    bgBlur: Number(card.bgBlur) || 0,
+    tintAlpha: card.panelOpacity !== undefined && Number.isFinite(panelOp) ? panelOp / 100 : undefined
+  });
+  const textHex = validHex(card.textColor);
+  const P = textHex ? { ...baseP, text: textHex, muted: shade(textHex, baseP.light ? 0.35 : -0.35) } : baseP;
+  const nameCol = validHex(card.nameColor) || P.text;
+  const titleCol = validHex(card.titleColor) || P.muted;
+  const subCol = validHex(card.subColor) || P.muted;
+  const pillHex = validHex(card.pillBg);
+  const pillTint = pillHex ? hexToRgba(pillHex, 0.55) : P.pill;
+  const ringHex = validHex(card.ringColor);
+
+  const R = ({ carre: 10, leger: 26, rond: 70 })[card.radius] ?? 44;
+  const pillR = R <= 10 ? 10 : R <= 26 ? 16 : R >= 70 ? 34 : 26;
+  panel(ctx, back, OUT, OUT, W - 2 * OUT, H - 2 * OUT, R, { tint });
+  ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+  ctx.translate(0, dy);
+
+  // avatar dans un grand panneau (taille, forme et côté au choix)
+  const AS = ({ petit: 0.8, grand: 1.15 })[card.avatarSize] || 1;
+  const BOX = Math.round(256 * AS); const AR = Math.round(100 * AS);
+  const avRight = card.avatarPos === 'droite';
+  const boxX = avRight ? W - OUT - 50 - BOX : X0 - 8;
+  let tx; let tw;
+  if (card.hideAvatar) { tx = X0; tw = W - OUT - PAD - tx; }
+  else if (avRight) { tx = X0; tw = boxX - 36 - tx; }
+  else { tx = boxX + BOX + 36; tw = W - OUT - PAD - tx; }
+  if (!card.hideAvatar) {
+    const boxR = card.avatarShape === 'carre' ? 14 : card.avatarShape === 'arrondi' ? 40 : 52;
+    panel(ctx, back, boxX, L.avY - BOX / 2, BOX, BOX, Math.round(boxR * AS), { tint: pillTint });
+    drawAvatarShaped(ctx, img, boxX + BOX / 2, L.avY, AR, P, { shape: card.avatarShape, ring: card.avatarRing !== false, ringHex });
+  }
+
+  ctx.fillStyle = titleCol; ctx.font = `22px ${FONT_BOLD}`;
+  if (!hidden(card.title)) ctx.fillText(title, tx, L.titleY);
+  const maxName = ({ petit: 44, moyen: 52, enorme: 72 })[card.nameSize] || 60;
+  const size = (() => { let s = maxName; while (s > 28 && measureRich(ctx, username, FONT_BOLD, s) > tw) s -= 2; return s; })();
+  let nameTxt = username; // pseudo vraiment trop long, même à la taille minimale : on coupe avec « … »
+  if (measureRich(ctx, nameTxt, FONT_BOLD, size) > tw) {
+    const chars = [...nameTxt];
+    while (chars.length > 1 && measureRich(ctx, `${chars.join('')}…`, FONT_BOLD, size) > tw) chars.pop();
+    nameTxt = `${chars.join('')}…`;
+  }
+  drawRich(ctx, nameTxt, tx, L.titleY + L.nameGap + size, FONT_BOLD, size, { color: nameCol });
+  const lines = wrapRich(ctx, sub, FONT, 26, tw, 2);
+  lines.forEach((ln, i) => drawRich(ctx, ln, tx, L.titleY + L.nameGap + size + L.subGap + i * L.subLine, FONT, 26, { color: subCol }));
+
+  // pastilles de stats (les textes trop longs rétrécissent pour rester dans la pastille)
+  const pw = Math.floor((tw - 16 * (pills.length - 1)) / Math.max(1, pills.length));
+  pills.forEach((p, i) => {
+    const px = tx + i * (pw + 16); const py = L.pillY - (footer && H === 440 ? 8 : 0);
+    panel(ctx, back, px, py, pw, 80, pillR, { tint: pillTint });
+    if (p.l) {
+      let ls = 15; ctx.font = `${ls}px ${FONT_BOLD}`;
+      while (ls > 10 && ctx.measureText(p.l).width > pw - 44) { ls -= 1; ctx.font = `${ls}px ${FONT_BOLD}`; }
+      ctx.fillStyle = P.muted; ctx.fillText(p.l, px + 22, py + 30);
+    }
+    let vs = 28;
+    while (vs > 14 && measureRich(ctx, p.v, FONT_BOLD, vs) > pw - 44) vs -= 1;
+    drawRich(ctx, p.v, px + 22, py + (p.l ? 62 : 52), FONT_BOLD, vs, { color: P.text });
+  });
+
+  // pied de carte (texte libre)
+  if (footer) {
+    let fs = 14;
+    while (fs > 10 && measureRich(ctx, footer, FONT, fs) > tw) fs -= 1;
+    drawRich(ctx, footer, tx, L.footerY, FONT, fs, { color: P.muted });
+  }
+
+  return canvas.toBuffer('image/png');
 }
 
-// Retourne true si la requête concerne /panel (elle est alors traitée ici)
-exports.handle = function (req, res, ctx) {
-  const url = new URL(req.url, 'http://localhost');
-  if (url.pathname !== '/panel' && !url.pathname.startsWith('/panel/')) return false;
-  route(req, res, ctx, url).catch(e => {
-    console.error('[WebDashboard] :', e.message);
-    if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"error":"server"}'); }
-  });
-  return true;
+module.exports = {
+  renderWelcomeCard,
+  findCardBackground,
+  CARD_BG_DIR,
+  CARD_BG_EXTS
 };
-exports.MODULES = MODULES;
-exports._test = { sessions, checkField, readValues };
-
-async function route(req, res, { client }, url) {
-  const env = process.env;
-  const DEFAULT_ID = '1403513450273177772';
-  const envId = (env.DISCORD_CLIENT_ID || '').trim();
-  // Un vrai Client ID est un nombre de 17 à 20 chiffres : sinon (ex. un secret collé par erreur) on prend l'ID par défaut
-  const CLIENT_ID = /^\d{17,20}$/.test(envId) ? envId : DEFAULT_ID;
-  const SECRET = (env.DISCORD_CLIENT_SECRET || '').trim(), REDIRECT = (env.DISCORD_REDIRECT_URI || '').trim(), SITE = (env.DASHBOARD_URL || '').trim();
-  if (envId && CLIENT_ID !== envId) console.warn('[WebDashboard] DISCORD_CLIENT_ID invalide (ce n\'est pas un nombre) : ID par défaut utilisé');
-  if (SECRET && /^\d+$/.test(SECRET)) console.warn('[WebDashboard] DISCORD_CLIENT_SECRET ne contient que des chiffres : c\'est probablement l\'ID et non le secret');
-  const cors = origin => ({
-    'Access-Control-Allow-Origin': origin, 'Vary': 'Origin',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-    'Access-Control-Allow-Methods': 'GET, PUT, POST, PATCH, DELETE, OPTIONS', 'Cache-Control': 'no-store'
-  });
-  if (!SECRET || !REDIRECT || !SITE) {
-    res.writeHead(503, { 'Content-Type': 'application/json', ...cors('*') });
-    return res.end('{"error":"not_configured"}');
-  }
-  const ORIGIN = new URL(SITE).origin;
-  const J = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...cors(ORIGIN) }); res.end(JSON.stringify(obj)); };
-  const go = loc => { res.writeHead(302, { Location: loc }); res.end(); };
-
-  if (req.method === 'OPTIONS') { res.writeHead(204, cors(ORIGIN)); return res.end(); }
-  const p = url.pathname.slice('/panel'.length) || '/';
-
-  /* ---------- Connexion Discord ---------- */
-  if (p === '/auth/login') {
-    const state = crypto.randomBytes(16).toString('hex');
-    const returnTo = url.searchParams.get('return') === 'diamant' ? 'diamant' : 'dashboard';
-    states.set(state, { timestamp: Date.now(), returnTo });
-    console.log(`[WebDashboard] login : client_id=${CLIENT_ID} secret=${SECRET.length} car. redirect=${REDIRECT}`);
-    const q = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', scope: 'identify guilds', redirect_uri: REDIRECT, state });
-    return go(`https://discord.com/oauth2/authorize?${q}`);
-  }
-  if (p === '/auth/callback') {
-    const code = url.searchParams.get('code'), state = url.searchParams.get('state');
-    if (url.searchParams.get('error')) return go(url.searchParams.get('state') === require('./supportJoin').STATE_SUPPORT ? SITE : `${SITE}#error=denied`); // refus ou annulation sur Discord
-    // Invitation du bot avec ajout automatique au serveur support (state fixe, lien statique)
-    if (state === require('./supportJoin').STATE_SUPPORT && code) {
-      const sj = require('./supportJoin');
-      console.log('[SupportJoin] callback reçu (guild_id=' + (url.searchParams.get('guild_id') || 'aucun') + ')');
-      try {
-        const { guildId, userId, deja } = await sj.rejoindreSupport(client, { code, clientId: CLIENT_ID, secret: SECRET, redirect: REDIRECT });
-        console.log(`[SupportJoin] OK : ${userId} ${deja ? 'était déjà' : 'ajouté au'} serveur support (${guildId})`);
-        return go(`https://discord.com/channels/${guildId}`);
-      } catch (e) {
-        console.error('[SupportJoin] ajout au serveur support impossible :', e.message);
-        return go(sj.SUPPORT_INVITE_URL); // repli : lien d'invitation classique
-      }
-    }
-    if (!code || !state || !states.has(state)) return go(`${SITE}#error=state`);
-    const stateInfo = states.get(state);
-    states.delete(state);
-    try {
-      const r = await fetch(`${DISCORD}/oauth2/token`, {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: CLIENT_ID, client_secret: SECRET, grant_type: 'authorization_code', code, redirect_uri: REDIRECT })
-      });
-      const raw = await r.text();
-      let tk = {};
-      try { tk = JSON.parse(raw); } catch {}
-      if (!tk.access_token) {
-        console.error('[WebDashboard] token', r.status, raw.slice(0, 200));
-        throw new Error('jeton refusé par Discord');
-      }
-      const headers = { Authorization: `Bearer ${tk.access_token}` };
-      const [user, guilds] = await Promise.all([
-        fetch(`${DISCORD}/users/@me`, { headers }).then(x => x.json()),
-        fetch(`${DISCORD}/users/@me/guilds`, { headers }).then(x => x.json())
-      ]);
-      if (!user.id || !Array.isArray(guilds)) throw new Error('profil illisible');
-      const token = signerSession({
-        user: { id: user.id, username: user.global_name || user.username, avatar: user.avatar },
-        guilds: guilds.filter(g => hasAccess(g.permissions, g.owner)).slice(0, 100).map(g => ({ id: g.id, name: String(g.name || '').slice(0, 60), icon: g.icon })),
-        exp: Date.now() + SESSION_MS
-      }, SECRET);
-      const stateInfo = states.get(state);
-      const destination = stateInfo?.returnTo === 'diamant'
-        ? `${SITE.replace(/\/$/, '')}/diamant.html#token=${token}`
-        : `${SITE}#token=${token}`;
-      return go(destination);
-    } catch (e) {
-      console.error('[WebDashboard] connexion :', e.message);
-      return go(`${SITE}#error=login`);
-    }
-  }
-
-  /* ---------- Transcript de ticket (lien signé temporaire, ouvert dans un nouvel onglet) ---------- */
-  const trm = p.match(/^\/transcript\/(\d+)\/([\w.-]+\.html)$/);
-  if (trm) {
-    if (req.method !== 'GET') return J(405, { error: 'method' });
-    const ta = require('./transcriptArchive');
-    if (!ta.verifier(trm[1], trm[2], url.searchParams.get('exp'), url.searchParams.get('sig'), SECRET)) return J(403, { error: 'link_expired' });
-    const f = ta.cheminFichier(trm[1], trm[2]);
-    if (!f) return J(404, { error: 'not_found' });
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
-    });
-    return res.end(require('fs').readFileSync(f));
-  }
-
-  /* ---------- Session ---------- */
-  const tok = (req.headers.authorization || '').replace('Bearer ', '');
-  const sess = lireSession(tok, SECRET);
-  if (!sess) return J(401, { error: 'unauthorized' });
-  {
-    let extra = [];
-    if (p === '/api/me' && req.method === 'GET') { try { extra = await guildsSupplementaires(client, sess); } catch (e) { console.error('[WebDashboard] serveurs supplémentaires :', e.message); } }
-    else extra = (extraGuilds.get(String(sess.user?.id || '')) || {}).list || [];
-    if (extra.length) { const have = new Set(sess.guilds.map(g => g.id)); sess.guilds = sess.guilds.concat(extra.filter(g => !have.has(g.id))); }
-  }
-
-  if (p === '/api/me' && req.method === 'GET') {
-    const owner = require('./constants').IDS_PROPRIETAIRES.has(String(sess.user?.id));
-    return J(200, { user: sess.user, owner, guilds: sess.guilds.map(g => ({ ...g, botIn: client.guilds.cache.has(g.id) })) });
-  }
-  /* Blog : suppression d'un article (réservé au propriétaire du bot) */
-  const blogm = p.match(/^\/api\/blog\/([^/]{1,40})$/);
-  if (blogm && req.method === 'DELETE') {
-    if (!require('./constants').IDS_PROPRIETAIRES.has(String(sess.user?.id))) return J(403, { error: 'forbidden' });
-    let version = '';
-    try { version = decodeURIComponent(blogm[1]); } catch { return J(400, { error: 'bad_version' }); }
-    if (!require('./changelog').supprimer(version)) return J(400, { error: 'bad_version' });
-    return J(200, { ok: true, version });
-  }
-  /* Synthèse de l'accueil : infractions / avertissements / notes sur 7 jours + total des membres (serveurs où CoreLab est présent) */
-  if (p === '/api/me/summary' && req.method === 'GET') {
-    try {
-      const { store } = require('./data');
-      const { chargerDonnees } = require('./data');
-      const sanctions = require('./sanctionsLog');
-      const since = Date.now() - 7 * 24 * 3600 * 1000;
-      const recent = d => { const t = new Date(d).getTime(); return Number.isFinite(t) && t >= since; };
-      const ids = new Set(sess.guilds.filter(g => client.guilds.cache.has(g.id)).map(g => g.id));
-      let infractions = 0, warns = 0, notes = 0, members = 0;
-      for (const id of ids) {
-        members += client.guilds.cache.get(id)?.memberCount || 0;
-        infractions += sanctions.lister(id).filter(e => e.ts >= since).length;
-        for (const h of Object.values((store.infractions || {})[id] || {})) {
-          if (Array.isArray(h)) infractions += h.filter(e => e && e.date && recent(e.date)).length;
-        }
-      }
-      for (const list of Object.values(store.warns || {})) {
-        if (Array.isArray(list)) warns += list.filter(w => w && ids.has(String(w.guild_id)) && recent(w.date)).length;
-      }
-      const nd = chargerDonnees('mod_notes.json', {});
-      for (const id of ids) {
-        for (const list of Object.values(nd[id] || {})) {
-          if (Array.isArray(list)) notes += list.filter(n => n && recent(n.date)).length;
-        }
-      }
-      return J(200, { infractions, warns, notes, members, servers: ids.size });
-    } catch (e) {
-      console.error('[WebDashboard] summary :', e.message);
-      return J(500, { error: 'summary' });
-    }
-  }
-  if (p === '/api/diamants' && req.method === 'GET') {
-    try {
-      const { stockage } = require('./data');
-      const { getStage } = require('./diamant');
-      const rows = Object.entries(stockage.diamants || {})
-        .map(([id, d]) => ({ id, d }))
-        .sort((a, b) => (b.d.xp || 0) - (a.d.xp || 0) || (b.d.gems || 0) - (a.d.gems || 0))
-        .slice(0, 50);
-      const ranking = await Promise.all(rows.map(async (row, index) => {
-        const stage = getStage(row.d);
-        const user = client.users.cache.get(row.id) || await client.users.fetch(row.id).catch(() => null);
-        const avatar = user?.avatar
-          ? `https://cdn.discordapp.com/avatars/${row.id}/${user.avatar}.${user.avatar.startsWith('a_') ? 'gif' : 'png'}?size=128`
-          : `https://cdn.discordapp.com/embed/avatars/${(Number(row.id) >> 22) % 6}.png`;
-        return {
-          rank: index + 1,
-          userId: row.id,
-          name: user?.globalName || user?.username || String(row.d.name || 'Diamant'),
-          avatar,
-          diamant: String(row.d.name || 'Diamant'),
-          temperament: String(row.d.temperament || ''),
-          stage: stage.nom,
-          level: Number(row.d.level || 1),
-          xp: Number(row.d.xp || 0),
-          gems: Number(row.d.gems || 0),
-          mood: Math.max(0, Math.min(100, Number(row.d.mood || 0))),
-          stageNumber: stage.niveau,
-        };
-      }));
-      return J(200, {
-        updatedAt: new Date().toISOString(),
-        me: ranking.find(row => row.userId === sess.user.id) || null,
-        ranking,
-      });
-    } catch (e) {
-      console.error('[WebDashboard] classement diamant :', e.message);
-      return J(500, { error: 'diamants' });
-    }
-  }
-  if (p === '/api/logout' && req.method === 'POST') { return J(200, { ok: true }); }
-
-  /* ---------- Notifications (YouTube, Twitch, TikTok, Instagram, Medal, Blog) ---------- */
-  const nm = p.match(/^\/api\/guilds\/(\d+)\/notifs$/);
-  if (nm) {
-    if (!sess.guilds.some(g => g.id === nm[1])) return J(403, { error: 'forbidden' });
-    const nGuild = client.guilds.cache.get(nm[1]);
-    if (!nGuild) return J(404, { error: 'bot_absent' });
-    let nBody = {};
-    if (req.method === 'POST') { try { nBody = await readBody(req); } catch { return J(400, { error: 'invalid' }); } }
-    else if (req.method !== 'GET') return J(405, { error: 'method' });
-    try {
-      const r = await require('./dashboardNotifs').handle({ guild: nGuild, method: req.method, body: nBody, premium: premiumOk(sess.user.id) });
-      if (req.method === 'POST' && r.code === 200) console.log(`[WebDashboard] ${sess.user.username} a modifié les notifications (${nBody.action}) sur ${nGuild.name}`);
-      return J(r.code, r.body);
-    } catch (e) {
-      console.error('[WebDashboard] notifications :', e.message);
-      return J(500, { error: 'notifs' });
-    }
-  }
-
-  const aum = p.match(/^\/api\/guilds\/(\d+)\/audit-media\/([\w-]+\.(?:png|jpg|gif|webp))$/);
-  if (aum) {
-    if (req.method !== 'GET') return J(405, { error: 'method' });
-    if (!sess.guilds.some(g => g.id === aum[1])) return J(403, { error: 'forbidden' });
-    const f = require('./auditJournal').cheminMedia(aum[1], aum[2]);
-    if (!f) return J(404, { error: 'not_found' });
-    const ext = aum[2].split('.').pop();
-    res.writeHead(200, { 'Content-Type': { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[ext], 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', ...cors(ORIGIN) });
-    return res.end(require('fs').readFileSync(f));
-  }
-
-  /* ---------- Transcripts des tickets fermés ---------- */
-  const trl = p.match(/^\/api\/guilds\/(\d+)\/transcripts$/);
-  if (trl) {
-    if (req.method !== 'GET') return J(405, { error: 'method' });
-    if (!sess.guilds.some(g => g.id === trl[1])) return J(403, { error: 'forbidden' });
-    if (!client.guilds.cache.get(trl[1])) return J(404, { error: 'bot_absent' });
-    try {
-      const ta = require('./transcriptArchive');
-      const base = new URL(REDIRECT).origin;
-      return J(200, {
-        transcripts: ta.lister(trl[1]).map(t => {
-          const s = ta.signer(trl[1], t.file, SECRET);
-          return { id: t.id, name: t.name, user: t.user, closedBy: t.closedBy, ts: t.ts, messages: t.messages, url: `${base}/panel/transcript/${trl[1]}/${t.file}?exp=${s.exp}&sig=${s.sig}` };
-        })
-      });
-    } catch (e) {
-      console.error('[WebDashboard] transcripts :', e.message);
-      return J(500, { error: 'transcripts' });
-    }
-  }
-
-  /* ---------- Journal d'audit : évènements négatifs (messages supprimés, sanctions, départs…) ---------- */
-  const au = p.match(/^\/api\/guilds\/(\d+)\/audit$/);
-  if (au) {
-    if (req.method !== 'GET') return J(405, { error: 'method' });
-    if (!sess.guilds.some(g => g.id === au[1])) return J(403, { error: 'forbidden' });
-    if (!client.guilds.cache.get(au[1])) return J(404, { error: 'bot_absent' });
-    try {
-      return J(200, require('./auditJournal').pourDashboard(au[1], {
-        type: url.searchParams.get('type') || '', q: url.searchParams.get('q') || '',
-        before: url.searchParams.get('before'), limit: url.searchParams.get('limit'),
-        actor: url.searchParams.get('actor') || '', action: url.searchParams.get('action') || '',
-        target: url.searchParams.get('target') || '', channel: url.searchParams.get('channel') || '',
-        role: url.searchParams.get('role') || '',
-        roleName: client.guilds.cache.get(au[1])?.roles.cache.get(url.searchParams.get('role') || '')?.name || '',
-        from: url.searchParams.get('from') || '', to: url.searchParams.get('to') || ''
-      }));
-    } catch (e) {
-      console.error('[WebDashboard] audit :', e.message);
-      return J(500, { error: 'audit' });
-    }
-  }
-
-  /* ---------- Liste des membres (sélecteur du dashboard) : recherche par pseudo / ID, ou résolution d'une liste d'ID ---------- */
-  const memr = p.match(/^\/api\/guilds\/(\d+)\/members$/);
-  if (memr) {
-    if (req.method !== 'GET') return J(405, { error: 'method' });
-    if (!sess.guilds.some(g => g.id === memr[1])) return J(403, { error: 'forbidden' });
-    const mg = client.guilds.cache.get(memr[1]);
-    if (!mg) return J(404, { error: 'bot_absent' });
-    try {
-      const bots = url.searchParams.get('bots') === '1';
-      const ser = m => ({
-        id: m.id, username: m.user.username, display_name: m.displayName,
-        avatar: m.displayAvatarURL({ extension: 'png', size: 64 }), bot: !!m.user.bot
-      });
-      const ids = String(url.searchParams.get('ids') || '').split(',').map(x => x.trim()).filter(x => /^\d{17,20}$/.test(x)).slice(0, 50);
-      if (ids.length) {
-        const found = await Promise.all(ids.map(id => mg.members.cache.get(id) || mg.members.fetch(id).catch(() => null)));
-        return J(200, { members: found.filter(Boolean).map(ser) });
-      }
-      const q = String(url.searchParams.get('q') || '').trim().replace(/^@/, '').slice(0, 60);
-      const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit'), 10) || 25, 1), 25);
-      const ok = m => m && (bots || !m.user.bot);
-      const low = q.toLowerCase();
-      let list = [];
-      if (/^\d{17,20}$/.test(q)) {
-        const m = mg.members.cache.get(q) || await mg.members.fetch(q).catch(() => null);
-        if (ok(m)) list.push(m);
-      } else {
-        const name = m => [m.displayName, m.user.username, m.user.globalName || ''].map(x => x.toLowerCase());
-        const match = m => !low || name(m).some(x => x.includes(low));
-        const rang = m => (name(m).some(x => x === low) ? 0 : name(m).some(x => x.startsWith(low)) ? 1 : 2);
-        list = [...mg.members.cache.values()].filter(m => ok(m) && match(m));
-        if (list.length < limit) { // le cache peut être partiel : compléter via Discord (préfixe du pseudo)
-          const more = await mg.members.fetch(low ? { query: low, limit } : { limit: 100 }).catch(() => null);
-          if (more) for (const m of more.values()) if (ok(m) && match(m) && !list.some(x => x.id === m.id)) list.push(m);
-        }
-        list.sort((a, b) => (low ? rang(a) - rang(b) : 0) || a.displayName.localeCompare(b.displayName, 'fr'));
-      }
-      return J(200, { members: list.slice(0, limit).map(ser) });
-    } catch (e) {
-      console.error('[WebDashboard] membres :', e.message);
-      return J(500, { error: 'members' });
-    }
-  }
-
-  /* ---------- Activation des commandes slash et à préfixe ---------- */
-  const cm = p.match(/^\/api\/guilds\/(\d+)\/commands$/);
-  if (cm) {
-    if (!sess.guilds.some(g => g.id === cm[1])) return J(403, { error: 'forbidden' });
-    const cGuild = client.guilds.cache.get(cm[1]);
-    if (!cGuild) return J(404, { error: 'bot_absent' });
-    const customization = require('./commandCustomization');
-    try {
-      if (req.method === 'GET') {
-        return J(200, { commands: customization.listCommands(client, cm[1]) });
-      }
-      if (req.method === 'PUT') {
-        let body;
-        try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-        const reason = customization.validateSettings(client, body.settings);
-        if (reason) return J(400, { error: 'invalid', reason });
-        customization.saveSettings(cm[1], body.settings);
-        console.log(`[WebDashboard] ${sess.user.username} a personnalisé les commandes sur ${cGuild.name}`);
-        return J(200, { ok: true, commands: customization.listCommands(client, cm[1]) });
-      }
-      return J(405, { error: 'method' });
-    } catch (e) {
-      console.error('[WebDashboard] personnalisation commandes :', e.message);
-      return J(500, { error: 'commands', reason: e.message });
-    }
-  }
-
-  const art = p.match(/^\/api\/guilds\/(\d+)\/autoresponses\/toggle$/);
-  if (art) {
-    const guildId = art[1];
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    if (!client.guilds.cache.get(guildId)) return J(404, { error: 'bot_absent' });
-    if (req.method !== 'POST') return J(405, { error: 'method' });
-    const cfg = obtenirConfigGuilde(guildId);
-    cfg.autoresponse_enabled = cfg.autoresponse_enabled === false ? true : false;
-    persister('configuration');
-    return J(200, { enabled: cfg.autoresponse_enabled });
-  }
-
-  const ar = p.match(/^\/api\/guilds\/(\d+)\/autoresponses(?:\/(\d+))?$/);
-  if (ar) {
-    const [, guildId, responseIndex] = ar;
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    const guild = client.guilds.cache.get(guildId);
-    if (!guild) return J(404, { error: 'bot_absent' });
-    const cfg = obtenirConfigGuilde(guildId);
-    const { store, persist } = require('./data');
-    if (!store.autoresponses) store.autoresponses = {};
-    if (!Array.isArray(store.autoresponses[guildId])) store.autoresponses[guildId] = [];
-    const bucket = store.autoresponses[guildId];
-
-    const normalize = body => {
-      const keyword = typeof body.keyword === 'string' ? body.keyword.trim() : '';
-      const response = typeof body.response === 'string' ? body.response.trim() : '';
-      const mode = body.mode === 'exact' ? 'exact' : 'contains';
-      const enabled = body.enabled !== false;
-      const channelIds = Array.isArray(body.channelIds)
-        ? [...new Set(body.channelIds.map(String).slice(0, 50))]
-        : [];
-      const roleIds = Array.isArray(body.roleIds)
-        ? [...new Set(body.roleIds.map(String).slice(0, 50))]
-        : [];
-      if (!keyword || keyword.length > 100) return { error: 'Le mot-clé est obligatoire et doit contenir au maximum 100 caractères.' };
-      if (!response || response.length > 1000) return { error: 'La réponse est obligatoire et doit contenir au maximum 1 000 caractères.' };
-      const validChannels = new Set(guild.channels.cache.filter(c => TEXT_CHANNEL_TYPES.includes(c.type)).map(c => c.id));
-      const validRoles = new Set(guild.roles.cache.filter(r => r.id !== guild.id).map(r => r.id));
-      if (channelIds.some(id => !validChannels.has(id))) return { error: 'Un salon sélectionné n’existe plus.' };
-      if (roleIds.some(id => !validRoles.has(id))) return { error: 'Un rôle sélectionné n’existe plus.' };
-      return { value: { keyword, response, mode, enabled, channelIds, roleIds } };
-    };
-
-    if (req.method === 'GET') {
-      return J(200, {
-        enabled: cfg.autoresponse_enabled !== false,
-        responses: bucket.map((item, index) => ({
-          index,
-          keyword: String(item.keyword || ''),
-          response: String(item.response || ''),
-          mode: item.mode === 'exact' ? 'exact' : 'contains',
-          enabled: item.enabled !== false,
-          channelIds: Array.isArray(item.channelIds) ? item.channelIds.map(String) : [],
-          roleIds: Array.isArray(item.roleIds) ? item.roleIds.map(String) : []
-        }))
-      });
-    }
-
-    if (req.method === 'POST' || req.method === 'PUT') {
-      let body;
-      try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-      const normalized = normalize(body);
-      if (normalized.error) return J(400, { error: 'invalid', reason: normalized.error });
-
-      if (req.method === 'POST') {
-        if (bucket.some(item => String(item.keyword).toLowerCase() === normalized.value.keyword.toLowerCase())) {
-          return J(400, { error: 'invalid', reason: 'Ce mot-clé existe déjà.' });
-        }
-        bucket.push(normalized.value);
-      } else {
-        const index = Number(responseIndex);
-        if (!Number.isInteger(index) || index < 0 || index >= bucket.length) return J(404, { error: 'not_found' });
-        const existing = bucket[index];
-        if (bucket.some((item, i) => i !== index && String(item.keyword).toLowerCase() === normalized.value.keyword.toLowerCase())) {
-          return J(400, { error: 'invalid', reason: 'Ce mot-clé existe déjà.' });
-        }
-        bucket[index] = { ...existing, ...normalized.value };
-      }
-      persist('autoresponses');
-      return J(200, { ok: true, enabled: cfg.autoresponse_enabled !== false, responses: bucket });
-    }
-
-    if (req.method === 'DELETE') {
-      const index = Number(responseIndex);
-      if (!Number.isInteger(index) || index < 0 || index >= bucket.length) return J(404, { error: 'not_found' });
-      bucket.splice(index, 1);
-      persist('autoresponses');
-      return J(200, { ok: true, responses: bucket });
-    }
-    return J(405, { error: 'method' });
-  }
-
-  const ss = p.match(/^\/api\/guilds\/(\d+)\/serverstats$/);
-  if (ss) {
-    const guildId = ss[1];
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    const guild = client.guilds.cache.get(guildId);
-    if (!guild) return J(404, { error: 'bot_absent' });
-    const cfg = obtenirConfigGuilde(guildId);
-    const stats = require('./serverStatsCounters');
-
-    if (req.method === 'GET') {
-      if (stats.necessiteFetchMembres(['humains', 'bots', 'en_ligne'])) await guild.members.fetch().catch(() => {});
-      const counters = Array.isArray(cfg.serverstats_counters) ? cfg.serverstats_counters : [];
-      return J(200, {
-        enabled: cfg.serverstats_enabled !== false,
-        categoryId: cfg.serverstats_category_id ? String(cfg.serverstats_category_id) : '',
-        counters: counters.map(counter => ({
-          type: String(counter.type),
-          channelId: String(counter.channelId),
-        })).filter(counter => stats.TYPES_COMPTEURS[counter.type]),
-        types: Object.entries(stats.TYPES_COMPTEURS).map(([type, def]) => ({
-          type,
-          label: def.libelle,
-          emoji: def.emoji,
-          value: stats.calculerValeur(guild, type),
-        })),
-      });
-    }
-
-    if (req.method === 'PUT') {
-      let body;
-      try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-      const enabled = body.enabled !== false;
-      const types = Array.isArray(body.types)
-        ? [...new Set(body.types.map(String).filter(type => stats.TYPES_COMPTEURS[type]))]
-        : [];
-      const categoryId = typeof body.categoryId === 'string' ? body.categoryId : '';
-      if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageChannels)) {
-        return J(403, { error: 'invalid', reason: 'Le bot doit avoir la permission Gérer les salons.' });
-      }
-
-      if (!enabled) {
-        const oldCounters = Array.isArray(cfg.serverstats_counters) ? cfg.serverstats_counters : [];
-        for (const counter of oldCounters) {
-          await guild.channels.cache.get(String(counter.channelId))
-            ?.delete('CoreLab Dashboard : statistiques désactivées')
-            .catch(() => {});
-        }
-        const oldCategoryId = cfg.serverstats_category_id ? String(cfg.serverstats_category_id) : '';
-        if (oldCategoryId) {
-          await guild.channels.cache.get(oldCategoryId)
-            ?.delete('CoreLab Dashboard : statistiques désactivées')
-            .catch(() => {});
-        }
-        cfg.serverstats_counters = [];
-        cfg.serverstats_category_id = null;
-        cfg.serverstats_enabled = false;
-        persister('configuration');
-        return J(200, { ok: true, enabled: false, categoryId: '', counters: [] });
-      }
-
-      if (!types.length) {
-        return J(400, { error: 'invalid', reason: 'Sélectionne au moins un compteur avant d’activer les statistiques.' });
-      }
-
-      let category = categoryId ? guild.channels.cache.get(categoryId) : null;
-      if (category && category.type !== ChannelType.GuildCategory) category = null;
-
-      if (types.length && body.createCategory) {
-        if (!category) {
-          category = await guild.channels.create({
-            name: '📊 CoreLabStats',
-            type: ChannelType.GuildCategory,
-            permissionOverwrites: [{
-              id: guild.roles.everyone.id,
-              allow: [PermissionFlagsBits.ViewChannel],
-              deny: [PermissionFlagsBits.Connect],
-            }],
-          }).catch(() => null);
-        }
-      } else if (categoryId && !category) {
-        return J(400, { error: 'invalid', reason: 'La catégorie sélectionnée n’existe plus.' });
-      }
-
-      if (types.length && !category) {
-        return J(400, { error: 'invalid', reason: 'Sélectionne ou crée une catégorie pour les compteurs.' });
-      }
-
-      const oldCounters = Array.isArray(cfg.serverstats_counters) ? cfg.serverstats_counters : [];
-      const selected = new Set(types);
-      const next = [];
-
-      if (stats.necessiteFetchMembres(types)) await guild.members.fetch().catch(() => {});
-      for (const counter of oldCounters) {
-        const channel = guild.channels.cache.get(String(counter.channelId));
-        if (selected.has(counter.type) && channel) {
-          await channel.setName(stats.construireNomSalon(counter.type, stats.calculerValeur(guild, counter.type)))
-            .catch(() => {});
-          next.push({ type: counter.type, channelId: channel.id });
-          selected.delete(counter.type);
-        } else if (channel) {
-          await channel.delete('CoreLab Dashboard : compteur retiré').catch(() => {});
-        }
-      }
-
-      for (const type of types) {
-        if (!selected.has(type)) continue;
-        const channel = await guild.channels.create({
-          name: stats.construireNomSalon(type, stats.calculerValeur(guild, type)),
-          type: ChannelType.GuildVoice,
-          parent: category.id,
-          permissionOverwrites: [{
-            id: guild.roles.everyone.id,
-            allow: [PermissionFlagsBits.ViewChannel],
-            deny: [PermissionFlagsBits.Connect],
-          }],
-        }).catch(() => null);
-        if (channel) next.push({ type, channelId: channel.id });
-      }
-
-      cfg.serverstats_counters = next;
-      cfg.serverstats_category_id = types.length && category ? category.id : null;
-      cfg.serverstats_enabled = types.length > 0;
-      if (!types.length && cfg.serverstats_category_id) {
-        await guild.channels.cache.get(cfg.serverstats_category_id)?.delete('CoreLab Dashboard : aucun compteur').catch(() => {});
-        cfg.serverstats_category_id = null;
-      } else if (!types.length) {
-        if (categoryId) await guild.channels.cache.get(categoryId)?.delete('CoreLab Dashboard : aucun compteur').catch(() => {});
-      }
-      persister('configuration');
-      return J(200, { ok: true, enabled: cfg.serverstats_enabled, categoryId: cfg.serverstats_category_id, counters: next });
-    }
-    return J(405, { error: 'method' });
-  }
-
-  // ---------- Envoi immédiat d'une annonce (sans toucher à la programmation) ----------
-  //   POST /api/guilds/:id/announcements/send-now     { message, channelId, image?: dataURL, announcementId? }
-  //   POST /api/guilds/:id/announcements/:annId/send  (envoie l'annonce enregistrée, image comprise)
-  const annSend = p.match(/^\/api\/guilds\/(\d+)\/announcements\/(?:(send-now)|([\w-]{1,40})\/send)$/);
-  if (annSend) {
-    const [, guildId, isNow, annId] = annSend;
-    if (req.method !== 'POST') return J(405, { error: 'method' });
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    const guild = client.guilds.cache.get(guildId);
-    if (!guild) return J(404, { error: 'bot_absent' });
-    const { getGuildBucket } = require('./config');
-    const list = getGuildBucket(guildId, 'scheduled', []);
-
-    const lastKey = `${sess.user.id}:${guildId}`;
-    if (Date.now() - (ANN_SEND_LAST.get(lastKey) || 0) < 3000) return J(429, { error: 'too_fast' });
-
-    let body = {};
-    try { body = await readBody(req, isNow ? 12 * 1024 * 1024 : 2000); } catch (e) {
-      return e && e.message === 'trop gros' ? J(413, { error: 'too_big' }) : J(400, { error: 'invalid' });
-    }
-
-    let message, channelId, files = [];
-    const savedFile = entry => (entry && entry.imagePath && fs.existsSync(entry.imagePath)) ? [entry.imagePath] : [];
-    if (annId) {
-      const entry = list.find(e => String(e.id) === annId);
-      if (!entry) return J(404, { error: 'not_found_announcement' });
-      message = String(entry.message || '').trim();
-      channelId = String(entry.channelId || '');
-      files = savedFile(entry);
-    } else {
-      if (!body || typeof body !== 'object' || Array.isArray(body)) return J(400, { error: 'invalid', reason: 'Données invalides.' });
-      message = typeof body.message === 'string' ? body.message.trim() : '';
-      channelId = String(body.channelId || '');
-      if (typeof body.image === 'string' && body.image) {
-        const head = /^data:image\/(?:png|jpeg|gif|webp);base64,/i.exec(body.image.slice(0, 60));
-        if (!head) return J(400, { error: 'invalid_image' });
-        const buf = Buffer.from(body.image.slice(head[0].length), 'base64');
-        if (buf.length > 8 * 1024 * 1024) return J(413, { error: 'too_big' });
-        const ext = sniffImage(buf);
-        if (!ext) return J(400, { error: 'invalid_image' });
-        files = [{ attachment: buf, name: `annonce.${ext}` }];
-      } else if (typeof body.announcementId === 'string' && /^[\w-]{1,40}$/.test(body.announcementId)) {
-        files = savedFile(list.find(e => String(e.id) === body.announcementId));
-      }
-    }
-    if (!message || message.length > 1900) return J(400, { error: 'invalid', reason: 'Le message doit faire entre 1 et 1 900 caractères.' });
-    const channel = guild.channels.cache.get(channelId);
-    if (!channel || !TEXT_CHANNEL_TYPES.includes(channel.type)) return J(400, { error: 'invalid', reason: 'Choisis un salon textuel de ce serveur.' });
-    const perms = guild.members.me ? channel.permissionsFor(guild.members.me) : null;
-    const need = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
-    if (files.length) need.push(PermissionFlagsBits.AttachFiles);
-    if (!perms || !perms.has(need)) return J(403, { error: 'missing_permissions' });
-
-    // Mentions autorisées : calculées ici à partir du texte (on ne fait pas confiance au client)
-    const roleIds = [...new Set([...message.matchAll(/<@&(\d{17,20})>/g)].map(m => m[1]))].filter(id => guild.roles.cache.has(id));
-    const wantsEveryone = /(^|\s)@(everyone|here)(?=\s|$|[.,!?;:])/.test(message);
-    const canPingAll = perms.has(PermissionFlagsBits.MentionEveryone);
-    const warnings = [];
-    if (wantsEveryone && !canPingAll) warnings.push('everyone');
-    if (roleIds.some(id => !guild.roles.cache.get(id).mentionable) && !canPingAll) warnings.push('roles');
-
-    ANN_SEND_LAST.set(lastKey, Date.now());
-    try {
-      const sent = await channel.send({
-        content: message,
-        files,
-        allowedMentions: { parse: wantsEveryone ? ['users', 'everyone'] : ['users'], roles: roleIds }
-      });
-      console.log(`[WebDashboard] ${sess.user.username} a envoyé une annonce immédiate sur ${guild.name} (#${channel.name})`);
-      return J(200, { ok: true, messageId: sent.id, warnings });
-    } catch (e) {
-      console.error('[WebDashboard] Envoi immédiat impossible:', e.message);
-      return J(502, { error: 'send_failed', reason: 'Discord a refusé le message.' });
-    }
-  }
-
-  // ---------- Publication d'un embed depuis la page « Embeds » du dashboard ----------
-  //   POST /api/guilds/:id/embeds/publish   { channelId, message: { content?, embeds?, components? } }
-  //   Tout est re-validé ici : on ne fait pas confiance au client (limites Discord, liens http(s), boutons-liens uniquement).
-  const embPub = p.match(/^\/api\/guilds\/(\d+)\/embeds\/publish$/);
-  if (embPub) {
-    const guildId = embPub[1];
-    if (req.method !== 'POST') return J(405, { error: 'method' });
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    const guild = client.guilds.cache.get(guildId);
-    if (!guild) return J(404, { error: 'bot_absent' });
-
-    const lastKey = `emb:${sess.user.id}:${guildId}`;
-    if (Date.now() - (ANN_SEND_LAST.get(lastKey) || 0) < 3000) return J(429, { error: 'too_fast' });
-
-    let body = {};
-    try { body = await readBody(req, 60000); } catch (e) {
-      return e && e.message === 'trop gros' ? J(413, { error: 'too_big' }) : J(400, { error: 'invalid' });
-    }
-    const msgIn = body && typeof body === 'object' && body.message && typeof body.message === 'object' ? body.message : null;
-    if (!msgIn) return J(400, { error: 'invalid', reason: 'Données invalides.' });
-
-    const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-    const isUrl = v => typeof v === 'string' && /^https?:\/\/\S{1,2000}$/i.test(v.trim());
-    let chars = 0;
-    const cleanEmbed = e => {
-      if (!e || typeof e !== 'object') return null;
-      const out = {};
-      const author = str(e.author && e.author.name, 256);
-      const title = str(e.title, 256);
-      const description = str(e.description, 4096);
-      const footer = str(e.footer && e.footer.text, 2048);
-      if (author) out.author = { name: author };
-      if (title) out.title = title;
-      if (description) out.description = description;
-      if (footer) out.footer = { text: footer };
-      if (e.image && isUrl(e.image.url)) out.image = { url: e.image.url.trim() };
-      if (e.thumbnail && isUrl(e.thumbnail.url)) out.thumbnail = { url: e.thumbnail.url.trim() };
-      const fields = (Array.isArray(e.fields) ? e.fields : []).slice(0, 25).map(f => ({
-        name: str(f && f.name, 256), value: str(f && f.value, 1024), inline: !!(f && f.inline)
-      })).filter(f => f.name && f.value);
-      if (fields.length) out.fields = fields;
-      chars += author.length + title.length + description.length + footer.length
-        + fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
-      if (!Object.keys(out).length) return null;
-      out.color = Number.isInteger(e.color) && e.color >= 0 && e.color <= 0xFFFFFF ? e.color : 0xE8510D;
-      if (e.timestamp) out.timestamp = new Date().toISOString();
-      return out;
-    };
-    const embeds = (Array.isArray(msgIn.embeds) ? msgIn.embeds : []).slice(0, 10).map(cleanEmbed).filter(Boolean);
-    if (chars > 6000) return J(400, { error: 'invalid', reason: 'L’embed dépasse 6 000 caractères au total.' });
-
-    // Boutons : uniquement des boutons-liens (max 5, une seule rangée)
-    const rawButtons = Array.isArray(msgIn.components) && msgIn.components[0] && Array.isArray(msgIn.components[0].components)
-      ? msgIn.components[0].components : [];
-    const buttons = rawButtons.slice(0, 5).map(b => {
-      const label = str(b && b.label, 80);
-      if (!label || !isUrl(b && b.url) || b.url.trim().length > 512) return null;
-      const btn = { type: 2, style: 5, label, url: b.url.trim() };
-      const em = b.emoji && typeof b.emoji === 'object' ? b.emoji : null;
-      if (em) {
-        const nm = typeof em.name === 'string' ? em.name.trim() : '';
-        if (typeof em.id === 'string' && /^\d{17,20}$/.test(em.id) && /^\w{2,32}$/.test(nm)) {
-          btn.emoji = { id: em.id, name: nm, animated: !!em.animated }; // emoji personnalisé du serveur
-        } else if (nm && nm.length <= 32 && /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3)/u.test(nm)) {
-          btn.emoji = { name: nm }; // emoji Unicode (drapeaux et touches comprises)
-        }
-      }
-      return btn;
-    }).filter(Boolean);
-    const components = buttons.length ? [{ type: 1, components: buttons }] : [];
-
-    const content = str(msgIn.content, 2000);
-    if (!content && !embeds.length) return J(400, { error: 'invalid', reason: 'Ajoute du texte ou un embed avant de publier.' });
-    // Format d'envoi : embed classique ou Components V2 (conteneur). En V2, le texte total est limité à 4 000 caractères.
-    const v2 = body.format === 'v2';
-    if (v2 && content.length + chars > 4000) return J(400, { error: 'invalid', reason: 'En Components V2, le texte total est limité à 4 000 caractères.' });
-
-    const channel = guild.channels.cache.get(String(body.channelId || ''));
-    if (!channel || !TEXT_CHANNEL_TYPES.includes(channel.type)) return J(400, { error: 'invalid', reason: 'Choisis un salon textuel de ce serveur.' });
-    const perms = guild.members.me ? channel.permissionsFor(guild.members.me) : null;
-    const need = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
-    if (embeds.length && !v2) need.push(PermissionFlagsBits.EmbedLinks);
-    if (!perms || !perms.has(need)) return J(403, { error: 'missing_permissions' });
-
-    // Mentions autorisées : calculées à partir du texte seul (les embeds ne mentionnent personne)
-    const roleIds = [...new Set([...content.matchAll(/<@&(\d{17,20})>/g)].map(m => m[1]))].filter(id => guild.roles.cache.has(id));
-    const wantsEveryone = /(^|\s)@(everyone|here)(?=\s|$|[.,!?;:])/.test(content);
-    const canPingAll = perms.has(PermissionFlagsBits.MentionEveryone);
-    const warnings = [];
-    if (wantsEveryone && !canPingAll) warnings.push('everyone');
-    if (roleIds.some(id => !guild.roles.cache.get(id).mentionable) && !canPingAll) warnings.push('roles');
-
-    ANN_SEND_LAST.set(lastKey, Date.now());
-    try {
-      const allowedMentions = { parse: wantsEveryone ? ['users', 'everyone'] : ['users'], roles: roleIds };
-      let outgoing;
-      if (v2) {
-        // Components V2 : le texte du dessus devient un TextDisplay, chaque embed un Container (barre colorée conservée),
-        // les boutons-liens passent dans une rangée sous le conteneur.
-        const { TextDisplayBuilder, ActionRowBuilder, ButtonBuilder, MessageFlags } = require('discord.js');
-        const { containerFromEmbed } = require('./componentsV2');
-        const top = [];
-        if (content) top.push(new TextDisplayBuilder().setContent(content));
-        for (const e of embeds) top.push(containerFromEmbed(e, { inlineFields: true }));
-        if (buttons.length) top.push(new ActionRowBuilder().addComponents(buttons.map(b => new ButtonBuilder(b))));
-        outgoing = { components: top, flags: MessageFlags.IsComponentsV2, allowedMentions };
-      } else {
-        outgoing = { content: content || undefined, embeds, components, allowedMentions };
-      }
-      const sent = await channel.send(outgoing);
-      console.log(`[WebDashboard] ${sess.user.username} a publié un message ${v2 ? 'Components V2' : 'embed'} sur ${guild.name} (#${channel.name})`);
-      return J(200, { ok: true, messageId: sent.id, warnings });
-    } catch (e) {
-      console.error('[WebDashboard] Publication d’embed impossible:', e.message);
-      return J(502, { error: 'send_failed', reason: 'Discord a refusé le message.' });
-    }
-  }
-
-  // ---------- Annonces programmées (même stockage que /planifier) ----------
-  // ---------- Image d'une annonce (envoyée depuis le PC) ----------
-  const annImg = p.match(/^\/api\/guilds\/(\d+)\/announcements\/([\w-]{1,40})\/image$/);
-  if (annImg) {
-    const [, guildId, annId] = annImg;
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    if (!client.guilds.cache.get(guildId)) return J(404, { error: 'bot_absent' });
-    const { getGuildBucket, setGuildBucket } = require('./config');
-    const { dossierPersistant } = require('./persistentPath');
-    const DIR = dossierPersistant('src/data/scheduled_images', 'scheduled_images');
-    const list = getGuildBucket(guildId, 'scheduled', []);
-    const entry = list.find(e => String(e.id) === annId);
-    if (!entry) return J(404, { error: 'not_found_announcement' });
-    const removeOld = keep => {
-      if (entry.imagePath && entry.imagePath !== keep && fs.existsSync(entry.imagePath)) {
-        try { fs.unlinkSync(entry.imagePath); } catch { }
-      }
-    };
-    if (req.method === 'GET') {
-      if (!entry.imagePath || !fs.existsSync(entry.imagePath)) return J(404, { error: 'image_not_found' });
-      const type = ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' })[path.extname(entry.imagePath).toLowerCase()];
-      if (!type) return J(404, { error: 'image_not_found' });
-      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', ...cors(ORIGIN) });
-      return res.end(fs.readFileSync(entry.imagePath));
-    }
-    if (req.method === 'POST') {
-      let buf;
-      try { buf = await readRaw(req, 8 * 1024 * 1024); } catch (e) {
-        if (e.message === 'trop gros') return J(413, { error: 'too_big' });
-        throw e;
-      }
-      const ext = sniffImage(buf);
-      if (!ext) return J(400, { error: 'invalid_image' });
-      fs.mkdirSync(DIR, { recursive: true });
-      const file = path.join(DIR, `${guildId}_${entry.id}_${Date.now()}.${ext}`);
-      fs.writeFileSync(file, buf);
-      removeOld(file);
-      entry.imagePath = file;
-      setGuildBucket(guildId, 'scheduled', list);
-      return J(200, { ok: true, hasImage: true });
-    }
-    if (req.method === 'DELETE') {
-      removeOld(null);
-      entry.imagePath = null;
-      setGuildBucket(guildId, 'scheduled', list);
-      return J(200, { ok: true, hasImage: false });
-    }
-    return J(405, { error: 'method' });
-  }
-
-  const ann = p.match(/^\/api\/guilds\/(\d+)\/announcements(?:\/([\w-]{1,40}))?$/);
-  if (ann) {
-    const [, guildId, annId] = ann;
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    const guild = client.guilds.cache.get(guildId);
-    if (!guild) return J(404, { error: 'bot_absent' });
-    const { getGuildBucket, setGuildBucket } = require('./config');
-    const MAX_ANNONCES = 20;
-    const REPEATS = { once: 0, day: 86400000, week: 604800000, month: 0 };
-    const list = getGuildBucket(guildId, 'scheduled', []);
-    const view = e => ({
-      id: String(e.id),
-      message: e.message || '',
-      channelId: String(e.channelId || ''),
-      nextRun: e.nextRun,
-      repeat: e.repeat || 'custom',
-      intervalMs: Number(e.intervalMs) || 0,
-      intervalValue: e.intervalValue ?? null,
-      intervalUnit: e.intervalUnit ?? null,
-      hasImage: !!e.imagePath,
-      paused: !!e.paused,
-      lastRun: e.lastRun || null
-    });
-    const validate = (body, isNew) => {
-      if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Données invalides.' };
-      const message = typeof body.message === 'string' ? body.message.trim() : '';
-      if (!message || message.length > 1900) return { error: 'Le message doit faire entre 1 et 1 900 caractères.' };
-      const channelId = String(body.channelId || '');
-      if (!guild.channels.cache.some(ch => ch.id === channelId && TEXT_CHANNEL_TYPES.includes(ch.type))) {
-        return { error: 'Choisis un salon textuel de ce serveur.' };
-      }
-      const nextRun = Number(body.nextRun);
-      if (!Number.isFinite(nextRun) || nextRun > Date.now() + 366 * 86400000) return { error: 'Date du premier envoi invalide.' };
-      if (isNew && nextRun < Date.now() - 60000) return { error: 'Le premier envoi doit être dans le futur.' };
-      const repeat = String(body.repeat || 'once');
-      if (!(repeat in REPEATS) && !(repeat === 'custom' && !isNew)) return { error: 'Répétition invalide.' };
-      return { data: {
-        message, channelId, nextRun: Math.round(nextRun), repeat,
-        intervalMs: REPEATS[repeat],
-        dayOfMonth: repeat === 'month' ? new Date(nextRun).getDate() : undefined,
-        paused: body.paused === true
-      } };
-    };
-    let body = null;
-    if (req.method === 'POST' || req.method === 'PUT') {
-      try { body = await readBody(req, 20000); } catch { return J(400, { error: 'invalid' }); }
-    }
-    if (!annId && req.method === 'GET') {
-      return J(200, { announcements: list.map(view).sort((a, b) => a.nextRun - b.nextRun), max: MAX_ANNONCES });
-    }
-    if (!annId && req.method === 'POST') {
-      if (list.length >= MAX_ANNONCES) return J(400, { error: 'invalid', reason: `${MAX_ANNONCES} annonces maximum.` });
-      const r = validate(body, true);
-      if (r.error) return J(400, { error: 'invalid', reason: r.error });
-      const entry = { id: `${Date.now()}`, ...r.data, imagePath: null, createdBy: sess.user.id, source: 'dashboard' };
-      if (entry.dayOfMonth === undefined) delete entry.dayOfMonth;
-      list.push(entry);
-      setGuildBucket(guildId, 'scheduled', list);
-      return J(201, { announcement: view(entry) });
-    }
-    const idx = list.findIndex(e => String(e.id) === annId);
-    if (idx < 0) return J(404, { error: 'not_found_announcement' });
-    if (req.method === 'PUT') {
-      const r = validate(body, false);
-      if (r.error) return J(400, { error: 'invalid', reason: r.error });
-      const old = list[idx];
-      // Une ancienne entrée /planifier garde son intervalle si on ne change pas la répétition
-      const keepLegacy = !old.repeat && body.repeat === 'custom';
-      if (body.repeat === 'custom' && !keepLegacy) return J(400, { error: 'invalid', reason: 'Répétition invalide.' });
-      const entry = { ...old, ...r.data };
-      if (keepLegacy) { delete entry.repeat; entry.intervalMs = old.intervalMs; }
-      if (entry.dayOfMonth === undefined) delete entry.dayOfMonth;
-      if (entry.nextRun < Date.now() - 60000) return J(400, { error: 'invalid', reason: 'Le prochain envoi doit être dans le futur.' });
-      list[idx] = entry;
-      setGuildBucket(guildId, 'scheduled', list);
-      return J(200, { announcement: view(entry) });
-    }
-    if (req.method === 'DELETE') {
-      const [removed] = list.splice(idx, 1);
-      if (removed?.imagePath && fs.existsSync(removed.imagePath)) { try { fs.unlinkSync(removed.imagePath); } catch { } }
-      setGuildBucket(guildId, 'scheduled', list);
-      return J(200, { ok: true });
-    }
-    return J(405, { error: 'method' });
-  }
-
-  const ts = p.match(/^\/api\/guilds\/(\d+)\/ticket-settings$/);
-  if (ts) {
-    const guildId = ts[1];
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    const guild = client.guilds.cache.get(guildId);
-    if (!guild) return J(404, { error: 'bot_absent' });
-    const cfg = obtenirConfigGuilde(guildId);
-    const { getTicketSettings, normalizeTicketSettings } = require('./ticketSettings');
-    if (req.method === 'GET') return J(200, { settings: getTicketSettings(cfg), logChannelId: String(cfg.ticket_channel_id || '') });
-    if (req.method === 'PUT') {
-      let body;
-      try { body = await readBody(req, 200000); } catch { return J(400, { error: 'invalid' }); }
-      const result = normalizeTicketSettings(body && body.settings, guild);
-      if (result.error) return J(400, { error: 'invalid', reason: result.error });
-      const logChannelId = typeof body.logChannelId === 'string' ? body.logChannelId.trim() : '';
-      if (logChannelId && !guild.channels.cache.some(ch => ch.id === logChannelId && TEXT_CHANNEL_TYPES.includes(ch.type))) {
-        return J(400, { error: 'invalid', reason: 'Le salon des transcriptions et logs doit être un salon textuel de ce serveur.' });
-      }
-      cfg.ticket_channel_id = logChannelId || null;
-      // Complète le pseudo des membres ajoutés à la blacklist (cache uniquement, sans appel réseau)
-      for (const entry of result.settings.blacklist) {
-        if (!entry.tag) {
-          const member = guild.members.cache.get(entry.id);
-          if (member) entry.tag = member.user.tag;
-        }
-      }
-      cfg.ticket_settings = result.settings;
-      persister('configuration');
-      console.log(`[WebDashboard] ${sess.user.username} a modifié les réglages des tickets sur ${guild.name}`);
-      return J(200, { ok: true, settings: result.settings, logChannelId: logChannelId });
-    }
-    return J(405, { error: 'method' });
-  }
-
-  const tp = p.match(/^\/api\/guilds\/(\d+)\/ticket-panels(?:\/([a-f0-9]{16}|\d{17,20})(?:\/(publish|image))?)?$/i);
-  const rules = p.match(/^\/api\/guilds\/(\d+)\/rules$/);
-  if (rules) {
-    const guildId = rules[1];
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    const guild = client.guilds.cache.get(guildId);
-    if (!guild) return J(404, { error: 'bot_absent' });
-    const cfg = obtenirConfigGuilde(guildId);
-    const reglement = require('./reglement');
-
-    if (req.method === 'GET') {
-      try {
-        return J(200, {
-          ...await reglement.lireReglementPourDashboard(guild, cfg),
-          delai: Number(cfg.rules_accept_delay) || 0,
-          salonId: String(cfg.rules_channel_id || ''),
-          roleIds: [cfg.member_role_id, cfg.member_role_id_2].filter(Boolean).map(String),
-        });
-      } catch (e) {
-        console.error('[WebDashboard] lecture du règlement :', e.message);
-        return J(500, { error: 'rules', reason: e.message });
-      }
-    }
-
-    if (req.method === 'PUT') {
-      let body;
-      try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-      if (!body || typeof body !== 'object' || Array.isArray(body)) return J(400, { error: 'invalid' });
-      const titre = typeof body.titre === 'string' ? body.titre.trim() : null;
-      const contenu = typeof body.contenu === 'string' ? body.contenu.trim() : null;
-      const couleur = typeof body.couleur === 'string' ? body.couleur : '';
-      const delai = body.delai;
-      const salonId = typeof body.salonId === 'string' ? body.salonId : '';
-      const roleIds = Array.isArray(body.roleIds)
-        ? [...new Set(body.roleIds.map(String).slice(0, 2))]
-        : [];
-      const textChannelIds = new Set(guild.channels.cache
-        .filter(channel => TEXT_CHANNEL_TYPES.includes(channel.type))
-        .map(channel => channel.id));
-      const roleIdsDisponibles = new Set(guild.roles.cache
-        .filter(role => role.id !== guild.id)
-        .map(role => role.id));
-      if (titre === null || titre.length > 256
-        || contenu === null || contenu.length < 30 || contenu.length > 3900
-        || !/^#[0-9a-f]{6}$/i.test(couleur)
-        || !Number.isInteger(delai) || delai < 0 || delai > 3600
-        || !textChannelIds.has(salonId)
-        || !roleIds.length
-        || roleIds.some(roleId => !roleIdsDisponibles.has(roleId))) {
-        return J(400, { error: 'invalid', reason: 'Vérifie le titre, le texte (30 à 3 900 caractères), la couleur, le délai (0 à 3 600 secondes), le salon et les rôles sélectionnés.' });
-      }
-
-      const titreEnregistre = titre || null;
-      const couleurEnregistree = parseInt(couleur.slice(1), 16);
-      try {
-        const ancienSalonId = String(cfg.rules_channel_id || '');
-        const result = ancienSalonId && ancienSalonId !== salonId
-          ? await reglement.déplacerReglementDepuisDashboard(guild, cfg, {
-              salonId,
-              titre: titreEnregistre || '📜 Règlement du serveur',
-              contenu,
-              couleur: couleurEnregistree,
-            })
-          : await reglement.mettreAJourReglementDepuisDashboard(guild, cfg, {
-              titre: titreEnregistre || '📜 Règlement du serveur',
-              contenu,
-              couleur: couleurEnregistree,
-            });
-        cfg.rules_title = titreEnregistre;
-        cfg.rules_content = contenu;
-        cfg.rules_color = couleurEnregistree;
-        cfg.rules_accept_delay = delai;
-        cfg.rules_channel_id = salonId || null;
-        cfg.member_role_id = roleIds[0] || null;
-        cfg.member_role_id_2 = roleIds[1] || null;
-        persister('configuration');
-        console.log(`[WebDashboard] ${sess.user.username} a personnalisé le règlement sur ${guild.name}`);
-        return J(200, { ok: true, ...result });
-      } catch (e) {
-        console.error('[WebDashboard] mise à jour du règlement :', e.message);
-        return J(500, { error: 'rules', reason: e.message });
-      }
-    }
-    return J(405, { error: 'method' });
-  }
-
-  if (tp) {
-    const [, guildId, panelId, action] = tp;
-    if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-    const guild = client.guilds.cache.get(guildId);
-    if (!guild) return J(404, { error: 'bot_absent' });
-    const cfg = obtenirConfigGuilde(guildId);
-    const { defaultPanel, createPanelId, normalizePanel } = require('./ticketPanels');
-    const { store, persist } = require('./data');
-    if (!cfg.ticket_panels || typeof cfg.ticket_panels !== 'object' || Array.isArray(cfg.ticket_panels)) cfg.ticket_panels = {};
-    if (!store.ticketForms[guildId]) store.ticketForms[guildId] = {};
-    const savePanel = (panel, preserveQuestions = false) => {
-      cfg.ticket_panels[panel.id] = panel;
-      if (!cfg.ticket_reasons) cfg.ticket_reasons = {};
-      if (!cfg.ticket_categories) cfg.ticket_categories = {};
-      if (!cfg.ticket_appearance) cfg.ticket_appearance = {};
-      if (!cfg.ticket_claim_enabled) cfg.ticket_claim_enabled = {};
-      cfg.ticket_reasons[panel.id] = panel.reasons;
-      cfg.ticket_categories[panel.id] = panel.categoryId || null;
-      cfg.ticket_appearance[panel.id] = {
-        title: panel.title,
-        description: panel.description,
-        color: parseInt(panel.color.slice(1), 16),
-        footerText: panel.footerText,
-        statusLine: panel.statusLine,
-        openTitle: panel.openTitle || undefined,
-        openDescription: panel.openDescription || undefined,
-        bannerImageFile: panel.bannerImageFile || undefined
-      };
-      cfg.ticket_claim_enabled[panel.id] = panel.claimEnabled;
-      if (!preserveQuestions) {
-        const formPrefix = `${panel.id}_`;
-        for (const key of Object.keys(store.ticketForms[guildId])) {
-          if (key.startsWith(formPrefix)) delete store.ticketForms[guildId][key];
-        }
-        if (panel.questions.length) {
-          for (const reason of panel.reasons) {
-            store.ticketForms[guildId][`${panel.id}_${reason.value}`] = panel.questions.map(question => ({ ...question }));
-          }
-        }
-      }
-      persist('configuration');
-      persist('ticketForms');
-    };
-    const legacyPanel = id => {
-      const reasons = cfg.ticket_reasons?.[id];
-      if (!/^\d{17,20}$/.test(id) || !Array.isArray(reasons) || !reasons.length) return null;
-      const appearance = cfg.ticket_appearance?.[id] || {};
-      const forms = store.ticketForms[guildId];
-      const reasonForms = reasons.map(reason => forms[`${id}_${reason.value}`] || []);
-      const questionsVary = reasonForms.some(form => JSON.stringify(form) !== JSON.stringify(reasonForms[0]));
-      const color = Number.isInteger(appearance.color) ? `#${appearance.color.toString(16).padStart(6, '0')}` : '#e8510d';
-      return {
-        ...defaultPanel(id),
-        id,
-        legacy: true,
-        questionsVary,
-        name: guild.channels.cache.get(id)?.name || `Panneau ${id.slice(-4)}`,
-        channelId: id,
-        categoryId: cfg.ticket_categories?.[id] || '',
-        layout: reasons.length === 1 ? 'button' : 'buttons',
-        title: appearance.title || 'Centre d’aide',
-        description: appearance.description || 'Une question, un souci ? L’équipe te répond ici.',
-        color,
-        footerText: appearance.footerText || '',
-        statusLine: appearance.statusLine || '',
-        openTitle: appearance.openTitle || '',
-        openDescription: appearance.openDescription || '',
-        bannerImageFile: appearance.bannerImageFile || null,
-        claimEnabled: !!cfg.ticket_claim_enabled?.[id],
-        logChannelId: cfg.ticket_channel_id || '',
-        reasons: reasons.map(reason => ({ ...reason })),
-        questions: questionsVary ? [] : reasonForms[0]
-      };
-    };
-    try {
-      if (!panelId && req.method === 'GET') {
-        const panels = Object.values(cfg.ticket_panels);
-        const storedIds = new Set(panels.map(panel => panel.id));
-        for (const id of Object.keys(cfg.ticket_reasons || {})) {
-          if (!storedIds.has(id)) {
-            const legacy = legacyPanel(id);
-            if (legacy) panels.push(legacy);
-          }
-        }
-        return J(200, { panels });
-      }
-      if (!panelId && req.method === 'POST') {
-        const legacyCount = Object.keys(cfg.ticket_reasons || {}).filter(id =>
-          !cfg.ticket_panels[id] && !!legacyPanel(id)
-        ).length;
-        if (Object.keys(cfg.ticket_panels).length + legacyCount >= 20) return J(400, { error: 'invalid', reason: '20 panneaux maximum.' });
-        let body;
-        try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-        if (!body || typeof body !== 'object' || Array.isArray(body) || !body.panel) return J(400, { error: 'invalid' });
-        const id = createPanelId();
-        const result = normalizePanel({ ...body.panel, id }, defaultPanel(id), guild);
-        if (result.error) return J(400, { error: 'invalid', reason: result.error });
-        savePanel(result.panel);
-        return J(201, { panel: result.panel });
-      }
-      const panel = cfg.ticket_panels[panelId] || legacyPanel(panelId);
-      if (!panel) return J(404, { error: 'panel_not_found' });
-      if (action === 'image') {
-        const storedImage = () => cfg.ticket_panels[panelId]?.bannerImageFile
-          || cfg.ticket_appearance?.[panelId]?.bannerImageFile
-          || null;
-        const imagePrefix = `${guildId}_${panelId}.`;
-        const removeImages = keepFilename => {
-          if (!fs.existsSync(TICKET_IMAGE_DIR)) return;
-          for (const file of fs.readdirSync(TICKET_IMAGE_DIR)) {
-            if (file !== keepFilename && file.startsWith(imagePrefix) && /\.(png|jpg|gif|webp)$/i.test(file)) {
-              fs.unlinkSync(path.join(TICKET_IMAGE_DIR, file));
-            }
-          }
-        };
-        if (req.method === 'GET') {
-          const filename = storedImage();
-          if (!filename || path.basename(filename) !== filename || !filename.startsWith(imagePrefix)) {
-            return J(404, { error: 'image_not_found' });
-          }
-          const imagePath = path.join(TICKET_IMAGE_DIR, filename);
-          if (!fs.existsSync(imagePath)) return J(404, { error: 'image_not_found' });
-          const ext = path.extname(filename).toLowerCase();
-          const contentType = ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' })[ext];
-          if (!contentType) return J(404, { error: 'image_not_found' });
-          res.writeHead(200, {
-            'Content-Type': contentType,
-            'Cache-Control': 'private, no-store',
-            'X-Content-Type-Options': 'nosniff',
-            ...cors(ORIGIN)
-          });
-          return res.end(fs.readFileSync(imagePath));
-        }
-        if (req.method === 'DELETE') {
-          removeImages();
-          if (cfg.ticket_panels[panelId]) delete cfg.ticket_panels[panelId].bannerImageFile;
-          if (cfg.ticket_appearance?.[panelId]) delete cfg.ticket_appearance[panelId].bannerImageFile;
-          persist('configuration');
-          return J(200, { ok: true, has: false });
-        }
-        if (req.method === 'POST') {
-          if (!premiumOk(sess.user.id)) return J(403, { error: 'premium' });
-          let buf;
-          try { buf = await readRaw(req, 8 * 1024 * 1024); } catch (e) {
-            if (e.message === 'trop gros') return J(413, { error: 'too_big' });
-            throw e;
-          }
-          const ext = sniffImage(buf);
-          if (!ext) return J(400, { error: 'invalid_image' });
-          fs.mkdirSync(TICKET_IMAGE_DIR, { recursive: true });
-          const filename = `${guildId}_${panelId}.${ext}`;
-          fs.writeFileSync(path.join(TICKET_IMAGE_DIR, filename), buf);
-          removeImages(filename);
-          if (!cfg.ticket_appearance) cfg.ticket_appearance = {};
-          cfg.ticket_appearance[panelId] = {
-            ...cfg.ticket_appearance[panelId],
-            bannerImageFile: filename
-          };
-          if (!cfg.ticket_panels[panelId]) cfg.ticket_panels[panelId] = panel;
-          cfg.ticket_panels[panelId].bannerImageFile = filename;
-          persist('configuration');
-          return J(200, { ok: true, has: true, filename, ext });
-        }
-        return J(405, { error: 'method' });
-      }
-      if (action === 'publish' && req.method === 'POST') {
-        const { panel: ready, error } = normalizePanel(panel, panel, guild, true);
-        if (error) return J(400, { error: 'invalid', reason: error });
-        const channel = guild.channels.cache.get(ready.channelId);
-        const messagePayload = require('../handlers/ticket').buildDashboardTicketPublishPayload(ready, guild);
-        let message = null;
-        if (ready.publishedMessageId && ready.publishedChannelId === channel.id) {
-          try { message = await channel.messages.fetch(ready.publishedMessageId); }
-          catch (e) { if (e.code !== 10008) throw e; }
-        }
-        if (!message && ready.legacy) {
-          const recent = await channel.messages.fetch({ limit: 100 });
-          message = recent.find(item => item.components.some(row =>
-            row.components.some(component => component.customId?.startsWith(`ticket_reason_${panelId}_`))
-          )) || null;
-        }
-        if (message) await message.edit(messagePayload);
-        else message = await channel.send(messagePayload);
-        ready.publishedChannelId = channel.id;
-        ready.publishedMessageId = message.id;
-        cfg.ticket_panels[panelId] = ready;
-        persist('configuration');
-        return J(200, { panel: ready });
-      }
-      if (action) return J(405, { error: 'method' });
-      if (req.method === 'PUT') {
-        let body;
-        try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-        if (!body || typeof body !== 'object' || Array.isArray(body) || !body.panel) return J(400, { error: 'invalid' });
-        const result = normalizePanel({ ...body.panel, id: panelId }, panel, guild);
-        if (result.error) return J(400, { error: 'invalid', reason: result.error });
-        if (result.panel.channelId !== panel.channelId) {
-          result.panel.publishedMessageId = null;
-          result.panel.publishedChannelId = null;
-        }
-        if (!body.preserveQuestions) result.panel.questionsVary = false;
-        savePanel(result.panel, body.preserveQuestions === true && panel.legacy === true);
-        return J(200, { panel: result.panel });
-      }
-      if (req.method === 'DELETE') {
-        if (panel.legacy && !panel.publishedMessageId) return J(400, { error: 'invalid', reason: 'Publie d’abord ce panneau pour pouvoir le supprimer.' });
-        if (panel.publishedMessageId && panel.publishedChannelId) {
-          const channel = guild.channels.cache.get(panel.publishedChannelId);
-          if (channel?.isTextBased()) {
-            let message = null;
-            try { message = await channel.messages.fetch(panel.publishedMessageId); }
-            catch (e) { if (e.code !== 10008) throw e; }
-            if (message) await message.delete();
-          }
-        }
-        delete cfg.ticket_panels[panelId];
-        const imageFilename = panel.bannerImageFile || cfg.ticket_appearance?.[panelId]?.bannerImageFile;
-        if (imageFilename && path.basename(imageFilename) === imageFilename
-          && imageFilename.startsWith(`${guildId}_${panelId}.`)
-          && /\.(png|jpg|gif|webp)$/i.test(imageFilename)) {
-          try { fs.unlinkSync(path.join(TICKET_IMAGE_DIR, imageFilename)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-        }
-        const formPrefix = `${panelId}_`;
-        for (const key of Object.keys(store.ticketForms[guildId])) {
-          if (key.startsWith(formPrefix)) delete store.ticketForms[guildId][key];
-        }
-        delete cfg.ticket_reasons?.[panelId];
-        delete cfg.ticket_categories?.[panelId];
-        delete cfg.ticket_appearance?.[panelId];
-        delete cfg.ticket_claim_enabled?.[panelId];
-        persist('configuration');
-        persist('ticketForms');
-        return J(200, { ok: true });
-      }
-      return J(405, { error: 'method' });
-    } catch (e) {
-      console.error('[WebDashboard] panneaux de tickets :', e.message);
-      return J(500, { error: 'ticket_panels', reason: e.message });
-    }
-  }
-
-  /* ---------- Staff : fiches, grades, équipes, organigramme, validations, journal, réglages ---------- */
-  const stm = p.match(/^\/api\/guilds\/(\d+)\/staff(\/[\w:%\/-]*)?$/);
-  if (stm) {
-    if (!sess.guilds.some(g => g.id === stm[1])) return J(403, { error: 'forbidden' });
-    const sGuild = client.guilds.cache.get(stm[1]);
-    if (!sGuild) return J(404, { error: 'bot_absent' });
-    const raw = (code, type, corps, nom) => { res.writeHead(code, { 'Content-Type': type, 'Content-Disposition': `attachment; filename="${nom}"`, ...cors(ORIGIN) }); res.end(corps); };
-    return require('./staffModule').handle({ client, guild: sGuild, sess, req, url, rest: stm[2] || '', J, raw, readBody });
-  }
-
-  /* ---------- Absences du staff (mêmes données que la commande /absence) ---------- */
-  const am = p.match(/^\/api\/guilds\/(\d+)\/absences(?:\/([\w-]+))?(?:\/(approve|refuse))?$/);
-  if (am) {
-    if (!sess.guilds.some(g => g.id === am[1])) return J(403, { error: 'forbidden' });
-    const aGuild = client.guilds.cache.get(am[1]);
-    if (!aGuild) return J(404, { error: 'bot_absent' });
-    const abs = require('../commands/absence');
-    try {
-      if (req.method === 'GET' && !am[2]) return J(200, { absences: abs.listerPourDashboard(aGuild) });
-      if (req.method === 'DELETE' && am[2] && !am[3]) {
-        const r = abs.annulerDepuisDashboard(client, aGuild, am[2], sess.user.id);
-        if (r.error) return J(404, { error: r.error });
-        console.log(`[WebDashboard] ${sess.user.username} a supprimé une absence sur ${aGuild.name}`);
-        return J(200, { ok: true });
-      }
-      if (req.method === 'POST' && am[2] && am[3]) {
-        const r = await abs.decideDepuisDashboard(client, aGuild, am[2], am[3] === 'approve', sess.user.id);
-        if (r.error) return J(404, { error: r.error });
-        console.log(`[WebDashboard] ${sess.user.username} a ${am[3] === 'approve' ? 'approuvé' : 'refusé'} une absence sur ${aGuild.name}`);
-        return J(200, { ok: true });
-      }
-      if (req.method === 'POST' && !am[2]) {
-        let b;
-        try { b = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-        const q = String(b.member || '').trim().slice(0, 60);
-        if (!q) return J(400, { error: 'invalid', reason: 'Membre manquant.' });
-        let mb = null;
-        if (/^\d{17,20}$/.test(q)) mb = aGuild.members.cache.get(q) || await aGuild.members.fetch(q).catch(() => null);
-        else {
-          const low = q.toLowerCase().replace(/^@/, '');
-          mb = aGuild.members.cache.find(x => x.displayName.toLowerCase() === low || x.user.username.toLowerCase() === low)
-            || (await aGuild.members.search({ query: low, limit: 1 }).catch(() => null))?.first() || null;
-        }
-        if (!mb || mb.user.bot) return J(404, { error: 'member_not_found', reason: 'Membre introuvable sur ce serveur.' });
-        const r = abs.ajouterDepuisDashboard(aGuild, { userId: mb.id, from: b.from, to: b.to, reason: String(b.reason || '').trim(), decidedBy: sess.user.id });
-        if (r.error) {
-          const msg = { invalid_date: 'Dates invalides.', end_before_start: 'La fin doit être après le début.', too_long: 'Une absence ne peut pas dépasser 1 an.', overlap: 'Ce membre a déjà une absence sur cette période.' }[r.error] || 'Erreur.';
-          return J(400, { error: r.error, reason: msg });
-        }
-        console.log(`[WebDashboard] ${sess.user.username} a ajouté une absence (${mb.user.username}) sur ${aGuild.name}`);
-        return J(200, { ok: true });
-      }
-      return J(405, { error: 'method' });
-    } catch (e) {
-      console.error('[WebDashboard] absences :', e.message);
-      return J(500, { error: 'absences' });
-    }
-  }
-
-  /* ---------- Calendriers (Avent, Halloween…) : Communauté › Calendriers ---------- */
-  const calm = p.match(/^\/api\/guilds\/(\d+)\/calendars(?:\/(themes)|\/(\d+)(?:\/(publish|stats|preview|open|refresh))?)?$/);
-  if (calm) {
-    if (!sess.guilds.some(g => g.id === calm[1])) return J(403, { error: 'forbidden' });
-    const cGuild = client.guilds.cache.get(calm[1]);
-    if (!cGuild) return J(404, { error: 'bot_absent' });
-    const cal = require('../commands/calendrier').dashboard;
-    const calId = calm[3], act = calm[4];
-    try {
-      if (calm[2] === 'themes' && req.method === 'GET') {
-        return J(200, { themes: Object.entries(cal.THEMES).map(([key, t]) => ({ key, label: t.label, name: t.nom, color: t.couleur, emojis: t.emojis, emoji: t.titre, description: t.description, announce: t.annonce, boxes: t.cases })), types: cal.TYPES_CASE, rewardTypes: cal.TYPES_RECOMPENSE, maxBoxes: cal.MAX_CASES });
-      }
-      if (!calId) {
-        if (req.method === 'GET') return J(200, { calendars: cal.liste(calm[1]) });
-        if (req.method === 'POST') {
-          let b; try { b = await readBody(req, 400000); } catch { return J(400, { error: 'invalid' }); }
-          const r = cal.creer(calm[1], b || {});
-          if (r.error) return J(400, { error: r.error, reason: r.reason });
-          console.log(`[WebDashboard] ${sess.user.username} a créé le calendrier « ${r.cal.name} » sur ${cGuild.name}`);
-          return J(200, { ok: true, calendar: cal.lire(calm[1], r.cal.id) });
-        }
-        return J(405, { error: 'method' });
-      }
-      if (!act) {
-        if (req.method === 'GET') { const c = cal.lire(calm[1], calId); return c ? J(200, { calendar: c }) : J(404, { error: 'not_found' }); }
-        if (req.method === 'PUT') {
-          let b; try { b = await readBody(req, 400000); } catch { return J(400, { error: 'invalid' }); }
-          const r = cal.modifier(calm[1], calId, b || {});
-          if (r.error === 'not_found') return J(404, { error: 'not_found' });
-          if (r.error) return J(400, { error: r.error, reason: r.reason });
-          await cal.rafraichir(client, calm[1], calId);
-          console.log(`[WebDashboard] ${sess.user.username} a modifié le calendrier « ${r.cal.name} » sur ${cGuild.name}`);
-          return J(200, { ok: true, calendar: r.cal });
-        }
-        if (req.method === 'DELETE') {
-          if (!cal.supprimer(calm[1], calId)) return J(404, { error: 'not_found' });
-          console.log(`[WebDashboard] ${sess.user.username} a supprimé un calendrier sur ${cGuild.name}`);
-          return J(200, { ok: true });
-        }
-        return J(405, { error: 'method' });
-      }
-      if (act === 'stats' && req.method === 'GET') { const c = cal.lire(calm[1], calId); return c ? J(200, { stats: c.stats }) : J(404, { error: 'not_found' }); }
-      if (act === 'preview' && req.method === 'GET') { const a = cal.apercu(calm[1], calId); return a ? J(200, a) : J(404, { error: 'not_found' }); }
-      if (act === 'publish' && req.method === 'POST') {
-        const r = await cal.publier(client, calm[1], calId);
-        if (r.error) return J(r.error === 'not_found' ? 404 : 400, { error: r.error, reason: r.reason });
-        console.log(`[WebDashboard] ${sess.user.username} a publié un calendrier sur ${cGuild.name}`);
-        return J(200, { ok: true, updated: !!r.updated });
-      }
-      if (act === 'refresh' && req.method === 'POST') { await cal.rafraichir(client, calm[1], calId); return J(200, { ok: true }); }
-      if (act === 'open' && req.method === 'POST') {
-        let b = {}; try { b = await readBody(req); } catch { /* corps facultatif */ }
-        const r = cal.ouvrirALaMain(calm[1], calId, typeof b?.boxId === 'string' ? b.boxId : null);
-        if (r.error) return J(r.error === 'not_found' ? 404 : 400, { error: r.error, reason: r.reason });
-        await cal.rafraichir(client, calm[1], calId);
-        return J(200, { ok: true, index: r.index + 1 });
-      }
-      return J(405, { error: 'method' });
-    } catch (e) {
-      console.error('[WebDashboard] calendriers :', e.message);
-      return J(500, { error: 'calendars' });
-    }
-  }
-
-  /* ---------- Incidents de signalement (/report) : dossiers, réglages, décisions ---------- */
-  const rpm = p.match(/^\/api\/guilds\/(\d+)\/reports(?:\/(settings|batch))?$/);
-  if (rpm) {
-    if (!sess.guilds.some(g => g.id === rpm[1])) return J(403, { error: 'forbidden' });
-    const rGuild = client.guilds.cache.get(rpm[1]);
-    if (!rGuild) return J(404, { error: 'bot_absent' });
-    const rep = require('./reports');
-    try {
-      if (req.method === 'GET' && !rpm[2]) {
-        const cfg = obtenirConfigGuilde(rGuild.id);
-        const status = ['open', 'resolved', 'dismissed'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : '';
-        const d = rep.dossiers(rGuild, { status, q: (url.searchParams.get('q') || '').slice(0, 80) });
-        return J(200, {
-          enabled: !!cfg.signalement_enabled,
-          channel: cfg.signalement_channel_id || '',
-          settings: rep.reglages(rGuild.id),
-          stats: d.stats,
-          dossiers: d.dossiers
-        });
-      }
-      if (req.method === 'PUT' && rpm[2] === 'settings') {
-        let b;
-        try { b = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-        const r = rep.majReglages(rGuild.id, b || {});
-        if (r.error) return J(400, r);
-        console.log(`[WebDashboard] ${sess.user.username} a modifié les réglages de signalement sur ${rGuild.name}`);
-        return J(200, r);
-      }
-      if (req.method === 'POST' && rpm[2] === 'batch') {
-        let b;
-        try { b = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-        const ids = Array.isArray(b.ids) ? b.ids.map(String).slice(0, 500) : [];
-        if (!ids.length) return J(400, { error: 'invalid', reason: 'Aucun signalement sélectionné.' });
-        const r = rep.decider(rGuild.id, ids, b.action, { id: sess.user.id, name: sess.user.username });
-        if (r.error === 'invalid') return J(400, r);
-        if (r.error) return J(404, r);
-        require('./reportNotify').notifierSignaleurs(rGuild, b.action, r.decided).catch(() => {});
-        return J(200, r);
-      }
-      return J(405, { error: 'method' });
-    } catch (e) {
-      console.error('[WebDashboard] reports :', e.message);
-      return J(500, { error: 'reports' });
-    }
-  }
-
-  /* ---------- Modération (À traiter, Infractions, Sanctions, Staff, Surveillance, Conflits) ---------- */
-  const modm = p.match(/^\/api\/guilds\/(\d+)\/mod\/(queue|infractions|sanctions|staff|watchlist|conflicts|punish)(?:\/([\w.%-]+))?(?:\/(resolve|dismiss|revoke))?$/);
-  if (modm) {
-    if (!sess.guilds.some(g => g.id === modm[1])) return J(403, { error: 'forbidden' });
-    const mGuild = client.guilds.cache.get(modm[1]);
-    if (!mGuild) return J(404, { error: 'bot_absent' });
-    let mBody = {};
-    if (req.method === 'POST' || req.method === 'PUT') { try { mBody = await readBody(req); } catch { return J(400, { error: 'invalid' }); } }
-    try {
-      const r = await require('./modApi').handle({ guild: mGuild, user: sess.user, method: req.method, section: modm[2], sub: modm[3], action: modm[4], query: url.searchParams, body: mBody });
-      if (r.code === 200 && req.method !== 'GET') console.log(`[WebDashboard] ${sess.user.username} : modération/${modm[2]}${modm[3] ? '/' + modm[3] : ''} (${req.method}) sur ${mGuild.name}`);
-      return J(r.code, r.body);
-    } catch (e) {
-      console.error('[WebDashboard] modération :', e.message);
-      return J(500, { error: 'mod' });
-    }
-  }
-
-  /* ---------- Radar : journal des décisions de protection ---------- */
-  const radm = p.match(/^\/api\/guilds\/(\d+)\/radar$/);
-  if (radm) {
-    if (!sess.guilds.some(g => g.id === radm[1])) return J(403, { error: 'forbidden' });
-    if (!client.guilds.cache.has(radm[1])) return J(404, { error: 'bot_absent' });
-    if (req.method !== 'GET') return J(405, { error: 'method' });
-    return J(200, require('./radarLog').resume(radm[1], url.searchParams.get('range') === '7d' ? '7d' : '24h'));
-  }
-
-  /* ---------- Captcha : création des rôles / publication du panneau ---------- */
-  const capm = p.match(/^\/api\/guilds\/(\d+)\/captcha\/(setup-roles|publish)$/);
-  if (capm) {
-    if (!sess.guilds.some(g => g.id === capm[1])) return J(403, { error: 'forbidden' });
-    const cGuild = client.guilds.cache.get(capm[1]);
-    if (!cGuild) return J(404, { error: 'bot_absent' });
-    if (req.method !== 'POST') return J(405, { error: 'method' });
-    try {
-      const cm = require('./captchaSetup');
-      const r = capm[2] === 'publish' ? await cm.publish(cGuild, sess.user) : await cm.setupRoles(cGuild, sess.user);
-      if (r.code === 200) console.log(`[WebDashboard] ${sess.user.username} : captcha/${capm[2]} sur ${cGuild.name}`);
-      return J(r.code, r.body);
-    } catch (e) {
-      console.error('[WebDashboard] captcha :', e.message);
-      return J(500, { error: 'captcha' });
-    }
-  }
-
-  /* ---------- Sanctions : préparation de la quarantaine (rôle + salons en lecture seule) ---------- */
-  const qm = p.match(/^\/api\/guilds\/(\d+)\/discipline\/quarantine-setup$/);
-  if (qm) {
-    if (!sess.guilds.some(g => g.id === qm[1])) return J(403, { error: 'forbidden' });
-    const qGuild = client.guilds.cache.get(qm[1]);
-    if (!qGuild) return J(404, { error: 'bot_absent' });
-    if (req.method !== 'POST') return J(405, { error: 'method' });
-    try {
-      const r = await require('./discipline').preparerQuarantaine(qGuild, sess.user);
-      if (r.code === 200) console.log(`[WebDashboard] ${sess.user.username} : quarantaine préparée sur ${qGuild.name}`);
-      return J(r.code, r.body);
-    } catch (e) {
-      console.error('[WebDashboard] quarantaine :', e.message);
-      return J(500, { error: 'quarantine' });
-    }
-  }
-
-  const m = p.match(/^\/api\/guilds\/(\d+)(?:\/(meta)|\/modules\/(\w+)|\/preview\/(welcome|goodbye)|\/card-bg\/(welcome|goodbye)|\/card-banner\/(welcome|goodbye)|\/(activity)|\/honeypot\/(generate|regenerate|refresh)|\/honeypot-media\/(banner|thumbnail))?$/);
-  if (!m) return J(404, { error: 'not_found' });
-  const [, guildId, isMeta, modId, previewKind, bgKind, bannerKind, isActivity, hpAction, hpMediaKind] = m;
-  if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
-  const guild = client.guilds.cache.get(guildId);
-  if (!guild) return J(404, { error: 'bot_absent' });
-
-  if (hpMediaKind) {
-    const member = await guild.members.fetch(sess.user.id).catch(() => null);
-    if (!member || (!member.permissions.has(ADMIN) && !member.permissions.has(MANAGE_GUILD))) {
-      return J(403, { error: 'forbidden' });
-    }
-    const cfg = obtenirConfigGuilde(guildId);
-    const prefix = `${guildId}_honeypot_${hpMediaKind}.`;
-    const mediaFiles = () => fs.existsSync(HONEYPOT_MEDIA_DIR)
-      ? fs.readdirSync(HONEYPOT_MEDIA_DIR)
-        .filter(file => file.startsWith(prefix) && /\.(png|jpe?g|gif|webp|mp4)$/i.test(file))
-        .sort((a, b) => fs.statSync(path.join(HONEYPOT_MEDIA_DIR, b)).mtimeMs - fs.statSync(path.join(HONEYPOT_MEDIA_DIR, a)).mtimeMs)
-      : [];
-    const imageFiles = () => mediaFiles().filter(file => !/\.mp4$/i.test(file));
-    const removeImages = keep => {
-      for (const file of mediaFiles()) {
-        if (file !== keep) fs.unlinkSync(path.join(HONEYPOT_MEDIA_DIR, file));
-      }
-    };
-    const refreshMessage = async () => {
-      if (cfg.honeypot_channel_id) {
-        await require('../handlers/protection').dashboardHoneypotAction(guild, cfg, 'refresh', sess.user.username);
-      }
-    };
-    if (req.method === 'GET') {
-      const filename = imageFiles()[0] || null;
-      return J(200, {
-        has: !!filename,
-        ext: filename ? path.extname(filename).slice(1).toLowerCase() : null,
-        premium: premiumOk(sess.user.id)
-      });
-    }
-    if (req.method === 'POST') {
-      if (!premiumOk(sess.user.id)) return J(403, { error: 'premium' });
-      try {
-        let buf;
-        try { buf = await readRaw(req, 8 * 1024 * 1024); } catch (e) {
-          if (e.message === 'trop gros') return J(413, { error: 'too_big' });
-          throw e;
-        }
-        const ext = sniffImage(buf);
-        if (!ext) return J(400, { error: 'invalid_image' });
-        fs.mkdirSync(HONEYPOT_MEDIA_DIR, { recursive: true });
-        const filename = `${prefix}${ext}`;
-        fs.writeFileSync(path.join(HONEYPOT_MEDIA_DIR, filename), buf);
-        removeImages(filename);
-        await refreshMessage();
-        console.log(`[WebDashboard] ${sess.user.username} a changé l’image HoneyPot (${hpMediaKind}) sur ${guild.name}`);
-        return J(200, { ok: true, has: true, ext });
-      } catch (e) {
-        console.error(`[WebDashboard] image HoneyPot (${hpMediaKind}) :`, e.message);
-        return J(500, { error: 'honeypot_media', reason: e.message });
-      }
-    }
-    if (req.method === 'DELETE') {
-      try {
-        removeImages();
-        await refreshMessage();
-        return J(200, { ok: true, has: false });
-      } catch (e) {
-        console.error(`[WebDashboard] retrait image HoneyPot (${hpMediaKind}) :`, e.message);
-        return J(500, { error: 'honeypot_media', reason: e.message });
-      }
-    }
-    return J(405, { error: 'method' });
-  }
-
-  if (hpAction) {
-    if (req.method !== 'POST') return J(405, { error: 'method' });
-    const member = await guild.members.fetch(sess.user.id).catch(() => null);
-    if (!member || (!member.permissions.has(ADMIN) && !member.permissions.has(MANAGE_GUILD))) {
-      return J(403, { error: 'forbidden' });
-    }
-    try {
-      const cfg = obtenirConfigGuilde(guildId);
-      const result = await require('../handlers/protection').dashboardHoneypotAction(
-        guild, cfg, hpAction, sess.user.username
-      );
-      return J(200, { ok: true, ...result });
-    } catch (e) {
-      if (e.code === 'HONEYPOT_EXISTS') return J(409, { error: 'already_exists', channelId: e.channelId });
-      if (e.code === 'HONEYPOT_NOT_FOUND') return J(404, { error: 'honeypot_not_found' });
-      console.error('[WebDashboard] HoneyPot :', e.message);
-      return J(500, { error: 'honeypot', reason: e.message });
-    }
-  }
-
-  /* ---------- Image de fond des cartes (même dossier que le bouton « 🖼️ Image de fond » du bot) ---------- */
-  if (bgKind) {
-    const ge = require('./welcomeCard'), fs = require('fs'), path = require('path');
-    const removeBg = () => { for (const ext of ge.CARD_BG_EXTS) { const f = path.join(ge.CARD_BG_DIR, `${guildId}_${bgKind}.${ext}`); if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch { /* ignoré */ } } } };
-    if (req.method === 'GET') { const bg = ge.findCardBackground(guildId, bgKind); return J(200, { has: !!bg, ext: bg ? bg.ext : null }); }
-    if (req.method === 'POST') {
-      if (!premiumOk(sess.user.id)) return J(403, { error: 'premium' });
-      if (url.searchParams.get('remove')) { removeBg(); return J(200, { ok: true, has: false }); }
-      let buf;
-      try { buf = await readRaw(req, 8 * 1024 * 1024); } catch { return J(413, { error: 'too_big' }); }
-      const ext = sniffImage(buf);
-      if (!ext) return J(400, { error: 'invalid_image' });
-      fs.mkdirSync(ge.CARD_BG_DIR, { recursive: true });
-      removeBg();
-      fs.writeFileSync(path.join(ge.CARD_BG_DIR, `${guildId}_${bgKind}.${ext}`), buf);
-      console.log(`[WebDashboard] ${sess.user.username} a changé l'image de fond (${bgKind}) sur ${guild.name}`);
-      return J(200, { ok: true, has: true, ext });
-    }
-    return J(405, { error: 'method' });
-  }
-
-  /* ---------- Bannière des messages de bienvenue / d'au revoir (grande image en bas du message) ---------- */
-  if (bannerKind) {
-    const fs = require('fs'), path = require('path');
-    const { dossierPersistant } = require('./persistentPath');
-    const dir = dossierPersistant(bannerKind === 'goodbye' ? 'goodbye_images' : 'welcome_images');
-    const EXTS = ['gif', 'png', 'jpg', 'jpeg', 'webp'];
-    const find = () => { for (const ext of EXTS) { const filePath = path.join(dir, `${guildId}.${ext}`); if (fs.existsSync(filePath)) return { filePath, ext }; } return null; };
-    const removeBanner = () => { for (const ext of EXTS) { const f = path.join(dir, `${guildId}.${ext}`); if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch { /* ignoré */ } } } };
-    if (req.method === 'GET') {
-      const found = find();
-      if (url.searchParams.get('img')) {
-        if (!found) return J(404, { error: 'not_found' });
-        const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[found.ext];
-        res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store', ...cors(ORIGIN) });
-        return res.end(fs.readFileSync(found.filePath));
-      }
-      return J(200, { has: !!found, ext: found ? found.ext : null });
-    }
-    if (req.method === 'POST') {
-      if (!premiumOk(sess.user.id)) return J(403, { error: 'premium' });
-      if (url.searchParams.get('remove')) { removeBanner(); return J(200, { ok: true, has: false }); }
-      let buf;
-      try { buf = await readRaw(req, 8 * 1024 * 1024); } catch { return J(413, { error: 'too_big' }); }
-      const ext = sniffImage(buf);
-      if (!ext) return J(400, { error: 'invalid_image' });
-      fs.mkdirSync(dir, { recursive: true });
-      removeBanner();
-      fs.writeFileSync(path.join(dir, `${guildId}.${ext}`), buf);
-      console.log(`[WebDashboard] ${sess.user.username} a changé la bannière (${bannerKind}) sur ${guild.name}`);
-      return J(200, { ok: true, has: true, ext });
-    }
-    return J(405, { error: 'method' });
-  }
-
-  /* ---------- Graphiques d'activité (messages, vocal, arrivées/départs, heures, salons, membres) ---------- */
-  if (isActivity) {
-    if (req.method !== 'GET') return J(405, { error: 'method' });
-    try {
-      const stats = require('./activityStats');
-      const wanted = Number(url.searchParams.get('days'));
-      const days = [7, 14, 30].includes(wanted) ? wanted : 7;
-      const sum = stats.summarize(guildId, days), ser = stats.dailySeries(guildId, days);
-      const topUsers = await Promise.all(sum.topUsers.slice(0, 5).map(async ([id, n]) => {
-        const mb = guild.members.cache.get(id) || await guild.members.fetch(id).catch(() => null);
-        return { name: mb ? mb.displayName : 'Ancien membre', count: n };
-      }));
-      return J(200, {
-        days, tz: stats.TZ, keys: ser.keys, messages: ser.messages, voice: ser.voice, joins: ser.joins, leaves: ser.leaves,
-        hours: sum.hours, peakHour: sum.peakHour,
-        totals: { messages: sum.total, avg: Math.round(sum.avg * 10) / 10, activeUsers: sum.activeUsers, activeDays: sum.activeDays, voiceMinutes: Math.round(sum.voiceMinutes), joins: sum.joins, leaves: sum.leaves },
-        topChannels: sum.topChannels.slice(0, 5).map(([id, n]) => ({ name: guild.channels.cache.get(id)?.name || 'salon supprimé', count: n })),
-        topUsers
-      });
-    } catch (e) {
-      console.error('[WebDashboard] activité :', e.message);
-      return J(500, { error: 'activity' });
-    }
-  }
-
-  /* ---------- Aperçu en direct : rend la carte avec les valeurs du formulaire NON enregistrées ---------- */
-  if (previewKind && req.method === 'POST') {
-    const now = Date.now(), last = previewBusy.get(sess.user.id) || 0;
-    if (last === -1 || now - last < 250) return J(429, { error: 'busy' }); // un seul rendu à la fois par utilisateur
-    previewBusy.set(sess.user.id, -1);
-    try {
-      let body;
-      try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-      const mod = MODULES.find(x => x.id === `${previewKind}card`);
-      if (!mod) return J(404, { error: 'module' });
-      const allowPremium = premiumOk(sess.user.id);
-      const saved = obtenirConfigGuilde(guildId)[`${previewKind}_card`] || {};
-      const draft = { [`${previewKind}_card`]: JSON.parse(JSON.stringify(saved)) };
-      const vctx = { guild, roleProblem: () => null, executor: null, chanIds: new Set(), catIds: new Set() };
-      for (const f of mod.fields) {
-        if (!(f.key in body) || (f.premium && !allowPremium)) continue; // verrouillé : on garde la valeur enregistrée
-        const r = checkField(f, body[f.key], getPath(draft, f.key), vctx);
-        if (r.err) continue; // valeur invalide en cours de saisie : on l'ignore pour l'aperçu
-        if ((f.emptyDelete && r.value === '') || (f.type === 'bool' && f.delWhen !== undefined && r.value === f.delWhen)) delPath(draft, f.key);
-        else setPath(draft, f.key, r.value);
-      }
-      const { renderWelcomeCard } = require('./welcomeCard');
-      const u = sess.user, uid = BigInt(u.id);
-      const avatarUrl = u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=256` : `https://cdn.discordapp.com/embed/avatars/${Number((uid >> 22n) % 6n)}.png`;
-      const buf = await renderWelcomeCard({
-        guildId, kind: previewKind, username: u.username, avatarUrl, serverName: guild.name, memberCount: guild.memberCount,
-        card: draft[`${previewKind}_card`] || {},
-        createdTs: Number((uid >> 22n) + 1420070400000n), joinedTs: Date.now() - 30 * 86400000
-      });
-      res.writeHead(200, { 'Content-Type': 'image/png', ...cors(ORIGIN) });
-      return res.end(buf);
-    } catch (e) {
-      console.error('[WebDashboard] aperçu en direct :', e.message);
-      return J(500, { error: 'preview' });
-    } finally {
-      previewBusy.set(sess.user.id, Date.now());
-      if (previewBusy.size > 500) for (const [k, v] of previewBusy) if (v !== -1 && Date.now() - v > 60000) previewBusy.delete(k);
-    }
-  }
-
-  if (previewKind && req.method === 'GET') {
-    try {
-      const { renderWelcomeCard } = require('./welcomeCard');
-      const u = sess.user, uid = BigInt(u.id);
-      const avatarUrl = u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=256` : `https://cdn.discordapp.com/embed/avatars/${Number((uid >> 22n) % 6n)}.png`;
-      const buf = await renderWelcomeCard({
-        guildId, kind: previewKind, username: u.username, avatarUrl, serverName: guild.name, memberCount: guild.memberCount,
-        card: obtenirConfigGuilde(guildId)[`${previewKind}_card`] || {},
-        createdTs: Number((uid >> 22n) + 1420070400000n), joinedTs: Date.now() - 30 * 86400000
-      });
-      res.writeHead(200, { 'Content-Type': 'image/png', ...cors(ORIGIN) });
-      return res.end(buf);
-    } catch (e) {
-      console.error('[WebDashboard] aperçu carte :', e.message);
-      return J(500, { error: 'preview' });
-    }
-  }
-
-  if (!isMeta && !modId && req.method === 'GET') {
-    const modules = MODULES.filter(mod => !mod.internal).map(mod => {
-      const v = readValues(mod, guildId);
-      return { id: mod.id, name: mod.name, group: mod.group, desc: mod.desc, enabled: mod.toggle ? !!v[mod.toggle] : null };
-    });
-    return J(200, { id: guild.id, name: guild.name, icon: guild.icon, members: guild.memberCount, channels: guild.channels.cache.size, roles: guild.roles.cache.size, modules });
-  }
-
-  if (isMeta && req.method === 'GET') {
-    const { roleProblem } = require('../commands/roleMenu');
-    const byName = (a, b) => a.name.localeCompare(b.name);
-    return J(200, {
-      premium: premiumOk(sess.user.id),
-      channels: guild.channels.cache.filter(c => TEXT_CHANNEL_TYPES.includes(c.type)).map(c => ({ id: c.id, name: c.name })).sort(byName),
-      categories: guild.channels.cache.filter(c => c.type === CATEGORY_TYPE).map(c => ({ id: c.id, name: c.name })).sort(byName),
-      roles: guild.roles.cache.filter(r => r.id !== guild.id).map(r => ({ id: r.id, name: r.name, ok: !roleProblem(guild, r) })).sort(byName),
-      emojis: guild.emojis.cache.filter(e => e.available !== false).map(e => ({ id: e.id, name: e.name, animated: !!e.animated })).sort(byName)
-    });
-  }
-
-  if (modId) {
-    const mod = MODULES.find(x => x.id === modId);
-    if (!mod) return J(404, { error: 'module' });
-
-    if (req.method === 'GET') {
-      return J(200, { module: { id: mod.id, name: mod.name, desc: mod.desc, preview: mod.preview || null, fields: mod.fields.filter(f => !f.hidden).map(publicField) }, values: readValues(mod, guildId), premium: premiumOk(sess.user.id), ...(mod.extra ? mod.extra(guildId) : {}) });
-    }
-
-    if (req.method === 'PUT') {
-      let body;
-      try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-      const { roleProblem } = require('../commands/roleMenu');
-      const executor = await guild.members.fetch(sess.user.id).catch(() => null);
-      const vctx = {
-        guild, roleProblem, executor,
-        chanIds: new Set(guild.channels.cache.filter(c => TEXT_CHANNEL_TYPES.includes(c.type)).map(c => c.id)),
-        catIds: new Set(guild.channels.cache.filter(c => c.type === CATEGORY_TYPE).map(c => c.id))
-      };
-      const allowPremium = premiumOk(sess.user.id);
-      const current = readValues(mod, guildId);
-      const src = source(mod, guildId);
-      const staged = [];
-      for (const f of mod.fields) {
-        if (!(f.key in body)) continue;
-        if (JSON.stringify(body[f.key]) === JSON.stringify(current[f.key])) continue; // inchangé : on n'écrit rien
-        if (f.premium && !allowPremium) return J(403, { error: 'premium', field: f.key });
-        const r = checkField(f, body[f.key], getPath(src, f.key), vctx);
-        if (r.err) return J(400, { error: 'invalid', field: f.key, label: f.label, reason: r.err });
-        staged.push([f, r.value]);
-      }
-      if (mod.check) {
-        const next = { ...current };
-        for (const [f, v] of staged) next[f.key] = f.type === 'color' ? '#' + v.toString(16).padStart(6, '0') : (v === null ? '' : v);
-        const problem = mod.check(next);
-        if (problem) return J(400, { error: 'invalid', reason: problem });
-      }
-      const chgLog = require('./protectionChangeLog');
-      const chgBefore = chgLog.snapshotConfig(guildId);
-      const prevValues = JSON.parse(JSON.stringify(current));
-      const dest = target(mod, guildId);
-      for (const [f, v] of staged) {
-        if ((f.emptyDelete && v === '') || (f.type === 'bool' && f.delWhen !== undefined && v === f.delWhen)) delPath(dest, f.key);
-        else setPath(dest, f.key, v);
-        if (f.after) f.after(dest, v);
-      }
-      if (mod.id === 'automod' && staged.some(([f]) => f.type.startsWith('am'))) AM.syncFlags(dest);
-      if (mod.id === 'security' && staged.some(([f]) => f.key === 'security_antinuke')) SEC.syncFlags(dest);
-      if (mod.preview) { const ck = `${mod.preview}_card`; if (dest[ck] && !Object.keys(dest[ck]).length) delete dest[ck]; }
-      await commit(mod, guildId);
-      // Journal de protection : même message que /protect-settings, avec « (activé sur le site) » / « (désactivé sur le site) » à la fin.
-      if (mod.group === 'Protection' || mod.id === 'automod') {
-        try {
-          const extras = [];
-          const nowValues = readValues(mod, guildId);
-          const tracked = chgLog.TRACKED;
-          for (const [f] of staged) {
-            if (f.type !== 'bool' || tracked[f.key]) continue;
-            if (!!prevValues[f.key] !== !!nowValues[f.key]) extras.push({ on: !!nowValues[f.key], p: `l'option **${String(f.label).replace(/\*/g, '')}**` });
-          }
-          if (mod.id === 'automod') {
-            const names = new Map((Array.isArray(body.automod_rules) ? body.automod_rules : []).map(r => [r && r.id, r && r.name]));
-            const was = new Map((prevValues.automod_rules || []).map(r => [r.id, !!r.enabled]));
-            for (const r of (nowValues.automod_rules || [])) {
-              if (was.has(r.id) && was.get(r.id) !== !!r.enabled) extras.push({ on: !!r.enabled, p: `la règle d'automodération **${String(r.name || names.get(r.id) || r.id).replace(/\*/g, '')}**` });
-            }
-            for (const [k, label] of [['automod_smart', 'l\'**Automod intelligent**'], ['automod_links', 'le **Filtre de liens**'], ['automod_newmembers', 'la surveillance des **Nouveaux membres**'], ['automod_ratelimit', 'la **Limite de publication**']]) {
-              const a = !!(prevValues[k] && prevValues[k].enabled), b = !!(nowValues[k] && nowValues[k].enabled);
-              if (a !== b) extras.push({ on: b, p: label });
-            }
-          }
-          if (mod.id === 'security') {
-            const a = !!(prevValues.security_antinuke && prevValues.security_antinuke.enabled), b = !!(nowValues.security_antinuke && nowValues.security_antinuke.enabled);
-            if (a !== b) extras.push({ on: b, p: 'l\'**Anti-Nuke** (CoreLab Security)' });
-          }
-          await chgLog.logDashboardChange(guild, sess.user, chgBefore, extras);
-        } catch (e) { console.error('[WebDashboard] journal de protection :', e.message); }
-      }
-      // Le message d'explication du salon photos cite l'emoji, le seuil et le salon : on le met à jour s'il est publié.
-      if (mod.id === 'starboard' && staged.some(([f]) => ['starboard_emoji_raw', 'starboard_threshold', 'starboard_channel_id'].includes(f.key))) {
-        try { const c = obtenirConfigGuilde(guildId); if (c.photo_channel_id && c.starboard_notice_message_id) require('../handlers/starboard').publishNotice(guild).catch(() => { }); } catch { /* facultatif */ }
-      }
-      console.log(`[WebDashboard] ${sess.user.username} a modifié « ${mod.id} » sur ${guild.name} (${staged.length} réglage(s))`);
-      return J(200, { ok: true, values: readValues(mod, guildId) });
-    }
-  }
-  return J(405, { error: 'method' });
-}
