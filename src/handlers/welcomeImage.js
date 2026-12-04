@@ -104,10 +104,10 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
     container.addSeparatorComponents(separator());
 
     // Bannière personnalisée du serveur : juste sous le titre
-    let attachment = null;
+    const attachments = [];
     if (found) {
         const bannerName = `welcome.${found.ext}`;
-        attachment = new AttachmentBuilder(found.filePath, { name: bannerName });
+        attachments.push(new AttachmentBuilder(found.filePath, { name: bannerName }));
         container.addMediaGalleryComponents(
             new MediaGalleryBuilder().addItems(
                 new MediaGalleryItemBuilder().setURL(`attachment://${bannerName}`)
@@ -137,10 +137,10 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
         for (const row of rows) container.addActionRowComponents(row);
     }
 
-    // Grande image en bas : image personnalisée du serveur, sinon carte générée par le bot
-    if (!found && cardBuffer) {
+    // Carte générée par le bot : affichée sous la bannière personnalisée (si elle existe) ou seule sinon
+    if (cardBuffer) {
         const fileName = `welcome_${Date.now().toString(36)}.png`;
-        attachment = new AttachmentBuilder(cardBuffer, { name: fileName });
+        attachments.push(new AttachmentBuilder(cardBuffer, { name: fileName }));
         container.addSeparatorComponents(separator());
         container.addMediaGalleryComponents(
             new MediaGalleryBuilder().addItems(
@@ -156,7 +156,7 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
         container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${footer.trim().replace(/\s*\n+\s*/g, ' ').slice(0, 200)}`));
     }
 
-    return { container, attachment };
+    return { container, attachments };
 }
 
 // ────────────────────────────────────────────────
@@ -228,7 +228,8 @@ function registerWelcomeImageHandler(client) {
 
             // Pas d'image perso → carte de bienvenue générée par le bot (avatar, n° de membre, ancienneté du compte)
             let cardBuffer = null;
-            if (cfg.welcome_appearance?.cardStyle === 'classique' || !findWelcomeImageFile(member.guild.id)) {
+            {
+                const hasBanner = !!findWelcomeImageFile(member.guild.id) && cfg.welcome_appearance?.cardStyle !== 'classique';
                 cardBuffer = await renderWelcomeCard({
                     guildId: member.guild.id,
                     kind: 'welcome',
@@ -236,19 +237,19 @@ function registerWelcomeImageHandler(client) {
                     avatarUrl: member.displayAvatarURL({ extension: 'png', size: 256 }),
                     serverName: member.guild.name,
                     memberCount: cfg.welcome_appearance?.showMemberCount === false ? undefined : member.guild.memberCount,
-                    card: cfg.welcome_card,
+                    card: hasBanner ? { ...(cfg.welcome_card || {}), hideAvatar: true } : cfg.welcome_card,
                     createdTs: member.user.createdTimestamp
                 }).catch(e => { console.error('Carte de bienvenue impossible :', e.message); return null; });
             }
-            const { container, attachment } = buildWelcomeContainer(member, { cardBuffer });
+            const { container, attachments } = buildWelcomeContainer(member, { cardBuffer });
             try {
                 await channel.send({
                     components: [container],
-                    files: attachment ? [attachment] : [],
+                    files: attachments,
                     flags: MessageFlags.IsComponentsV2,
                 });
             } catch (sendError) {
-                if (attachment) {
+                if (attachments.length) {
                     console.error('Erreur d\'envoi avec image de bienvenue (probablement trop lourde), envoi sans image :', sendError.message);
                     const { container: fallbackContainer } = buildWelcomeContainer(member, { includeImage: false });
                     await channel.send({ components: [fallbackContainer], flags: MessageFlags.IsComponentsV2 });
