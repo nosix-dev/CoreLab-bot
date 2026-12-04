@@ -77,6 +77,19 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
     container.addSeparatorComponents(separator());
 
+    // Bannière personnalisée du serveur : juste sous le titre
+    let attachment = null;
+    if (found) {
+        const bannerName = `goodbye.${found.ext}`;
+        attachment = new AttachmentBuilder(found.filePath, { name: bannerName });
+        container.addMediaGalleryComponents(
+            new MediaGalleryBuilder().addItems(
+                new MediaGalleryItemBuilder().setURL(`attachment://${bannerName}`)
+            )
+        );
+        container.addSeparatorComponents(separator());
+    }
+
     // Message + avatar du membre à droite
     container.addSectionComponents(
         new SectionBuilder()
@@ -95,19 +108,9 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
     }
 
     // Grande image en bas : image personnalisée du serveur, sinon carte générée par le bot
-    let attachment = null;
     if (!found && cardBuffer) {
         const fileName = `goodbye_${Date.now().toString(36)}.png`;
         attachment = new AttachmentBuilder(cardBuffer, { name: fileName });
-        container.addSeparatorComponents(separator());
-        container.addMediaGalleryComponents(
-            new MediaGalleryBuilder().addItems(
-                new MediaGalleryItemBuilder().setURL(`attachment://${fileName}`)
-            )
-        );
-    } else if (found) {
-        const fileName = `goodbye.${found.ext}`;
-        attachment = new AttachmentBuilder(found.filePath, { name: fileName });
         container.addSeparatorComponents(separator());
         container.addMediaGalleryComponents(
             new MediaGalleryBuilder().addItems(
