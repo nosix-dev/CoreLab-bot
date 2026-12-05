@@ -15,7 +15,7 @@ const {
 } = require('discord.js');
 const { getGuildConfig } = require('../core/config');
 const { buildLinkButtonsSections } = require('../core/linkButtons');
-const { renderWelcomeCard } = require('../core/welcomeCard');
+const { renderWelcomeCard, guildHumanBotCount } = require('../core/welcomeCard');
 
 const SUPPORTED_IMAGE_EXTENSIONS = ['gif', 'png', 'jpg', 'jpeg', 'webp'];
 
@@ -135,6 +135,7 @@ function registerGoodbyeHandler(client) {
 
             let cardBuffer = null;
             if (cfg.goodbye_appearance?.cardStyle === 'classique' || !findGoodbyeImageFile(member.guild.id)) {
+                const hb = await guildHumanBotCount(member.guild);
                 cardBuffer = await renderWelcomeCard({
                     guildId: member.guild.id,
                     kind: 'goodbye',
@@ -144,7 +145,9 @@ function registerGoodbyeHandler(client) {
                     memberCount: member.guild.memberCount,
                     card: cfg.goodbye_card,
                     createdTs: member.user.createdTimestamp,
-                    joinedTs: member.joinedTimestamp
+                    joinedTs: member.joinedTimestamp,
+                    humanCount: hb?.humans,
+                    botCount: hb?.bots
                 }).catch(e => { console.error('Carte d\'au revoir impossible :', e.message); return null; });
             }
             const { container, attachment } = buildGoodbyeContainer(member, { cardBuffer });

@@ -58,6 +58,31 @@ function fmtDate(ts, style) {
 
 
 
+/** Âge lisible d'un compte / d'une arrivée (ex : « 3 ans 2 mois », « 5 jours »). */
+function fmtAge(ts) {
+  const ms = Date.now() - Number(ts);
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  const days = Math.floor(ms / 86400000);
+  if (days < 1) return 'Aujourd’hui';
+  if (days < 31) return `${days} jour${days > 1 ? 's' : ''}`;
+  const months = Math.floor(days / 30.4375);
+  if (months < 12) return `${months} mois`;
+  const y = Math.floor(months / 12); const m = months % 12;
+  return `${y} an${y > 1 ? 's' : ''}${m ? ` ${m} mois` : ''}`;
+}
+
+/** Nombre d'humains / de bots du serveur (null si le cache des membres est incomplet). */
+async function guildHumanBotCount(guild) {
+  try {
+    if (!guild) return null;
+    const total = guild.memberCount || 0;
+    if (guild.members.cache.size < total && total <= 1500) await guild.members.fetch().catch(() => { });
+    if (guild.members.cache.size < total) return null;
+    const bots = guild.members.cache.filter(m => m.user.bot).size;
+    return { bots, humans: Math.max(0, total - bots) };
+  } catch { return null; }
+}
+
 function wrapRich(ctx, text, family, size, maxW, maxLines) {
   const out = [];
   for (const para of String(text).split('\n')) {
@@ -274,7 +299,16 @@ async function renderWelcomeCard(o) {
     const blocks = [];
     if (Number.isFinite(o.memberCount) && !isHidden(card.pillMember)) blocks.push({ label: txt(card.pillMember) || (kind === 'goodbye' ? 'Membres restants' : 'Membre n°'), value: String(o.memberCount) });
     if (o.createdTs && !isHidden(card.pillCreated)) blocks.push({ label: txt(card.pillCreated) || 'Compte créé', value: day(o.createdTs) });
+    const accAge = o.createdTs ? fmtAge(o.createdTs) : null;
+    if (accAge && !isHidden(card.pillAge)) blocks.push({ label: txt(card.pillAge) || 'Âge du compte', value: accAge });
     if (o.joinedTs && !isHidden(card.pillJoined)) blocks.push({ label: txt(card.pillJoined) || (kind === 'goodbye' ? 'Était arrivé le' : 'Arrivé le'), value: day(o.joinedTs) });
+    if (kind === 'goodbye' && o.joinedTs && !isHidden(card.pillStay)) {
+      const stay = fmtAge(o.joinedTs);
+      if (stay) blocks.push({ label: txt(card.pillStay) || 'Resté sur le serveur', value: stay });
+    }
+    if (Number.isFinite(o.humanCount) && Number.isFinite(o.botCount) && !isHidden(card.pillBots)) {
+      blocks.push({ label: txt(card.pillBots) || 'Humains / Bots', value: `${o.humanCount.toLocaleString('fr-FR')} / ${o.botCount.toLocaleString('fr-FR')}` });
+    }
     // pastille libre (texte au choix)
     const extra = txt(card.customPillValue);
     if (extra) blocks.push({ label: isHidden(card.customPillLabel) ? '' : (txt(card.customPillLabel) || ''), value: extra });
@@ -413,6 +447,7 @@ async function renderWelcomeCard(o) {
 
 module.exports = {
   renderWelcomeCard,
+  guildHumanBotCount,
   findCardBackground,
   CARD_BG_DIR,
   CARD_BG_EXTS

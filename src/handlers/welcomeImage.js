@@ -19,7 +19,7 @@ const {
 } = require('discord.js');
 const { getGuildConfig } = require('../core/config');
 const { buildLinkButtonsSections } = require('../core/linkButtons');
-const { renderWelcomeCard } = require('../core/welcomeCard');
+const { renderWelcomeCard, guildHumanBotCount } = require('../core/welcomeCard');
 
 const SUPPORTED_IMAGE_EXTENSIONS = ['gif', 'png', 'jpg', 'jpeg', 'webp'];
 
@@ -230,6 +230,7 @@ function registerWelcomeImageHandler(client) {
             let cardBuffer = null;
             {
                 const hasBanner = !!findWelcomeImageFile(member.guild.id) && cfg.welcome_appearance?.cardStyle !== 'classique';
+                const hb = await guildHumanBotCount(member.guild);
                 cardBuffer = await renderWelcomeCard({
                     guildId: member.guild.id,
                     kind: 'welcome',
@@ -238,7 +239,10 @@ function registerWelcomeImageHandler(client) {
                     serverName: member.guild.name,
                     memberCount: cfg.welcome_appearance?.showMemberCount === false ? undefined : member.guild.memberCount,
                     card: hasBanner ? { ...(cfg.welcome_card || {}), hideAvatar: true } : cfg.welcome_card,
-                    createdTs: member.user.createdTimestamp
+                    createdTs: member.user.createdTimestamp,
+                    joinedTs: member.joinedTimestamp || Date.now(),
+                    humanCount: hb?.humans,
+                    botCount: hb?.bots
                 }).catch(e => { console.error('Carte de bienvenue impossible :', e.message); return null; });
             }
             const { container, attachments } = buildWelcomeContainer(member, { cardBuffer });

@@ -122,7 +122,12 @@ function cardModule(kind) {
     TX('pillMember', 'Pastille « numéro de membre »', 24, `${HID} Défaut : ${bye ? 'MEMBRES RESTANTS' : 'MEMBRE N°'}.`),
     TX('pillCreated', 'Pastille « compte créé »', 24, `${HID} Défaut : COMPTE CRÉÉ.`)
   ];
-  if (bye) fields.push(TX('pillJoined', 'Pastille « arrivé le »', 24, `${HID} Défaut : ARRIVÉ LE.`));
+  fields.push(
+    TX('pillAge', 'Pastille « âge du compte »', 24, `${HID} Défaut : Âge du compte.`),
+    TX('pillJoined', 'Pastille « arrivé le »', 24, `${HID} Défaut : ${bye ? 'Était arrivé le' : 'Arrivé le'}.`),
+    ...(bye ? [TX('pillStay', 'Pastille « resté sur le serveur »', 24, `${HID} Défaut : Resté sur le serveur.`)] : []),
+    TX('pillBots', 'Pastille « humains / bots »', 24, `${HID} Défaut : Humains / Bots.`)
+  );
   fields.push(
     TX('customPillLabel', 'Pastille libre : titre', 24, '« - » = masquer le titre.', { section: 'Pastille libre & pied de carte' }),
     TX('customPillValue', 'Pastille libre : texte', 40, 'Vide = pas de pastille. Variables autorisées.'),
