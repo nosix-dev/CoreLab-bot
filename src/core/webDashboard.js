@@ -240,9 +240,12 @@ const MODULES = [
       /* ----- Message de départ ----- */
       B('goodbye_enabled', 'Dire au revoir quand quelqu’un part', true, { section: 'Message de départ' }),
       CH('goodbye_channel_id', 'Salon d’au revoir', { hint: 'Sans salon, aucun message de départ.' }),
-      T('goodbye_appearance.title', 'Titre', 256, { premium: true, emptyDelete: true }),
+      T('goodbye_appearance.title', 'Titre', 256, { premium: true, emptyDelete: true, hint: 'Vide = titre par défaut. Variables : {user.mention} {user.name} {server.name} {server.member_count}' }),
       L('goodbye_appearance.description', 'Message', 1500, { premium: true, emptyDelete: true, hint: 'Variables : {user.mention} {user.name} {user.id} {user.joined_at} {server.name} {server.member_count}' }),
+      T('goodbye_appearance.footer', 'Pied de message', 200, { emptyDelete: true, hint: 'Petite ligne en bas du message. Mêmes variables que le message. Vide = aucun pied.' }),
       { key: 'goodbye_appearance.color', label: 'Couleur', type: 'color', def: '#e8510d', premium: true },
+      B('goodbye_appearance.showAvatar', 'Afficher l’avatar du membre', true),
+      B('goodbye_appearance.showMemberCount', 'Afficher le nombre de membres', true, { hint: 'Dans le message par défaut et sur la carte d’au revoir.' }),
       S('goodbye_appearance.cardStyle', 'Style de la carte d’au revoir', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
       { key: 'goodbye_appearance.buttons', label: 'Boutons avec lien (au revoir)', type: 'linkbuttons', def: [], premium: true, hint: '5 boutons maximum. Avec une description, le bouton s’affiche sur sa propre ligne à droite du texte.' },
 

@@ -38,7 +38,7 @@ function getGoodbyeImagePath(guildId) {
 // Remplace {membre}, {serveur}, {nombre_membres} (anciennes variables) ainsi que
 // {user.mention}, {user.name}, {user.id}, {user.joined_at}, {server.name},
 // {server.member_count} (nouvelles variables) dans un texte personnalisé.
-function applyPlaceholders(text, member) {
+function applyPlaceholders(text, member, { mentionAsName = false } = {}) {
     if (!text) return text;
     const joinedAt = member.joinedTimestamp ? `<t:${Math.floor(member.joinedTimestamp / 1000)}:D>` : 'inconnu';
     const createdAt = member.user.createdTimestamp ? `<t:${Math.floor(member.user.createdTimestamp / 1000)}:D>` : 'inconnu';
@@ -46,7 +46,7 @@ function applyPlaceholders(text, member) {
         .replace(/\{membre\}/g, member.user.tag)
         .replace(/\{serveur\}/g, member.guild.name)
         .replace(/\{nombre_membres\}/g, String(member.guild.memberCount))
-        .replace(/\{user\.mention\}/g, member.user.toString())
+        .replace(/\{user\.mention\}/g, mentionAsName ? member.user.username : member.user.toString())
         .replace(/\{user\.name\}/g, member.user.username)
         .replace(/\{user\.id\}/g, member.user.id)
         .replace(/\{user\.joined_at\}/g, joinedAt)
@@ -67,7 +67,7 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
     const title = applyPlaceholders(appearance.title, member) || `Au revoir, ${member.user.username}...`;
     const description = applyPlaceholders(appearance.description, member) ||
         `**${member.user.tag}** vient de quitter **${member.guild.name}**.\n` +
-        `Nous sommes maintenant **${member.guild.memberCount}** membre(s).\n\n` +
+        (appearance.showMemberCount === false ? '' : `Nous sommes maintenant **${member.guild.memberCount}** membre(s).\n`) + '\n' +
         `Merci d'être passé, à bientôt peut-être ! 👋`;
 
     const container = new ContainerBuilder().setAccentColor(appearance.color ?? 0xE8510D);
@@ -91,13 +91,17 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
     }
 
     // Message + avatar du membre à droite
-    container.addSectionComponents(
-        new SectionBuilder()
-            .addTextDisplayComponents(new TextDisplayBuilder().setContent(description))
-            .setThumbnailAccessory(
-                new ThumbnailBuilder().setURL(member.user.displayAvatarURL({ extension: 'png', size: 256 }))
-            )
-    );
+    if (appearance.showAvatar === false) {
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(description));
+    } else {
+        container.addSectionComponents(
+            new SectionBuilder()
+                .addTextDisplayComponents(new TextDisplayBuilder().setContent(description))
+                .setThumbnailAccessory(
+                    new ThumbnailBuilder().setURL(member.user.displayAvatarURL({ extension: 'png', size: 256 }))
+                )
+        );
+    }
 
     // Boutons : une ligne par bouton avec description, le reste en rangée classique
     const { sections, rows } = buildLinkButtonsSections(appearance.buttons);
@@ -117,6 +121,13 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
                 new MediaGalleryItemBuilder().setURL(`attachment://${fileName}`)
             )
         );
+    }
+
+    // Pied de message (petite ligne grisée tout en bas)
+    const footer = applyPlaceholders(appearance.footer, member, { mentionAsName: true });
+    if (footer && footer.trim()) {
+        container.addSeparatorComponents(separator());
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${footer.trim().replace(/\s*\n+\s*/g, ' ').slice(0, 200)}`));
     }
 
     return { container, attachment };
@@ -142,7 +153,7 @@ function registerGoodbyeHandler(client) {
                     username: member.displayName || member.user.username,
                     avatarUrl: member.user.displayAvatarURL({ extension: 'png', size: 256 }),
                     serverName: member.guild.name,
-                    memberCount: member.guild.memberCount,
+                    memberCount: cfg.goodbye_appearance?.showMemberCount === false ? undefined : member.guild.memberCount,
                     card: cfg.goodbye_card,
                     createdTs: member.user.createdTimestamp,
                     joinedTs: member.joinedTimestamp,
