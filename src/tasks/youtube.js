@@ -466,6 +466,24 @@ function dedupeYtNotifs() {
 }
 
 // ────────────────────────────────────────────────
+// Détection des Shorts (catégories Vidéos / Shorts du dashboard)
+// /shorts/<id> répond 200 pour un Short ; une vidéo classique est redirigée vers /watch.
+// ────────────────────────────────────────────────
+async function estShort(videoId) {
+  try {
+    const res = await fetch(`https://www.youtube.com/shorts/${videoId}`, {
+      method: 'HEAD',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CoreLab/1.0)' }
+    });
+    return res.status === 200;
+  } catch {
+    return false; // en cas de doute on traite comme une vidéo classique
+  }
+}
+
+// ────────────────────────────────────────────────
 // Vérification et envoi des notifications
 // ────────────────────────────────────────────────
 async function checkYoutubeNotifications(client) {
@@ -542,7 +560,7 @@ async function runCheck(client) {
           // On relit toujours l'état le plus frais depuis le disque
           // juste avant de décider d'envoyer, pour limiter la fenêtre
           // de race condition si un autre process a écrit entre-temps.
-          const notifFrais = (store.ytNotifs[guildId] || []).find(n => n.ytChannelId === notif.ytChannelId && n.channelId === notif.channelId) || notif;
+          const notifFrais = (store.ytNotifs[guildId] || []).find(n => n.ytChannelId === notif.ytChannelId && n.channelId === notif.channelId && (n.type || 'video') === (notif.type || 'video')) || notif;
           const latest = await fetchLatestVideo(notif.ytChannelId);
           if (!latest || !latest.id) {
             // continue implicite du bloc if
@@ -569,6 +587,12 @@ async function runCheck(client) {
             // on ne l'annonce pas comme « Nouvelle vidéo ».
             const liveState = await fetchVideoLiveState(latest.id);
             if (liveState && (liveState.isLive || liveState.isUpcoming)) continue;
+            // Catégories choisies dans le dashboard (Vidéos / Shorts) — absentes = tout est annoncé
+            if (notif.categories && (notif.categories.videos === false || notif.categories.shorts === false)) {
+              const court = await estShort(latest.id);
+              if (court && notif.categories.shorts === false) continue;
+              if (!court && notif.categories.videos === false) continue;
+            }
             const embed = new EmbedBuilder().setTitle(latest.title).setColor(0xFF5959).setDescription(`**${latest.author}** vient de publier une nouvelle vidéo !`).setImage(latest.thumbnail).setFooter({
               text: 'YouTube • Nouvelle vidéo'
             }).setTimestamp();
@@ -621,6 +645,7 @@ module.exports = {
   fetchLatestVideo,
   fetchCurrentLive,
   fetchChannelName,
+  estShort,
   checkYoutubeNotifications,
   startYoutubeChecker,
   dedupeYtNotifs

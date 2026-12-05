@@ -10,6 +10,8 @@ const { nettoyerCustom } = require('./notifCustom');
 const social = require('../tasks/socialFeeds');
 
 const PLATEFORMES = {
+  // « youtube » = une chaîne avec catégories Vidéos / Shorts / Directs (crée 1 ou 2 entrées liées par `group`)
+  youtube:         { key: 'ytNotifs',        label: 'YouTube', groupe: true },
   'youtube-live':  { key: 'ytNotifs',        label: 'YouTube · Live',     type: 'live' },
   'youtube-video': { key: 'ytNotifs',        label: 'YouTube · Vidéos',   type: 'video' },
   twitch:          { key: 'twitchNotifs',    label: 'Twitch' },
@@ -58,13 +60,31 @@ function lister(guildId) {
       const platform = plateformeDe(key, e);
       if (!platform) continue;
       items.push({
-        id: e.id, platform, label: PLATEFORMES[platform].label, name: nomDe(key, e), url: e.url || '',
-        channelId: e.channelId || '', enabled: e.enabled !== false, custom: e.custom || {}
+        id: e.id, group: e.group || e.id, platform, label: PLATEFORMES[platform].label, name: nomDe(key, e), url: e.url || '',
+        channelId: e.channelId || '', enabled: e.enabled !== false, custom: e.custom || {},
+        categories: key === 'ytNotifs' ? categoriesDe(guildId, e) : undefined
       });
     }
   }
   for (const k of dirty) persist(k);
   return items;
+}
+
+/** Catégories suivies pour une chaîne YouTube : vidéos/shorts (entrée « video ») et directs (entrée « live »). */
+function categoriesDe(guildId, e) {
+  const arr = bucket(guildId, 'ytNotifs');
+  const g = e.group || e.id;
+  const liens = arr.filter(n => (n.group || n.id) === g);
+  const video = liens.find(n => n.type !== 'live');
+  const live = liens.find(n => n.type === 'live');
+  const c = (video && video.categories) || {};
+  return { videos: !!video && c.videos !== false, shorts: !!video && c.shorts !== false, directs: !!live };
+}
+
+/** Toutes les entrées liées à la même carte (même `group`), dans le même salon-bucket. */
+function membres(f) {
+  const g = f.entry.group || f.entry.id;
+  return f.arr.filter(n => (n.group || n.id) === g);
 }
 
 function trouver(guildId, id) {
@@ -86,7 +106,32 @@ const roleValide = (guild, id) => {
 };
 
 async function ajouter(guild, body) {
+  const avant = (bucket(guild.id, (PLATEFORMES[body.platform] || {}).key || 'ytNotifs')).length;
+  const r = await ajouterBrut(guild, body);
+  if (r.code !== 200) return r;
+  // Réglages de la modale : message, embed enrichi, rôles à mentionner (appliqués aux entrées créées)
   const pf = PLATEFORMES[body.platform];
+  const arr = bucket(guild.id, pf.key);
+  const nouvelles = arr.slice(avant);
+  const brut = {};
+  if (typeof body.message === 'string') brut.content = body.message.slice(0, 2000);
+  if (typeof body.embed === 'boolean') brut.embed = body.embed;
+  if (Array.isArray(body.roles)) {
+    const ok = body.roles.filter(x => x === 'everyone' || x === 'here' || roleValide(guild, x));
+    brut.mentions = ok;
+  }
+  const custom = nettoyerCustom(brut);
+  const g = nouvelles[0] && nouvelles[0].id;
+  for (const n of nouvelles) {
+    n.group = g;
+    if (Object.keys(custom).length) n.custom = { ...custom };
+  }
+  persist(pf.key);
+  return { code: 200, body: { ok: true, items: lister(guild.id) } };
+}
+
+async function ajouterBrut(guild, body) {
+  let pf = PLATEFORMES[body.platform];
   if (!pf) return { code: 400, body: { error: 'invalid', reason: 'Plateforme inconnue.' } };
   const url = String(body.url || '').trim().slice(0, 300);
   if (!url) return { code: 400, body: { error: 'invalid', reason: 'Indiquez l’URL ou le pseudo.' } };
@@ -97,7 +142,24 @@ async function ajouter(guild, body) {
   const dejaMsg = { code: 409, body: { error: 'invalid', reason: 'Déjà suivie dans ce salon.' } };
   const introuvable = reason => ({ code: 400, body: { error: 'invalid', reason } });
 
-  if (body.platform === 'youtube-live' || body.platform === 'youtube-video') {
+  if (body.platform === 'youtube') {
+    if (!/youtube\.com|youtu\.be/i.test(url) && !/^@[\w.-]{2,}$/.test(url)) return introuvable('URL YouTube invalide.');
+    const cat = body.categories || {};
+    const voulu = { videos: cat.videos !== false, shorts: cat.shorts !== false, directs: cat.directs !== false };
+    if (!voulu.videos && !voulu.shorts && !voulu.directs) return introuvable('Choisissez au moins une catégorie.');
+    const { resolveYtChannelId, fetchLatestVideo } = require('../tasks/youtube');
+    const ytChannelId = await resolveYtChannelId(/^@/.test(url) ? `https://www.youtube.com/${url}` : url);
+    if (!ytChannelId) return introuvable('Chaîne YouTube introuvable. Collez l’URL de la chaîne (youtube.com/@nom).');
+    if (arr.some(n => n.ytChannelId === ytChannelId && n.channelId === channelId)) return dejaMsg;
+    const latest = await fetchLatestVideo(ytChannelId).catch(() => null);
+    const nom = latest ? latest.author : url;
+    if (voulu.videos || voulu.shorts) {
+      arr.push({ ...base, url, ytChannelId, channelName: nom, type: 'video', lastVideoId: latest ? latest.id : '', lastLiveId: '', categories: { videos: voulu.videos, shorts: voulu.shorts } });
+    }
+    if (voulu.directs) {
+      arr.push({ ...base, id: crypto.randomBytes(5).toString('hex'), url, ytChannelId, channelName: nom, type: 'live', lastVideoId: latest ? latest.id : '', lastLiveId: '' });
+    }
+  } else if (body.platform === 'youtube-live' || body.platform === 'youtube-video') {
     if (!/youtube\.com|youtu\.be/i.test(url)) return introuvable('URL YouTube invalide.');
     const { resolveYtChannelId, fetchLatestVideo } = require('../tasks/youtube');
     const ytChannelId = await resolveYtChannelId(url);
@@ -168,19 +230,79 @@ async function modifier(guild, body) {
   const f = trouver(guild.id, String(body.id || ''));
   if (!f) return { code: 404, body: { error: 'not_found' } };
   const e = f.entry;
+  const lies = membres(f);
   if (body.channelId !== undefined) {
     if (!salonValide(guild, body.channelId)) return { code: 400, body: { error: 'invalid', reason: 'Salon introuvable.' } };
-    e.channelId = String(body.channelId);
+    for (const n of lies) n.channelId = String(body.channelId);
   }
-  if (body.custom !== undefined) {
-    const c = nettoyerCustom(body.custom);
+  if (body.custom !== undefined || body.message !== undefined || body.embed !== undefined || body.roles !== undefined) {
+    const ancien = e.custom || {};
+    let c;
+    if (body.custom !== undefined) {
+      const brut = body.custom && typeof body.custom === 'object' ? body.custom : {};
+      c = nettoyerCustom(brut);
+      // L'éditeur d'embed ne connaît pas `embed` / `mentions` : on les conserve (sauf réinitialisation complète)
+      if (Object.keys(brut).length) {
+        if (!('embed' in brut) && 'embed' in ancien) c.embed = ancien.embed;
+        if (!('mentions' in brut) && ancien.mentions) c.mentions = ancien.mentions;
+      }
+    } else {
+      c = { ...ancien };
+    }
+    if (body.message !== undefined) {
+      const m = String(body.message || '').trim().slice(0, 2000);
+      if (m) c.content = m; else delete c.content;
+    }
+    if (typeof body.embed === 'boolean') c.embed = body.embed;
+    if (body.roles !== undefined) {
+      const l = (Array.isArray(body.roles) ? body.roles : []).filter(x => x === 'everyone' || x === 'here' || roleValide(guild, x));
+      if (l.length) c.mentions = [...new Set(l)].slice(0, 10); else delete c.mentions;
+      delete c.mention; // l'ancien champ unique est remplacé par la liste
+    }
+    c = nettoyerCustom(c);
     if (c.mention && /^\d+$/.test(c.mention) && !roleValide(guild, c.mention)) return { code: 400, body: { error: 'invalid', reason: 'Rôle à mentionner introuvable.' } };
-    if (Object.keys(c).length) e.custom = c; else delete e.custom;
+    for (const n of lies) { if (Object.keys(c).length) n.custom = { ...c }; else delete n.custom; }
+  }
+  if (body.categories && f.key === 'ytNotifs') {
+    const cat = body.categories;
+    const voulu = { videos: cat.videos !== false, shorts: cat.shorts !== false, directs: !!cat.directs };
+    if (!voulu.videos && !voulu.shorts && !voulu.directs) return { code: 400, body: { error: 'invalid', reason: 'Choisissez au moins une catégorie.' } };
+    let video = lies.find(n => n.type !== 'live');
+    let live = lies.find(n => n.type === 'live');
+    const ref = video || live;
+    const g = ref.group || ref.id;
+    ref.group = g;
+    if (voulu.videos || voulu.shorts) {
+      if (!video) {
+        video = { id: crypto.randomBytes(5).toString('hex'), group: g, channelId: ref.channelId, url: ref.url, ytChannelId: ref.ytChannelId, channelName: ref.channelName, type: 'video', lastVideoId: '', lastLiveId: '' };
+        if (ref.custom) video.custom = { ...ref.custom };
+        if (ref.enabled === false) video.enabled = false;
+        await resynchroniser('ytNotifs', video);
+        f.arr.push(video);
+      }
+      video.group = g;
+      video.categories = { videos: voulu.videos, shorts: voulu.shorts };
+    } else if (video) {
+      f.arr.splice(f.arr.indexOf(video), 1);
+    }
+    if (voulu.directs) {
+      if (!live) {
+        live = { id: crypto.randomBytes(5).toString('hex'), group: g, channelId: ref.channelId, url: ref.url, ytChannelId: ref.ytChannelId, channelName: ref.channelName, type: 'live', lastVideoId: '', lastLiveId: '' };
+        if (ref.custom) live.custom = { ...ref.custom };
+        if (ref.enabled === false) live.enabled = false;
+        f.arr.push(live);
+      }
+      live.group = g;
+    } else if (live) {
+      f.arr.splice(f.arr.indexOf(live), 1);
+    }
   }
   if (body.enabled !== undefined) {
     const on = !!body.enabled;
-    if (on && e.enabled === false) await resynchroniser(f.key, e);
-    if (on) delete e.enabled; else e.enabled = false;
+    for (const n of membres(f)) {
+      if (on && n.enabled === false) await resynchroniser(f.key, n);
+      if (on) delete n.enabled; else n.enabled = false;
+    }
   }
   persist(f.key);
   return { code: 200, body: { ok: true, items: lister(guild.id) } };
@@ -189,7 +311,7 @@ async function modifier(guild, body) {
 function retirer(guild, body) {
   const f = trouver(guild.id, String(body.id || ''));
   if (!f) return { code: 404, body: { error: 'not_found' } };
-  f.arr.splice(f.idx, 1);
+  for (const n of membres(f)) f.arr.splice(f.arr.indexOf(n), 1);
   persist(f.key);
   return { code: 200, body: { ok: true, items: lister(guild.id) } };
 }
@@ -212,7 +334,7 @@ async function handle({ guild, method, body, premium }) {
       const m = premium ? c.MAX_NOTIFICATIONS_PREMIUM : c.MAX_NOTIFICATIONS_GRATUIT;
       if (Number.isFinite(m)) max = m;
     } catch { /* pas de quota défini */ }
-    if (max !== null && lister(guild.id).length >= max) {
+    if (max !== null && new Set(lister(guild.id).map(i => i.group)).size >= max) {
       return { code: 403, body: { error: 'invalid', reason: `Limite de ${max} notification(s) atteinte${premium ? '' : ' (le Premium en offre davantage)'}.` } };
     }
     return ajouter(guild, body);
