@@ -754,6 +754,9 @@ client.on('interactionCreate', async interaction => {
     if (id.startsWith('embedm::')) {
       return routeEmbedInteraction(interaction);
     }
+    if (id.startsWith('dmsg:')) {
+      return require('./src/core/dashMessages').routeMenuInteraction(interaction).catch(e => console.error('[DashMessages] menu :', e.message));
+    }
     if (id.startsWith('mp_desabonner')) {
       return routeMpUnsubscribeInteraction(interaction);
     }
