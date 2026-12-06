@@ -764,6 +764,69 @@ const hasAccess = (perms, owner) => {
   try { const p = BigInt(perms || '0'); return (p & ADMIN) === ADMIN || (p & MANAGE_GUILD) === MANAGE_GUILD; }
   catch { return false; }
 };
+/* Jetons OAuth Discord, chiffrés (AES-256-GCM, clé dérivée du secret) et gardés dans un fichier persistant.
+   Ils servent à relire la liste des serveurs d'une personne à la demande (bouton « Actualiser » du dashboard) :
+   serveur créé ou rejoint après la connexion, même si CoreLab n'y est pas encore, sans devoir se reconnecter. */
+const { fichierPersistant } = require('./persistentPath');
+const TOKENS_FILE = fichierPersistant('src/data/dash_tokens.json');
+let dashTokens = null, dashTokensTimer = null;
+const refreshLast = new Map(); // userId -> horodatage de la dernière actualisation (anti-spam)
+const tkKey = secret => crypto.createHash('sha256').update('dash-tokens:' + secret).digest();
+function tkSeal(obj, secret) {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', tkKey(secret), iv);
+  const enc = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), enc]).toString('base64');
+}
+function tkOpen(str, secret) {
+  try {
+    const b = Buffer.from(String(str), 'base64'), d = crypto.createDecipheriv('aes-256-gcm', tkKey(secret), b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'));
+  } catch { return null; }
+}
+function tkLoad() {
+  if (dashTokens) return dashTokens;
+  try { dashTokens = JSON.parse(fs.readFileSync(TOKENS_FILE, 'utf8')); } catch { dashTokens = {}; }
+  return dashTokens;
+}
+function tkSave() {
+  clearTimeout(dashTokensTimer);
+  dashTokensTimer = setTimeout(() => {
+    try { fs.mkdirSync(path.dirname(TOKENS_FILE), { recursive: true }); fs.writeFileSync(TOKENS_FILE, JSON.stringify(dashTokens || {})); }
+    catch (e) { console.error('[WebDashboard] jetons non enregistrés :', e.message); }
+  }, 500);
+  if (dashTokensTimer.unref) dashTokensTimer.unref();
+}
+function tkStore(uid, tk, secret) {
+  if (!uid || !tk || !tk.access_token || !tk.refresh_token) return;
+  tkLoad()[String(uid)] = tkSeal({ a: tk.access_token, r: tk.refresh_token, e: Date.now() + (Number(tk.expires_in) || 604800) * 1000 - 60000 }, secret);
+  tkSave();
+}
+/* Relit les serveurs de la personne chez Discord. Renvoie null s'il faut se reconnecter (aucun jeton ou jeton révoqué). */
+async function rafraichirGuildes(uid, secret, clientId) {
+  const all = tkLoad(), st = all[uid] && tkOpen(all[uid], secret);
+  if (!st) return null;
+  let access = st.a;
+  if (Date.now() >= st.e) {
+    const r = await fetch(`${DISCORD}/oauth2/token`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: clientId, client_secret: secret, grant_type: 'refresh_token', refresh_token: st.r })
+    });
+    const tk = await r.json().catch(() => ({}));
+    if (!tk.access_token) {
+      if (r.status === 400 || r.status === 401) { delete all[uid]; tkSave(); return null; }
+      throw new Error('renouvellement du jeton impossible (' + r.status + ')');
+    }
+    tkStore(uid, tk, secret);
+    access = tk.access_token;
+  }
+  const r = await fetch(`${DISCORD}/users/@me/guilds`, { headers: { Authorization: `Bearer ${access}` } });
+  if (r.status === 401) { delete all[uid]; tkSave(); return null; }
+  const guilds = await r.json().catch(() => null);
+  if (!Array.isArray(guilds)) throw new Error('liste des serveurs illisible (' + r.status + ')');
+  return guilds.filter(g => hasAccess(g.permissions, g.owner)).slice(0, 100)
+    .map(g => ({ id: g.id, name: String(g.name || '').slice(0, 60), icon: g.icon }));
+}
 /* Serveurs où CoreLab est présent et où la personne a accès (propriétaire, Administrateur ou Gérer le serveur),
    même s'ils ne figuraient pas dans sa session : serveur créé ou rejoint après la connexion, bot invité depuis un autre onglet… */
 const extraGuilds = new Map();   // userId -> { n, ts, list }
@@ -1214,6 +1277,7 @@ async function route(req, res, { client }, url) {
         fetch(`${DISCORD}/users/@me/guilds`, { headers }).then(x => x.json())
       ]);
       if (!user.id || !Array.isArray(guilds)) throw new Error('profil illisible');
+      tkStore(user.id, tk, SECRET);
       const token = signerSession({
         user: { id: user.id, username: user.global_name || user.username, avatar: user.avatar },
         guilds: guilds.filter(g => hasAccess(g.permissions, g.owner)).slice(0, 100).map(g => ({ id: g.id, name: String(g.name || '').slice(0, 60), icon: g.icon })),
@@ -1251,6 +1315,18 @@ async function route(req, res, { client }, url) {
   const tok = (req.headers.authorization || '').replace('Bearer ', '');
   const sess = lireSession(tok, SECRET);
   if (!sess) return J(401, { error: 'unauthorized' });
+  /* Actualisation de la liste des serveurs : relit Discord et renvoie un nouveau jeton de session */
+  if (p === '/api/me/refresh' && req.method === 'POST') {
+    const uid = String(sess.user?.id || '');
+    if (Date.now() - (refreshLast.get(uid) || 0) < 10000) return J(429, { error: 'rate_limited' });
+    refreshLast.set(uid, Date.now());
+    if (refreshLast.size > 2000) for (const [k, t] of refreshLast) if (Date.now() - t > 60000) refreshLast.delete(k);
+    let list;
+    try { list = await rafraichirGuildes(uid, SECRET, CLIENT_ID); }
+    catch (e) { console.error('[WebDashboard] actualisation des serveurs :', e.message); return J(502, { error: 'discord_unavailable' }); }
+    if (!list) return J(409, { error: 'relogin' });
+    return J(200, { token: signerSession({ user: sess.user, guilds: list, exp: sess.exp }, SECRET) });
+  }
   {
     let extra = [];
     if (p === '/api/me' && req.method === 'GET') { try { extra = await guildsSupplementaires(client, sess); } catch (e) { console.error('[WebDashboard] serveurs supplémentaires :', e.message); } }
