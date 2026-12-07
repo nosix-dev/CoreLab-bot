@@ -10,12 +10,14 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { ChannelType, PermissionFlagsBits } = require('discord.js');
+const { ChannelType, PermissionFlagsBits, Routes, CDN } = require('discord.js');
 const { obtenirConfigGuilde, persister } = require('./config');
 const { dossierPersistant } = require('./persistentPath');
 const sec = require('./securityStore');
 const AM = require('./automodStore');
 const SEC = require('./securitySettings');
+const { FONT_KEYS, styleNickname } = require('./botProfile');
+const discordCdn = new CDN();
 
 const DISCORD = 'https://discord.com/api/v10';
 const ADMIN = 0x8n;
@@ -819,7 +821,8 @@ const hasAccess = (perms, owner) => {
 function dashboardPageList() {
   const pages = [
     { id: 'overview', name: 'Vue d’ensemble' }, { id: 'commands', name: 'Commandes' },
-    { id: 'announcements', name: 'Annonces' }, { id: 'embeds', name: 'Messages' }, { id: 'social', name: 'Alertes réseaux' }
+    { id: 'announcements', name: 'Annonces' }, { id: 'embeds', name: 'Messages' }, { id: 'social', name: 'Alertes réseaux' },
+    { id: 'bot-profile', name: 'Profil du bot' }
   ];
   for (const mod of MODULES) if (!pages.some(page => page.id === mod.id)) pages.push({ id: mod.id, name: mod.name });
   return pages;
@@ -869,6 +872,7 @@ function dashboardApiPage(pathname) {
   const mod = suffix.match(/^modules\/(\w+)$/);
   if (mod) return mod[1];
   if (suffix === 'mod/staff') return 'stafftools';
+  if (['bot-profile', 'bot-profile/avatar', 'bot-profile/banner'].includes(suffix)) return 'bot-profile';
   if (suffix === 'commands') return 'commands';
   if (['meta', 'members'].includes(suffix)) return '__any__';
   if (['activity', 'health'].includes(suffix)) return 'overview';
@@ -1791,6 +1795,77 @@ async function route(req, res, { client }, url) {
   }
   if (p === '/api/me/premium' && req.method === 'GET') {
     return J(200, require('../commands/premiumPanel').dashboardInfo(sess.user.id));
+  }
+  const botProfileRoute = p.match(/^\/api\/guilds\/(\d+)\/bot-profile(?:\/(avatar|banner))?$/);
+  if (botProfileRoute) {
+    const guildId = botProfileRoute[1], asset = botProfileRoute[2], guild = client.guilds.cache.get(guildId);
+    if (!guild) return J(404, { error: 'bot_absent' });
+    const cfg = obtenirConfigGuilde(guildId);
+    if (asset) {
+      if (!premiumOk(sess.user.id)) return J(403, { error: 'premium' });
+      if (req.method !== 'POST' && req.method !== 'DELETE') return J(405, { error: 'method' });
+      let value = null;
+      if (req.method === 'POST') {
+        let buf;
+        try { buf = await readRaw(req, 8 * 1024 * 1024); } catch (e) {
+          if (e.message === 'trop gros') return J(413, { error: 'too_big' });
+          throw e;
+        }
+        const ext = sniffImage(buf);
+        if (!ext) return J(400, { error: 'invalid_image' });
+        const mime = ext === 'jpg' ? 'jpeg' : ext;
+        value = `data:image/${mime};base64,${buf.toString('base64')}`;
+      }
+      try {
+        await client.rest.patch(Routes.guildMember(guildId, '@me'), { body: { [asset]: value } });
+      } catch (e) {
+        console.error(`[WebDashboard] modification du profil (${asset}) sur ${guild.name} :`, e.message);
+        return J(502, { error: 'discord_unavailable' });
+      }
+      console.log(`[WebDashboard] ${sess.user.username} a modifié le profil du bot (${asset}) sur ${guild.name}`);
+      return J(200, { ok: true });
+    }
+    if (req.method === 'GET') {
+      let member;
+      try { member = await client.rest.get(Routes.guildMember(guildId, '@me')); }
+      catch (e) {
+        console.error(`[WebDashboard] lecture du profil sur ${guild.name} :`, e.message);
+        return J(502, { error: 'discord_unavailable' });
+      }
+      const saved = cfg.bot_profile && typeof cfg.bot_profile === 'object' ? cfg.bot_profile : {};
+      const userId = member.user?.id || client.user.id;
+      return J(200, {
+        premium: premiumOk(sess.user.id),
+        defaultName: client.user.username,
+        nickname: typeof saved.nickname === 'string' ? saved.nickname : (cfg.bot_nickname || member.nick || ''),
+        font: FONT_KEYS.includes(saved.font) ? saved.font : 'normal',
+        avatarUrl: member.avatar ? discordCdn.guildMemberAvatar(guildId, userId, member.avatar, { size: 512 }) : null,
+        bannerUrl: member.banner ? discordCdn.guildMemberBanner(guildId, userId, member.banner, { size: 1024 }) : null
+      });
+    }
+    if (req.method !== 'PUT') return J(405, { error: 'method' });
+    if (!premiumOk(sess.user.id)) return J(403, { error: 'premium' });
+    let body;
+    try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
+    if (!body || typeof body.nickname !== 'string' || typeof body.font !== 'string' || !FONT_KEYS.includes(body.font)) {
+      return J(400, { error: 'invalid' });
+    }
+    const rawNickname = body.nickname.trim();
+    if (Array.from(rawNickname).length > 32 || /[\u0000-\u001f\u007f]/.test(rawNickname)) return J(400, { error: 'invalid_nickname' });
+    const nickname = rawNickname ? styleNickname(rawNickname, body.font) : null;
+    const previousNickname = cfg.bot_nickname, previousProfile = cfg.bot_profile;
+    cfg.bot_nickname = nickname;
+    cfg.bot_profile = { nickname: rawNickname, font: body.font };
+    try { await client.rest.patch(Routes.guildMember(guildId, '@me'), { body: { nick: nickname } }); }
+    catch (e) {
+      cfg.bot_nickname = previousNickname;
+      cfg.bot_profile = previousProfile;
+      console.error(`[WebDashboard] modification du pseudo sur ${guild.name} :`, e.message);
+      return J(502, { error: 'discord_unavailable' });
+    }
+    await persister('configuration');
+    console.log(`[WebDashboard] ${sess.user.username} a modifié le profil du bot sur ${guild.name}`);
+    return J(200, { ok: true, nickname });
   }
   const accessRoute = p.match(/^\/api\/guilds\/(\d+)\/access$/);
   if (accessRoute) {

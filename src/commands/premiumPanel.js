@@ -41,7 +41,8 @@ const FAMILLES = [
       '🖼️ Image de l\'annonce de niveau → `/config`',
       '🎫 Tickets : apparence, message d\'ouverture, image → `/setup ticket`',
       '📜 `/reglement` : titres, couleurs, images',
-      '🗳️ `/vote` : titres, couleurs, images'
+      '🗳️ `/vote` : titres, couleurs, images',
+      '🤖 Profil du bot : pseudo, avatar et bannière sur le serveur → dashboard'
     ]
   },
   {

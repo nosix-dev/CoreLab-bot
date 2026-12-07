@@ -103,8 +103,9 @@ function formatDate(date) {
   return new Date(date).toLocaleString('fr-FR');
 }
 const setnick = {
-  data: new SlashCommandBuilder().setName('pseudo-definir').setDescription('Changer mon pseudo sur ce serveur').setDefaultMemberPermissions(PermissionFlagsBits.ManageNicknames).addStringOption(o => o.setName('nouveau_pseudo').setDescription('Nouveau pseudo').setRequired(true)),
+  data: new SlashCommandBuilder().setName('pseudo-definir').setDescription('Changer le pseudo du bot (abonnement Personnalisation requis)').setDefaultMemberPermissions(PermissionFlagsBits.ManageNicknames).addStringOption(o => o.setName('nouveau_pseudo').setDescription('Nouveau pseudo').setRequired(true)),
   async execute(interaction) {
+    if (!(await requireCustomization(interaction))) return;
     const nickname = interaction.options.getString('nouveau_pseudo');
     if (nickname.length > 32) {
       return interaction.reply({
@@ -112,45 +113,50 @@ const setnick = {
         flags: MessageFlags.Ephemeral
       });
     }
+    const cfg = getGuildConfig(interaction.guild.id);
+    const previousNickname = cfg.bot_nickname, previousProfile = cfg.bot_profile;
+    cfg.bot_nickname = nickname;
+    cfg.bot_profile = { nickname, font: 'normal' };
     try {
-      await interaction.guild.members.me.edit({
-        nick: nickname
-      });
-      const cfg = getGuildConfig(interaction.guild.id);
-      cfg.bot_nickname = nickname;
-      persist('configuration');
-      await interaction.reply({
-        content: t(interaction.guild.id, 'setnick_success', {
-          nickname
-        })
-      });
+      await interaction.guild.members.me.edit({ nick: nickname });
     } catch {
+      cfg.bot_nickname = previousNickname;
+      cfg.bot_profile = previousProfile;
       await interaction.reply({
         content: t(interaction.guild.id, 'missing_permission'),
         flags: MessageFlags.Ephemeral
       });
+      return;
     }
+    persist('configuration');
+    await interaction.reply({
+      content: t(interaction.guild.id, 'setnick_success', { nickname })
+    });
   }
 };
 const resetnick = {
-  data: new SlashCommandBuilder().setName('pseudo-reinitialiser').setDescription('Réinitialiser mon pseudo par défaut').setDefaultMemberPermissions(PermissionFlagsBits.ManageNicknames),
+  data: new SlashCommandBuilder().setName('pseudo-reinitialiser').setDescription('Réinitialiser le pseudo du bot (abonnement Personnalisation requis)').setDefaultMemberPermissions(PermissionFlagsBits.ManageNicknames),
   async execute(interaction) {
+    if (!(await requireCustomization(interaction))) return;
+    const cfg = getGuildConfig(interaction.guild.id);
+    const previousNickname = cfg.bot_nickname, previousProfile = cfg.bot_profile;
+    cfg.bot_nickname = null;
+    cfg.bot_profile = { nickname: '', font: 'normal' };
     try {
-      await interaction.guild.members.me.edit({
-        nick: null
-      });
-      const cfg = getGuildConfig(interaction.guild.id);
-      cfg.bot_nickname = null;
-      persist('configuration');
-      await interaction.reply({
-        content: t(interaction.guild.id, 'resetnick_success')
-      });
+      await interaction.guild.members.me.edit({ nick: null });
     } catch {
+      cfg.bot_nickname = previousNickname;
+      cfg.bot_profile = previousProfile;
       await interaction.reply({
         content: t(interaction.guild.id, 'missing_permission'),
         flags: MessageFlags.Ephemeral
       });
+      return;
     }
+    persist('configuration');
+    await interaction.reply({
+      content: t(interaction.guild.id, 'resetnick_success')
+    });
   }
 };
 const annonce = {

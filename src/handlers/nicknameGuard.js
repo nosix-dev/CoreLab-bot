@@ -1,12 +1,39 @@
 // ────────────────────────────────────────────────
-// nicknameGuard.js — Anti-changement de pseudo du bot
-// Si quelqu'un modifie manuellement le pseudo du bot sur le serveur
-// (autrement que via /set-nickname ou /reset-nickname),
-// on le restaure automatiquement à la valeur enregistrée dans la config
-// (cfg.bot_nickname, null = pas de pseudo custom = pseudo par défaut).
+// nicknameGuard.js — Contrôle Premium des changements de pseudo du bot
+// Les changements directs ne sont conservés que si leur auteur, identifié par
+// le journal d'audit, possède l'abonnement Personnalisation ou Total.
 // ────────────────────────────────────────────────
 
-const { getGuildConfig } = require('../core/config');
+const { AuditLogEvent, PermissionFlagsBits } = require('discord.js');
+const { getGuildConfig, persist } = require('../core/config');
+const auditWarningGuilds = new Set();
+
+function warnAuditPermission(guild) {
+    if (auditWarningGuilds.has(guild.id)) return;
+    auditWarningGuilds.add(guild.id);
+    console.warn(`[NicknameGuard] ${guild.name} : permission « Voir les logs du serveur » requise pour autoriser les changements directs réservés aux abonnés.`);
+}
+
+async function trouverAuteurDuChangement(guild, nickname) {
+    await new Promise(resolve => setTimeout(resolve, 800));
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog)) {
+        warnAuditPermission(guild);
+        return null;
+    }
+
+    try {
+        const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MemberUpdate, limit: 10 });
+        const entry = logs.entries.find(item =>
+            String(item.targetId) === String(guild.members.me.id) &&
+            Math.abs(Date.now() - item.createdTimestamp) < 15000 &&
+            item.changes?.some(change => change.key === 'nick' && (change.new ?? null) === (nickname || null))
+        );
+        return entry?.executor || null;
+    } catch (e) {
+        console.error(`[NicknameGuard] Impossible de vérifier l’auteur du changement de pseudo sur ${guild.name} :`, e.message);
+        return null;
+    }
+}
 
 // Corrige le pseudo du bot sur un serveur s'il ne correspond pas à la valeur attendue.
 async function corrigerPseudoSurGuilde(guild) {
@@ -41,14 +68,40 @@ function registerNicknameGuardHandler(client) {
             if (newMember.id !== newMember.guild.members.me?.id) return;
             if (oldMember.nickname === newMember.nickname) return;
 
-            const cfg = getGuildConfig(newMember.guild.id);
-            const pseudoAttendu = cfg.bot_nickname || null;
+            let cfg = getGuildConfig(newMember.guild.id);
+            let pseudoAttendu = cfg.bot_nickname || null;
 
             // Le changement correspond déjà à ce qui est attendu (ex: notre propre
             // /set-nickname ou /reset-nickname vient de s'appliquer) → rien à faire.
             if ((newMember.nickname || null) === pseudoAttendu) return;
 
-            await newMember.setNickname(pseudoAttendu, 'Restauration automatique du pseudo par défaut du bot');
+            const auteur = await trouverAuteurDuChangement(newMember.guild, newMember.nickname);
+            let estAbonne = false;
+            if (auteur) {
+                try { estAbonne = require('../core/premium').estPremiumCustomisation(auteur.id); }
+                catch (e) { console.error('[NicknameGuard] Vérification Premium impossible :', e.message); }
+            }
+            if (auteur && estAbonne) {
+                const ancienPseudo = cfg.bot_nickname, ancienProfil = cfg.bot_profile;
+                cfg.bot_nickname = newMember.nickname || null;
+                cfg.bot_profile = { nickname: newMember.nickname || '', font: 'normal' };
+                try {
+                    await persist('configuration');
+                    console.log(`[NicknameGuard] Changement direct du pseudo autorisé pour l’abonné ${auteur.id} sur ${newMember.guild.name}.`);
+                    return;
+                } catch (e) {
+                    cfg.bot_nickname = ancienPseudo;
+                    cfg.bot_profile = ancienProfil;
+                    console.error(`[NicknameGuard] Impossible d’enregistrer le pseudo autorisé sur ${newMember.guild.name} :`, e.message);
+                }
+            } else if (auteur) {
+                console.log(`[NicknameGuard] Changement direct refusé pour ${auteur.id} sur ${newMember.guild.name} : abonnement Personnalisation ou Total requis.`);
+            }
+
+            cfg = getGuildConfig(newMember.guild.id);
+            pseudoAttendu = cfg.bot_nickname || null;
+            if ((newMember.nickname || null) === pseudoAttendu) return;
+            await newMember.setNickname(pseudoAttendu, 'Changement direct réservé aux abonnés Personnalisation ou Total');
         } catch (e) {
             console.error('Erreur handler nicknameGuard (guildMemberUpdate) :', e);
         }
