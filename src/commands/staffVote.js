@@ -208,8 +208,8 @@ async function execute(interaction, client) {
     return interaction.reply({ content: '❌ Le bot doit pouvoir voir le salon, envoyer des messages et intégrer des liens.', ...ephemeral });
   }
 
-  const durationHours = Number(config.stafftools_vote_hours);
-  const minimumVoters = Number(config.stafftools_vote_min);
+  const durationHours = Number(config.stafftools_vote_hours ?? 24);
+  const minimumVoters = Number(config.stafftools_vote_min ?? 3);
   if (![6, 12, 24, 48, 72].includes(durationHours) || !Number.isInteger(minimumVoters) || minimumVoters < 1 || minimumVoters > 50) {
     return interaction.reply({ content: '❌ Les réglages du vote sont invalides. Vérifie le délai et le minimum de votants dans le dashboard.', ...ephemeral });
   }
