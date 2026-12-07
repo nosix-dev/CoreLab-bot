@@ -2598,12 +2598,58 @@ async function route(req, res, { client }, url) {
     }
   }
 
-  const m = p.match(/^\/api\/guilds\/(\d+)(?:\/(meta)|\/modules\/(\w+)|\/preview\/(welcome|goodbye)|\/card-bg\/(welcome|goodbye)|\/card-banner\/(welcome|goodbye)|\/(activity)|\/honeypot\/(generate|regenerate|refresh)|\/honeypot-media\/(banner|thumbnail))?$/);
+  const m = p.match(/^\/api\/guilds\/(\d+)(?:\/(meta)|\/modules\/(\w+)|\/preview\/(welcome|goodbye)|\/card-bg\/(welcome|goodbye)|\/card-banner\/(welcome|goodbye)|\/(activity)|\/honeypot\/(generate|regenerate|refresh)|\/honeypot-media\/(banner|thumbnail)|\/(welcome-logo))?$/);
   if (!m) return J(404, { error: 'not_found' });
-  const [, guildId, isMeta, modId, previewKind, bgKind, bannerKind, isActivity, hpAction, hpMediaKind] = m;
+  const [, guildId, isMeta, modId, previewKind, bgKind, bannerKind, isActivity, hpAction, hpMediaKind, isWelcomeLogo] = m;
   if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
   const guild = client.guilds.cache.get(guildId);
   if (!guild) return J(404, { error: 'bot_absent' });
+
+  if (isWelcomeLogo) {
+    const fs = require('fs'), path = require('path');
+    const dir = dossierPersistant('welcome_logos');
+    const EXTS = ['gif', 'png', 'jpg', 'jpeg', 'webp'];
+    const find = () => {
+      for (const ext of EXTS) {
+        const filePath = path.join(dir, `${guildId}.${ext}`);
+        if (fs.existsSync(filePath)) return { filePath, ext };
+      }
+      return null;
+    };
+    const removeLogo = () => {
+      for (const ext of EXTS) {
+        const filePath = path.join(dir, `${guildId}.${ext}`);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
+    };
+    if (req.method === 'GET') {
+      const logo = find();
+      if (url.searchParams.get('img')) {
+        if (!logo) return J(404, { error: 'not_found' });
+        const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[logo.ext];
+        res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store', ...cors(ORIGIN) });
+        return res.end(fs.readFileSync(logo.filePath));
+      }
+      return J(200, { has: !!logo, ext: logo ? logo.ext : null });
+    }
+    if (req.method === 'POST') {
+      if (!premiumOk(sess.user.id)) return J(403, { error: 'premium' });
+      if (url.searchParams.get('remove')) {
+        removeLogo();
+        return J(200, { ok: true, has: false });
+      }
+      let buf;
+      try { buf = await readRaw(req, 8 * 1024 * 1024); } catch { return J(413, { error: 'too_big' }); }
+      const ext = sniffImage(buf);
+      if (!ext) return J(400, { error: 'invalid_image' });
+      fs.mkdirSync(dir, { recursive: true });
+      removeLogo();
+      fs.writeFileSync(path.join(dir, `${guildId}.${ext}`), buf);
+      console.log(`[WebDashboard] ${sess.user.username} a changé le logo de bienvenue sur ${guild.name}`);
+      return J(200, { ok: true, has: true, ext });
+    }
+    return J(405, { error: 'method' });
+  }
 
   if (hpMediaKind) {
     const member = await guild.members.fetch(sess.user.id).catch(() => null);

@@ -34,6 +34,15 @@ function findWelcomeImageFile(guildId) {
     return null;
 }
 
+function findWelcomeLogoFile(guildId) {
+    const dir = dossierPersistant('welcome_logos');
+    for (const ext of SUPPORTED_IMAGE_EXTENSIONS) {
+        const filePath = path.join(dir, `${guildId}.${ext}`);
+        if (fs.existsSync(filePath)) return { filePath, ext };
+    }
+    return null;
+}
+
 function getWelcomeImagePath(guildId) {
     const found = findWelcomeImageFile(guildId);
     return found ? found.filePath : path.join(dossierPersistant('welcome_images'), `${guildId}.png`);
@@ -73,7 +82,7 @@ function salonRef(guild, id) {
 //   [Container à bande de couleur]
 //     ├─ # Titre
 //     ├─ séparateur
-//     ├─ Section : message (salutation + premiers pas) | avatar du membre à droite
+//     ├─ Section : message (salutation + premiers pas) | logo personnalisé ou avatar à droite
 //     ├─ séparateur
 //     ├─ lignes "description ........ [Bouton lien]" (une par bouton configuré)
 //     ├─ séparateur
@@ -84,6 +93,7 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
     const appearance = cfg.welcome_appearance || {};
     // Style « classique » (Premium) : on ignore l'image de bannière et on garde la carte générée
     const found = includeImage && appearance.cardStyle !== 'classique' ? findWelcomeImageFile(member.guild.id) : null;
+    const logo = includeImage ? findWelcomeLogoFile(member.guild.id) : null;
 
     const title = applyPlaceholders(appearance.title, member, { mentionAsName: true }) || `Bienvenue sur ${member.guild.name} !`;
     const rulesRef = salonRef(member.guild, cfg.welcome_rules_channel_id);
@@ -105,6 +115,9 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
 
     // Bannière personnalisée du serveur : juste sous le titre
     const attachments = [];
+    if (logo) {
+        attachments.push(new AttachmentBuilder(logo.filePath, { name: `welcome-logo.${logo.ext}` }));
+    }
     if (found) {
         const bannerName = `welcome.${found.ext}`;
         attachments.push(new AttachmentBuilder(found.filePath, { name: bannerName }));
@@ -116,17 +129,19 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
         container.addSeparatorComponents(separator());
     }
 
-    // Message + avatar du membre à droite
-    if (appearance.showAvatar === false) {
-        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(description));
-    } else {
+    // Message + logo personnalisé (ou avatar du membre) à droite
+    if (logo || appearance.showAvatar !== false) {
         container.addSectionComponents(
             new SectionBuilder()
                 .addTextDisplayComponents(new TextDisplayBuilder().setContent(description))
                 .setThumbnailAccessory(
-                    new ThumbnailBuilder().setURL(member.displayAvatarURL({ extension: 'png', size: 256 }))
+                    new ThumbnailBuilder().setURL(
+                        logo ? `attachment://welcome-logo.${logo.ext}` : member.displayAvatarURL({ extension: 'png', size: 256 })
+                    )
                 )
         );
+    } else {
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(description));
     }
 
     // Boutons : une ligne par bouton avec description, le reste en rangée classique
