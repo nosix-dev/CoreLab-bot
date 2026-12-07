@@ -228,6 +228,7 @@ const MODULES = [
       { key: 'welcome_appearance.color', label: 'Couleur', type: 'color', def: '#e8510d', premium: true },
       B('welcome_appearance.showAvatar', 'Afficher l’avatar du membre', true),
       B('welcome_appearance.showMemberCount', 'Afficher le nombre de membres', true, { hint: 'Dans le message par défaut et sur la carte de bienvenue.' }),
+      B('welcome_appearance.showCard', 'Afficher la carte détaillée en bas du message', true, { hint: 'Décochez cette option pour retirer la carte générée sous le texte. La bannière et le logo restent indépendants.' }),
       CH('welcome_rules_channel_id', 'Salon des règles', { hint: 'Cité dans le message par défaut et par la variable {rules}.' }),
       CH('welcome_roles_channel_id', 'Salon des rôles', { hint: 'Cité dans le message par défaut et par la variable {roles}.' }),
       S('welcome_appearance.cardStyle', 'Style de la carte de bienvenue', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),

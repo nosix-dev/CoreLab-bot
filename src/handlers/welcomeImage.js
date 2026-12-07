@@ -241,9 +241,9 @@ function registerWelcomeImageHandler(client) {
             const channel = member.guild.channels.cache.get(String(channelId));
             if (!channel?.isTextBased?.()) return;
 
-            // Pas d'image perso → carte de bienvenue générée par le bot (avatar, n° de membre, ancienneté du compte)
+            // Génère la carte détaillée du bas uniquement si elle est activée.
             let cardBuffer = null;
-            {
+            if (cfg.welcome_appearance?.showCard !== false) {
                 const hasBanner = !!findWelcomeImageFile(member.guild.id) && cfg.welcome_appearance?.cardStyle !== 'classique';
                 const hb = await guildHumanBotCount(member.guild);
                 cardBuffer = await renderWelcomeCard({
