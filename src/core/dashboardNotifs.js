@@ -1,7 +1,7 @@
 'use strict';
 /**
  * API « Notifications » du dashboard web : lister, ajouter, mettre en pause, personnaliser, retirer
- * les notifications suivies (YouTube Live/Vidéos, Twitch, TikTok, Instagram, Medal, Kick, Bluesky, Reddit, GitHub, RSS).
+ * les notifications suivies (YouTube Live/Vidéos, Twitch, TikTok, Instagram, Medal, Blog, Kick, Bluesky, Reddit, GitHub, RSS).
  * Mêmes données que la commande /notification (store.*Notifs) : les deux restent synchronisés.
  */
 const crypto = require('crypto');
@@ -15,6 +15,7 @@ const PLATEFORMES = {
   'youtube-live':  { key: 'ytNotifs',        label: 'YouTube · Live',     type: 'live' },
   'youtube-video': { key: 'ytNotifs',        label: 'YouTube · Vidéos',   type: 'video' },
   twitch:          { key: 'twitchNotifs',    label: 'Twitch' },
+  blog:            { key: 'blogNotifs',      label: 'Blog' },
   tiktok:          { key: 'tiktokNotifs',    label: 'TikTok' },
   instagram:       { key: 'instagramNotifs', label: 'Instagram' },
   medal:           { key: 'medalNotifs',     label: 'Medal' },
@@ -23,7 +24,6 @@ const PLATEFORMES = {
   reddit:          { key: 'socialNotifs',    label: 'Reddit',  type: 'reddit' },
   github:          { key: 'socialNotifs',    label: 'GitHub (releases)', type: 'github' },
   rss:             { key: 'socialNotifs',    label: 'Flux RSS', type: 'rss' }
-  // Blog volontairement absent : aucune tâche du bot ne publie encore ces notifications.
 };
 const CLES = [...new Set(Object.values(PLATEFORMES).map(p => p.key))];
 
@@ -176,6 +176,9 @@ async function ajouterBrut(guild, body) {
     if (!user) return introuvable('Chaîne Twitch introuvable.');
     if (arr.some(n => (n.twitchName || '').toLowerCase() === user.login.toLowerCase() && n.channelId === channelId)) return dejaMsg;
     arr.push({ ...base, twitchName: user.login, displayName: user.display_name, wasLive: false });
+  } else if (body.platform === 'blog') {
+    if (arr.some(n => String(n.url || '').toLowerCase() === url.toLowerCase() && n.channelId === channelId)) return dejaMsg;
+    arr.push({ ...base, url });
   } else if (body.platform === 'tiktok') {
     const { resolveTiktokUsername, fetchLatestVideo } = require('../tasks/tiktok');
     const username = await resolveTiktokUsername(url);
