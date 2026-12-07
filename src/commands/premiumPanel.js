@@ -269,6 +269,29 @@ async function execute(interaction) {
 }
 
 // ── Boutons et menu (customId « prem_* », routés depuis index.js) ──
+function dashboardInfo(userId) {
+  const id = String(userId);
+  const e = entrees(id);
+  const plan = (entry, active) => ({
+    active,
+    expiresAt: active && entry?.expires_at ? entry.expires_at : null
+  });
+  return {
+    owner: premium.estProprietaire(id),
+    plans: {
+      premium: plan(e.prem, premium.estPremium(id)),
+      customization: plan(e.perso, premium.estPremiumCustomisation(id)),
+      total: plan(e.total, premium.estPremiumTotal(id))
+    },
+    features: FAMILLES.map(f => ({
+      id: f.id,
+      name: f.nom,
+      active: acces(id, f.tier),
+      items: f.items
+    }))
+  };
+}
+
 async function routePremiumInteraction(interaction) {
   const id = interaction.customId;
   const client = interaction.client;
@@ -315,6 +338,7 @@ async function routePremiumInteraction(interaction) {
 module.exports = {
   data,
   execute,
+  dashboardInfo,
   routePremiumInteraction,
   buildHome,
   buildMine,

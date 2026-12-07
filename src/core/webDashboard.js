@@ -815,6 +815,76 @@ const hasAccess = (perms, owner) => {
   try { const p = BigInt(perms || '0'); return (p & ADMIN) === ADMIN || (p & MANAGE_GUILD) === MANAGE_GUILD; }
   catch { return false; }
 };
+function dashboardPageList() {
+  const pages = [
+    { id: 'overview', name: 'Vue d’ensemble' }, { id: 'commands', name: 'Commandes' },
+    { id: 'announcements', name: 'Annonces' }, { id: 'embeds', name: 'Messages' }, { id: 'social', name: 'Alertes réseaux' }
+  ];
+  for (const mod of MODULES) if (!pages.some(page => page.id === mod.id)) pages.push({ id: mod.id, name: mod.name });
+  return pages;
+}
+function dashboardRules(guildId) {
+  const value = obtenirConfigGuilde(guildId).dashboard_access;
+  return value && typeof value === 'object' && Array.isArray(value.roles) ? value.roles : [];
+}
+function managerAccess(guild, member) {
+  return !!member && (String(guild.ownerId) === String(member.id) || member.permissions.has(PermissionFlagsBits.Administrator) || member.permissions.has(PermissionFlagsBits.ManageGuild));
+}
+function roleDashboardAccess(guildId, member) {
+  const roles = dashboardRules(guildId).filter(rule => member.roles.cache.has(String(rule.roleId)));
+  const viewPages = new Set(), editPages = new Set();
+  for (const rule of roles) {
+    for (const page of Array.isArray(rule.viewPages) ? rule.viewPages : []) viewPages.add(String(page));
+    for (const page of Array.isArray(rule.editPages) ? rule.editPages : []) {
+      viewPages.add(String(page));
+      editPages.add(String(page));
+    }
+  }
+  return { viewPages: [...viewPages], editPages: [...editPages] };
+}
+async function dashboardMemberAccess(client, guildId, userId) {
+  const guild = client.guilds.cache.get(String(guildId));
+  if (!guild) return null;
+  const member = guild.members.cache.get(String(userId)) || await guild.members.fetch(String(userId)).catch(() => null);
+  if (!member) return null;
+  if (managerAccess(guild, member)) return { guild, member, manager: true, viewPages: ['*'], editPages: ['*'] };
+  const access = roleDashboardAccess(guildId, member);
+  return access.viewPages.length ? { guild, member, manager: false, ...access } : null;
+}
+function canAccessDashboardPage(access, pageId, write = false) {
+  if (!access) return false;
+  if (access.manager) return true;
+  if (pageId === '__any__') return access.viewPages.length > 0;
+  if (pageId === 'history') return access.viewPages.length > 0;
+  if (['access', 'backup'].includes(pageId)) return false;
+  const pages = write ? access.editPages : access.viewPages;
+  return pages.includes(pageId);
+}
+function dashboardApiPage(pathname) {
+  const match = pathname.match(/^\/api\/guilds\/\d+(?:\/(.*))?$/);
+  if (!match) return null;
+  const suffix = match[1] || '';
+  if (!suffix) return '__any__';
+  const mod = suffix.match(/^modules\/(\w+)$/);
+  if (mod) return mod[1];
+  if (suffix === 'mod/staff') return 'stafftools';
+  if (suffix === 'commands') return 'commands';
+  if (['meta', 'members'].includes(suffix)) return '__any__';
+  if (['activity', 'health'].includes(suffix)) return 'overview';
+  if (suffix === 'access') return 'access';
+  if (suffix === 'history' || suffix.startsWith('history/')) return 'history';
+  if (suffix.startsWith('config-backup')) return 'backup';
+  const first = suffix.split('/')[0];
+  const aliases = {
+    'ticket-settings': 'tickets', transcripts: 'tickets', transcript: 'tickets',
+    reports: 'discipline', 'quarantine-setup': 'discipline', mod: 'discipline',
+    announcements: 'announcements', embeds: 'embeds', messages: 'embeds',
+    notifs: 'social', radar: 'security', 'honeypot-media': 'honeypot', 'welcome-logo': 'welcome',
+    audit: 'logs', staff: 'stafftools', absences: 'stafftools'
+  };
+  if (aliases[first]) return aliases[first];
+  return MODULES.some(item => item.id === first) ? first : null;
+}
 /* Jetons OAuth Discord, chiffrés (AES-256-GCM, clé dérivée du secret) et gardés dans un fichier persistant.
    Ils servent à relire la liste des serveurs d'une personne à la demande (bouton « Actualiser » du dashboard) :
    serveur créé ou rejoint après la connexion, même si CoreLab n'y est pas encore, sans devoir se reconnecter. */
@@ -878,8 +948,7 @@ async function rafraichirGuildes(uid, secret, clientId) {
   return guilds.filter(g => hasAccess(g.permissions, g.owner)).slice(0, 100)
     .map(g => ({ id: g.id, name: String(g.name || '').slice(0, 60), icon: g.icon }));
 }
-/* Serveurs où CoreLab est présent et où la personne a accès (propriétaire, Administrateur ou Gérer le serveur),
-   même s'ils ne figuraient pas dans sa session : serveur créé ou rejoint après la connexion, bot invité depuis un autre onglet… */
+/* Serveurs où CoreLab est présent et où la personne a un accès de gestion ou un rôle dashboard autorisé. */
 const extraGuilds = new Map();   // userId -> { n, ts, list }
 const noAccess = new Map();      // "userId:guildId" -> date du dernier refus
 async function guildsSupplementaires(client, sess) {
@@ -895,7 +964,7 @@ async function guildsSupplementaires(client, sess) {
     if (known.has(g.id)) continue;
     if (String(g.ownerId) === uid) { found.push(g); continue; }
     const m = g.members.cache.get(uid);
-    if (m) { if (m.permissions.has('ManageGuild')) found.push(g); continue; }
+    if (m) { if (managerAccess(g, m) || roleDashboardAccess(g.id, m).viewPages.length) found.push(g); continue; }
     const t = noAccess.get(`${uid}:${g.id}`);
     if (t && Date.now() - t < 600000) continue;
     todo.push(g);
@@ -903,7 +972,7 @@ async function guildsSupplementaires(client, sess) {
   for (let i = 0; i < todo.length && i < 300; i += 10) {
     await Promise.all(todo.slice(i, i + 10).map(async g => {
       const m = await g.members.fetch(uid).catch(() => null);
-      if (m && m.permissions.has('ManageGuild')) found.push(g);
+      if (m && (managerAccess(g, m) || roleDashboardAccess(g.id, m).viewPages.length)) found.push(g);
       else noAccess.set(`${uid}:${g.id}`, Date.now());
     }));
   }
@@ -994,6 +1063,261 @@ function target(mod, guildId) {
     return api.settingsOf(guildId);
   }
   return obtenirConfigGuilde(guildId);
+}
+
+function dashboardHistoryOf(guildId) {
+  const cfg = obtenirConfigGuilde(guildId);
+  if (!Array.isArray(cfg.dashboard_history)) cfg.dashboard_history = [];
+  return cfg.dashboard_history;
+}
+function recordDashboardHistory(guildId, actor, kind, pageId, before, after, action = 'update') {
+  if (JSON.stringify(before) === JSON.stringify(after)) return null;
+  const beforeObj = before && typeof before === 'object' && !Array.isArray(before) ? before : {};
+  const afterObj = after && typeof after === 'object' && !Array.isArray(after) ? after : {};
+  const keys = [...new Set([...Object.keys(beforeObj), ...Object.keys(afterObj)])];
+  const changed = keys.filter(key => JSON.stringify(beforeObj[key]) !== JSON.stringify(afterObj[key]));
+  const module = MODULES.find(item => item.id === pageId);
+  const labels = changed.map(key => module?.fields.find(field => field.key === key)?.label || key).slice(0, 20);
+  const entry = {
+    id: crypto.randomBytes(10).toString('hex'),
+    at: new Date().toISOString(),
+    actorId: String(actor?.id || ''),
+    actorName: String(actor?.username || actor?.global_name || 'Utilisateur').slice(0, 100),
+    kind, pageId, action, changedKeys: changed, labels, before, after
+  };
+  const history = dashboardHistoryOf(guildId);
+  history.unshift(entry);
+  if (history.length > 100) history.length = 100;
+  persister('configuration');
+  return entry;
+}
+function validateDashboardAccess(guild, roles) {
+  if (!Array.isArray(roles) || roles.length > 25) return { error: '25 rôles maximum.' };
+  const pageIds = new Set(dashboardPageList().map(page => page.id));
+  const seen = new Set(), output = [];
+  for (const raw of roles) {
+    const roleId = String(raw?.roleId || '');
+    const role = guild.roles.cache.get(roleId);
+    if (!role || role.id === guild.id) return { error: 'Un rôle configuré est introuvable.' };
+    if (seen.has(roleId)) return { error: 'Un rôle ne peut apparaître qu’une fois.' };
+    seen.add(roleId);
+    const viewPages = Array.isArray(raw.viewPages) ? raw.viewPages.map(String) : [];
+    const editPages = Array.isArray(raw.editPages) ? raw.editPages.map(String) : [];
+    if (viewPages.length > pageIds.size || editPages.length > pageIds.size) return { error: 'Trop de pages pour un rôle.' };
+    if ([...viewPages, ...editPages].some(page => !pageIds.has(page))) return { error: 'Une page configurée est inconnue.' };
+    const view = [...new Set([...viewPages, ...editPages])];
+    output.push({ roleId, viewPages: view, editPages: [...new Set(editPages)] });
+  }
+  return { roles: output };
+}
+function dashboardAccessValues(guild) {
+  return dashboardRules(guild.id).map(rule => ({
+    roleId: String(rule.roleId),
+    roleName: guild.roles.cache.get(String(rule.roleId))?.name || 'Rôle supprimé',
+    viewPages: Array.isArray(rule.viewPages) ? rule.viewPages : [],
+    editPages: Array.isArray(rule.editPages) ? rule.editPages : []
+  }));
+}
+function exportDashboardConfig(client, guild) {
+  const modules = {};
+  for (const mod of MODULES.filter(item => !item.internal)) {
+    const values = readValues(mod, guild.id);
+    modules[mod.id] = Object.fromEntries(mod.fields.filter(field => !field.hidden).map(field => [field.key, values[field.key]]));
+  }
+  const customization = require('./commandCustomization');
+  const commands = Object.fromEntries(customization.listCommands(client, guild.id).filter(item => item.canToggle)
+    .map(item => [item.path, { enabled: item.enabled, roleIds: item.roleIds || [], channelIds: item.channelIds || [] }]));
+  return {
+    format: 'corelab-dashboard-config',
+    version: 1,
+    source: {
+      guildId: guild.id,
+      guildName: guild.name,
+      roles: guild.roles.cache.filter(role => role.id !== guild.id).map(role => ({ id: role.id, name: role.name })),
+      channels: guild.channels.cache.map(channel => ({ id: channel.id, name: channel.name, type: channel.type }))
+    },
+    modules,
+    commands,
+    access: dashboardRules(guild.id)
+  };
+}
+function remapResourceId(id, sourceResources, targetCollection, kind, warnings) {
+  if (!id) return '';
+  const source = (sourceResources || []).find(item => String(item.id) === String(id));
+  if (targetCollection.has(String(id))) return String(id);
+  if (!source) { warnings.push(`Référence ${kind} inconnue (${id}).`); return ''; }
+  const matches = [...targetCollection.values()].filter(item =>
+    item.name.toLocaleLowerCase() === String(source.name || '').toLocaleLowerCase() &&
+    (kind !== 'salon' || source.type === undefined || item.type === source.type));
+  if (matches.length === 1) return matches[0].id;
+  warnings.push(matches.length ? `Référence ${kind} ambiguë : ${source.name}.` : `Référence ${kind} non trouvée : ${source.name}.`);
+  return '';
+}
+function remapDashboardValue(field, value, resources, guild, warnings) {
+  const roleId = id => remapResourceId(id, resources?.roles, guild.roles.cache, 'rôle', warnings);
+  const channelId = id => remapResourceId(id, resources?.channels, guild.channels.cache, 'salon', warnings);
+  if (field.type === 'role') return value ? roleId(value) : '';
+  if (field.type === 'channel' || field.type === 'category') return value ? channelId(value) : '';
+  if (field.type === 'roles') return Array.isArray(value) ? value.map(roleId).filter(Boolean) : value;
+  if (field.type === 'channels') return Array.isArray(value) ? value.map(channelId).filter(Boolean) : value;
+  if (field.type === 'ranks' || field.type === 'xproles' || field.type === 'roleshop' || field.type === 'rolemultipliers') {
+    if (!Array.isArray(value)) return value;
+    return value.map(item => ({ ...item, roleId: roleId(item.roleId) })).filter(item => item.roleId);
+  }
+  if (field.type === 'channelmultipliers') {
+    if (!Array.isArray(value)) return value;
+    return value.map(item => ({ ...item, channelId: channelId(item.channelId) })).filter(item => item.channelId);
+  }
+  return value;
+}
+function remapCommandSettings(settings, resources, guild, warnings) {
+  const out = {};
+  for (const [commandPath, value] of Object.entries(settings || {})) {
+    const rule = typeof value === 'boolean' ? { enabled: value } : value;
+    if (!rule || typeof rule !== 'object') { out[commandPath] = value; continue; }
+    out[commandPath] = {
+      enabled: rule.enabled,
+      roleIds: (Array.isArray(rule.roleIds) ? rule.roleIds : []).map(id => remapResourceId(id, resources?.roles, guild.roles.cache, 'rôle', warnings)).filter(Boolean),
+      channelIds: (Array.isArray(rule.channelIds) ? rule.channelIds : []).map(id => remapResourceId(id, resources?.channels, guild.channels.cache, 'salon', warnings)).filter(Boolean)
+    };
+  }
+  return out;
+}
+function remapDashboardAccess(roles, resources, guild, warnings) {
+  return (Array.isArray(roles) ? roles : []).map(rule => ({
+    ...rule,
+    roleId: remapResourceId(rule.roleId, resources?.roles, guild.roles.cache, 'rôle', warnings)
+  })).filter(rule => rule.roleId);
+}
+async function importDashboardConfig(client, guild, actor, bundle) {
+  if (!bundle || bundle.format !== 'corelab-dashboard-config' || bundle.version !== 1 ||
+      !bundle.modules || typeof bundle.modules !== 'object' || Array.isArray(bundle.modules)) {
+    return { error: 'Fichier de configuration CoreLab invalide.' };
+  }
+  const { roleProblem } = require('../commands/roleMenu');
+  const executor = await guild.members.fetch(actor.id).catch(() => null);
+  const ctx = {
+    guild, roleProblem, executor,
+    chanIds: new Set(guild.channels.cache.filter(channel => TEXT_CHANNEL_TYPES.includes(channel.type)).map(channel => channel.id)),
+    catIds: new Set(guild.channels.cache.filter(channel => channel.type === CATEGORY_TYPE).map(channel => channel.id))
+  };
+  const allowPremium = premiumOk(actor.id), warnings = [], stagedModules = [];
+  for (const [moduleId, values] of Object.entries(bundle.modules)) {
+    const mod = MODULES.find(item => item.id === moduleId && !item.internal);
+    if (!mod || !values || typeof values !== 'object' || Array.isArray(values)) return { error: `Module invalide : ${moduleId}.` };
+    const fields = new Map(mod.fields.filter(field => !field.hidden).map(field => [field.key, field]));
+    if (Object.keys(values).some(key => !fields.has(key))) return { error: `Réglage inconnu dans le module ${moduleId}.` };
+    const current = readValues(mod, guild.id), dest = source(mod, guild.id), staged = [];
+    for (const [key, incoming] of Object.entries(values)) {
+      const field = fields.get(key);
+      const raw = remapDashboardValue(field, incoming, bundle.source, guild, warnings);
+      if (JSON.stringify(raw) === JSON.stringify(current[key])) continue;
+      if (field.premium && !allowPremium) return { error: `Le réglage « ${field.label} » nécessite Premium.`, premium: true };
+      const checked = checkField(field, raw, getPath(dest, field.key), ctx);
+      if (checked.err) return { error: `${field.label} : ${checked.err}` };
+      staged.push([field, checked.value]);
+    }
+    if (mod.check && staged.length) {
+      const next = { ...current };
+      for (const [field, value] of staged) next[field.key] = field.type === 'color' ? '#' + value.toString(16).padStart(6, '0') : (value === null ? '' : value);
+      const problem = mod.check(next);
+      if (problem) return { error: `Module ${mod.name} : ${problem}` };
+    }
+    if (staged.length) stagedModules.push({ mod, current, staged });
+  }
+
+  const customization = require('./commandCustomization');
+  let nextCommands = null;
+  if (bundle.commands !== undefined) {
+    nextCommands = remapCommandSettings(bundle.commands, bundle.source, guild, warnings);
+    const reason = customization.validateSettings(client, guild.id, nextCommands);
+    if (reason) return { error: reason };
+  }
+  let nextAccess = null;
+  if (bundle.access !== undefined) {
+    const mapped = remapDashboardAccess(bundle.access, bundle.source, guild, warnings);
+    const validated = validateDashboardAccess(guild, mapped);
+    if (validated.error) return { error: validated.error };
+    nextAccess = validated.roles;
+  }
+
+  for (const { mod, current, staged } of stagedModules) {
+    const dest = target(mod, guild.id);
+    for (const [field, value] of staged) {
+      if ((field.emptyDelete && value === '') || (field.type === 'bool' && field.delWhen !== undefined && value === field.delWhen)) delPath(dest, field.key);
+      else setPath(dest, field.key, value);
+      if (field.after) field.after(dest, value);
+    }
+    if (mod.id === 'automod' && staged.some(([field]) => field.type.startsWith('am'))) AM.syncFlags(dest);
+    if (mod.id === 'security' && staged.some(([field]) => field.key === 'security_antinuke')) SEC.syncFlags(dest);
+    await commit(mod, guild.id);
+    recordDashboardHistory(guild.id, actor, 'module', mod.id, current, readValues(mod, guild.id), 'import');
+  }
+  if (nextCommands) {
+    const cfg = obtenirConfigGuilde(guild.id), before = JSON.parse(JSON.stringify(cfg.command_settings || {}));
+    customization.saveSettings(guild.id, nextCommands);
+    recordDashboardHistory(guild.id, actor, 'commands', 'commands', before, JSON.parse(JSON.stringify(cfg.command_settings || {})), 'import');
+  }
+  if (nextAccess) {
+    const cfg = obtenirConfigGuilde(guild.id), before = JSON.parse(JSON.stringify(cfg.dashboard_access?.roles || []));
+    cfg.dashboard_access = { roles: nextAccess };
+    await persister('configuration');
+    recordDashboardHistory(guild.id, actor, 'access', 'access', before, nextAccess, 'import');
+  }
+  return { modulesUpdated: stagedModules.length, commandsUpdated: !!nextCommands, accessUpdated: !!nextAccess, warnings: [...new Set(warnings)].slice(0, 40) };
+}
+function dashboardHealth(client, guild) {
+  const modules = MODULES.filter(mod => !mod.internal).map(mod => {
+    const values = readValues(mod, guild.id);
+    return { id: mod.id, name: mod.name, enabled: mod.toggle ? !!values[mod.toggle] : null, values, mod };
+  });
+  const toggles = modules.filter(mod => mod.enabled !== null), active = toggles.filter(mod => mod.enabled);
+  const alerts = [], bot = guild.members.me;
+  const addAlert = (id, severity, title, detail) => alerts.push({ id, severity, title, detail });
+  if (!bot) addAlert('bot-member', 'error', 'Membre du bot introuvable', 'Actualise les membres du serveur puis réessaie.');
+  else {
+    const needsModeration = active.some(mod => /discipline|moderation|security|automod/i.test(mod.id + ' ' + mod.name));
+    if (needsModeration && !bot.permissions.has(PermissionFlagsBits.BanMembers)) {
+      addAlert('ban-members', 'warning', 'CoreLab ne peut pas bannir', 'Accorde-lui la permission « Bannir des membres » pour les actions de modération.');
+    }
+    const needsRoles = modules.some(({ mod, values }) => mod.fields.some(field => {
+      if (!field.assign) return false;
+      const value = values[field.key];
+      return Array.isArray(value) ? value.length > 0 : !!value;
+    }));
+    if (needsRoles && !bot.permissions.has(PermissionFlagsBits.ManageRoles)) {
+      addAlert('manage-roles', 'warning', 'CoreLab ne peut pas attribuer de rôles', 'Accorde-lui la permission « Gérer les rôles ».');
+    }
+    const botHighest = bot.roles.highest.position;
+    for (const { mod, values } of modules) for (const field of mod.fields) {
+      if (!field.assign) continue;
+      const value = values[field.key], ids = [];
+      if (typeof value === 'string') ids.push(value);
+      else if (Array.isArray(value)) for (const item of value) {
+        if (typeof item === 'string') ids.push(item);
+        else if (item?.roleId) ids.push(String(item.roleId));
+      }
+      for (const id of ids) {
+        const role = guild.roles.cache.get(String(id));
+        if (role && role.position >= botHighest) addAlert(`role-hierarchy-${id}`, 'warning', 'Rôle trop haut pour CoreLab', `Le rôle « ${role.name} » doit être placé sous le rôle du bot.`);
+      }
+    }
+    const missingChannels = new Set();
+    for (const { mod, values } of modules) for (const field of mod.fields) {
+      if (!['channel', 'category', 'channels'].includes(field.type)) continue;
+      const ids = Array.isArray(values[field.key]) ? values[field.key] : [values[field.key]];
+      for (const id of ids.filter(Boolean)) if (!guild.channels.cache.has(String(id))) missingChannels.add(String(id));
+    }
+    for (const id of missingChannels) addAlert(`channel-${id}`, 'error', 'Salon configuré introuvable', `Le salon ${id} a peut-être été supprimé ou CoreLab n’y a plus accès.`);
+  }
+  const enabledModules = active.map(({ id, name }) => ({ id, name }));
+  return {
+    configured: active.length,
+    total: toggles.length,
+    percent: toggles.length ? Math.round(active.length * 100 / toggles.length) : 0,
+    enabledModules,
+    alerts: alerts.slice(0, 30)
+  };
 }
 
 function premiumOk(userId) {
@@ -1450,9 +1774,145 @@ async function route(req, res, { client }, url) {
     if (extra.length) { const have = new Set(sess.guilds.map(g => g.id)); sess.guilds = sess.guilds.concat(extra.filter(g => !have.has(g.id))); }
   }
 
+  const guildRoute = p.match(/^\/api\/guilds\/(\d+)(?:\/.*)?$/);
+  if (guildRoute) {
+    const access = await dashboardMemberAccess(client, guildRoute[1], sess.user.id);
+    if (!access) return J(403, { error: 'forbidden' });
+    const pageId = dashboardApiPage(p);
+    if ((!pageId && !access.manager) || (pageId && !canAccessDashboardPage(access, pageId, req.method !== 'GET' && pageId !== 'history'))) {
+      return J(403, { error: 'forbidden' });
+    }
+  }
+
   if (p === '/api/me' && req.method === 'GET') {
     const owner = require('./constants').IDS_PROPRIETAIRES.has(String(sess.user?.id));
     return J(200, { user: sess.user, owner, guilds: sess.guilds.map(g => ({ ...g, botIn: client.guilds.cache.has(g.id) })) });
+  }
+  if (p === '/api/me/premium' && req.method === 'GET') {
+    return J(200, require('../commands/premiumPanel').dashboardInfo(sess.user.id));
+  }
+  const accessRoute = p.match(/^\/api\/guilds\/(\d+)\/access$/);
+  if (accessRoute) {
+    const guild = client.guilds.cache.get(accessRoute[1]);
+    if (!guild) return J(404, { error: 'bot_absent' });
+    const access = await dashboardMemberAccess(client, guild.id, sess.user.id);
+    if (!access?.manager) return J(403, { error: 'forbidden' });
+    if (req.method === 'GET') return J(200, { pages: dashboardPageList(), roles: dashboardAccessValues(guild) });
+    if (req.method !== 'PUT') return J(405, { error: 'method' });
+    let body;
+    try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
+    const result = validateDashboardAccess(guild, body.roles);
+    if (result.error) return J(400, { error: 'invalid', reason: result.error });
+    const cfg = obtenirConfigGuilde(guild.id), before = JSON.parse(JSON.stringify(cfg.dashboard_access?.roles || []));
+    cfg.dashboard_access = { roles: result.roles };
+    await persister('configuration');
+    recordDashboardHistory(guild.id, sess.user, 'access', 'access', before, result.roles);
+    console.log(`[WebDashboard] ${sess.user.username} a modifié les accès au dashboard sur ${guild.name}`);
+    return J(200, { ok: true, roles: dashboardAccessValues(guild) });
+  }
+  const historyRoute = p.match(/^\/api\/guilds\/(\d+)\/history(?:\/([a-f0-9]{20})\/restore)?$/);
+  if (historyRoute) {
+    const guild = client.guilds.cache.get(historyRoute[1]);
+    if (!guild) return J(404, { error: 'bot_absent' });
+    const access = await dashboardMemberAccess(client, guild.id, sess.user.id);
+    if (!access) return J(403, { error: 'forbidden' });
+    if (req.method === 'GET' && !historyRoute[2]) {
+      const entries = dashboardHistoryOf(guild.id).filter(entry =>
+        access.manager || entry.pageId === 'commands' && access.viewPages.includes('commands') || access.viewPages.includes(entry.pageId)
+      ).map(entry => ({
+        id: entry.id, at: entry.at, actorName: entry.actorName, pageId: entry.pageId,
+        action: entry.action, labels: entry.labels,
+        canRestore: access.manager || entry.kind === 'module' && access.editPages.includes(entry.pageId) ||
+          entry.kind === 'commands' && access.editPages.includes('commands')
+      }));
+      return J(200, { entries });
+    }
+    if (req.method !== 'POST' || !historyRoute[2]) return J(405, { error: 'method' });
+    const entry = dashboardHistoryOf(guild.id).find(item => item.id === historyRoute[2]);
+    if (!entry) return J(404, { error: 'history_entry' });
+    const requiredPage = entry.kind === 'commands' ? 'commands' : entry.pageId;
+    if (entry.kind === 'config' || !canAccessDashboardPage(access, requiredPage, true)) return J(403, { error: 'forbidden' });
+    if (entry.kind === 'module') {
+      const mod = MODULES.find(item => item.id === entry.pageId && !item.internal);
+      if (!mod) return J(400, { error: 'history_entry' });
+      const { roleProblem } = require('../commands/roleMenu');
+      const executor = await guild.members.fetch(sess.user.id).catch(() => null);
+      const ctx = {
+        guild, roleProblem, executor,
+        chanIds: new Set(guild.channels.cache.filter(channel => TEXT_CHANNEL_TYPES.includes(channel.type)).map(channel => channel.id)),
+        catIds: new Set(guild.channels.cache.filter(channel => channel.type === CATEGORY_TYPE).map(channel => channel.id))
+      };
+      const current = readValues(mod, guild.id), dest = target(mod, guild.id), staged = [];
+      for (const key of entry.changedKeys || []) {
+        const field = mod.fields.find(item => item.key === key);
+        if (!field || !(key in entry.before)) continue;
+        if (field.premium && !premiumOk(sess.user.id)) return J(403, { error: 'premium', field: key });
+        const checked = checkField(field, entry.before[key], getPath(dest, key), ctx);
+        if (checked.err) return J(400, { error: 'invalid', field: key, reason: checked.err });
+        staged.push([field, checked.value]);
+      }
+      const next = { ...current };
+      for (const [field, value] of staged) next[field.key] = field.type === 'color' ? '#' + value.toString(16).padStart(6, '0') : (value === null ? '' : value);
+      if (mod.check) {
+        const problem = mod.check(next);
+        if (problem) return J(400, { error: 'invalid', reason: problem });
+      }
+      for (const [field, value] of staged) {
+        if ((field.emptyDelete && value === '') || (field.type === 'bool' && field.delWhen !== undefined && value === field.delWhen)) delPath(dest, field.key);
+        else setPath(dest, field.key, value);
+        if (field.after) field.after(dest, value);
+      }
+      if (mod.id === 'automod' && staged.some(([field]) => field.type.startsWith('am'))) AM.syncFlags(dest);
+      if (mod.id === 'security' && staged.some(([field]) => field.key === 'security_antinuke')) SEC.syncFlags(dest);
+      await commit(mod, guild.id);
+      recordDashboardHistory(guild.id, sess.user, 'module', mod.id, current, readValues(mod, guild.id), 'restore');
+    } else if (entry.kind === 'commands') {
+      const customization = require('./commandCustomization');
+      const reason = customization.validateSettings(client, guild.id, entry.before);
+      if (reason) return J(400, { error: 'invalid', reason });
+      const cfg = obtenirConfigGuilde(guild.id), before = JSON.parse(JSON.stringify(cfg.command_settings || {}));
+      customization.saveSettings(guild.id, entry.before);
+      recordDashboardHistory(guild.id, sess.user, 'commands', 'commands', before, JSON.parse(JSON.stringify(cfg.command_settings || {})), 'restore');
+    } else if (entry.kind === 'access' && access.manager) {
+      const validated = validateDashboardAccess(guild, entry.before);
+      if (validated.error) return J(400, { error: 'invalid', reason: validated.error });
+      const cfg = obtenirConfigGuilde(guild.id), before = JSON.parse(JSON.stringify(cfg.dashboard_access?.roles || []));
+      cfg.dashboard_access = { roles: validated.roles };
+      await persister('configuration');
+      recordDashboardHistory(guild.id, sess.user, 'access', 'access', before, validated.roles, 'restore');
+    } else {
+      return J(400, { error: 'history_entry' });
+    }
+    return J(200, { ok: true });
+  }
+  const configBackupRoute = p.match(/^\/api\/guilds\/(\d+)\/config-backup$/);
+  if (configBackupRoute) {
+    const guild = client.guilds.cache.get(configBackupRoute[1]);
+    if (!guild) return J(404, { error: 'bot_absent' });
+    const access = await dashboardMemberAccess(client, guild.id, sess.user.id);
+    if (!access?.manager) return J(403, { error: 'forbidden' });
+    if (req.method === 'GET') return J(200, { config: exportDashboardConfig(client, guild) });
+    if (req.method !== 'POST') return J(405, { error: 'method' });
+    let body;
+    try { body = await readBody(req, 2_000_000); } catch { return J(400, { error: 'invalid' }); }
+    let bundle = body.config;
+    if (body.sourceGuildId) {
+      const sourceGuild = client.guilds.cache.get(String(body.sourceGuildId));
+      const sourceAccess = sourceGuild && await dashboardMemberAccess(client, sourceGuild.id, sess.user.id);
+      if (!sourceAccess?.manager) return J(403, { error: 'source_forbidden' });
+      bundle = exportDashboardConfig(client, sourceGuild);
+    }
+    const result = await importDashboardConfig(client, guild, sess.user, bundle);
+    if (result.error) return J(result.premium ? 403 : 400, { error: result.premium ? 'premium' : 'invalid', reason: result.error });
+    console.log(`[WebDashboard] ${sess.user.username} a importé une configuration sur ${guild.name}`);
+    return J(200, { ok: true, ...result });
+  }
+  const healthRoute = p.match(/^\/api\/guilds\/(\d+)\/health$/);
+  if (healthRoute) {
+    if (req.method !== 'GET') return J(405, { error: 'method' });
+    const guild = client.guilds.cache.get(healthRoute[1]);
+    if (!guild) return J(404, { error: 'bot_absent' });
+    return J(200, dashboardHealth(client, guild));
   }
   /* Blog : suppression d'un article (réservé au propriétaire du bot) */
   const blogm = p.match(/^\/api\/blog\/([^/]{1,40})$/);
@@ -1667,9 +2127,12 @@ async function route(req, res, { client }, url) {
       if (req.method === 'PUT') {
         let body;
         try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
-        const reason = customization.validateSettings(client, body.settings);
+        const reason = customization.validateSettings(client, cm[1], body.settings);
         if (reason) return J(400, { error: 'invalid', reason });
+        const before = JSON.parse(JSON.stringify(obtenirConfigGuilde(cm[1]).command_settings || {}));
         customization.saveSettings(cm[1], body.settings);
+        const after = JSON.parse(JSON.stringify(obtenirConfigGuilde(cm[1]).command_settings || {}));
+        recordDashboardHistory(cm[1], sess.user, 'commands', 'commands', before, after);
         console.log(`[WebDashboard] ${sess.user.username} a personnalisé les commandes sur ${cGuild.name}`);
         return J(200, { ok: true, commands: customization.listCommands(client, cm[1]) });
       }
@@ -2992,11 +3455,16 @@ async function route(req, res, { client }, url) {
   }
 
   if (!isMeta && !modId && req.method === 'GET') {
-    const modules = MODULES.filter(mod => !mod.internal).map(mod => {
+    const userAccess = await dashboardMemberAccess(client, guildId, sess.user.id);
+    const modules = MODULES.filter(mod => !mod.internal && canAccessDashboardPage(userAccess, mod.id)).map(mod => {
       const v = readValues(mod, guildId);
       return { id: mod.id, name: mod.name, group: mod.group, desc: mod.desc, enabled: mod.toggle ? !!v[mod.toggle] : null };
     });
-    return J(200, { id: guild.id, name: guild.name, icon: guild.icon, members: guild.memberCount, channels: guild.channels.cache.size, roles: guild.roles.cache.size, modules });
+    return J(200, {
+      id: guild.id, name: guild.name, icon: guild.icon, members: guild.memberCount, channels: guild.channels.cache.size, roles: guild.roles.cache.size,
+      access: { manager: userAccess?.manager || false, viewPages: userAccess?.viewPages || [], editPages: userAccess?.editPages || [] },
+      modules
+    });
   }
 
   if (isMeta && req.method === 'GET') {
@@ -3060,6 +3528,7 @@ async function route(req, res, { client }, url) {
       if (mod.id === 'security' && staged.some(([f]) => f.key === 'security_antinuke')) SEC.syncFlags(dest);
       if (mod.preview) { const ck = `${mod.preview}_card`; if (dest[ck] && !Object.keys(dest[ck]).length) delete dest[ck]; }
       await commit(mod, guildId);
+      recordDashboardHistory(guildId, sess.user, 'module', mod.id, prevValues, readValues(mod, guildId));
       // Journal de protection : même message que /protect-settings, avec « (activé sur le site) » / « (désactivé sur le site) » à la fin.
       if (mod.group === 'Protection' || mod.id === 'automod') {
         try {

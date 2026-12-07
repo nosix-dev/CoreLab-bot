@@ -623,7 +623,7 @@ client.on('interactionCreate', async interaction => {
     try {
       if (!require('./src/core/commandCustomization').isEnabled(interaction)) {
         return await interaction.reply({
-          content: '❌ Cette commande est désactivée sur ce serveur.',
+          content: '❌ Cette commande est désactivée ou tu n’as pas accès à son rôle ou salon autorisé.',
           flags: MessageFlags.Ephemeral
         });
       }
@@ -1270,8 +1270,8 @@ client.on('messageCreate', async message => {
   const name = message.content.slice(usedPrefix.length).trim().split(/\s+/)[0].toLowerCase();
   const handler = client.prefixCommands?.[name];
   if (!handler) return;
-  if (!require('./src/core/commandCustomization').isPrefixEnabled(message.guild.id, name)) {
-    return message.reply('❌ Cette commande est désactivée sur ce serveur.');
+  if (!require('./src/core/commandCustomization').isPrefixAllowed(message, name)) {
+    return message.reply('❌ Cette commande est désactivée ou tu n’as pas accès à son rôle ou salon autorisé.');
   }
   if (maintenance.bloquerPrefixe(message)) return;
   // broadcast réservé au propriétaire du bot uniquement
