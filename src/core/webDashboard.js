@@ -1827,17 +1827,17 @@ async function route(req, res, { client }, url) {
     }
     if (req.method === 'GET') {
       let member;
-      try { member = await client.rest.get(Routes.guildMember(guildId, '@me')); }
+      try { member = await guild.members.fetchMe({ force: true }); }
       catch (e) {
         console.error(`[WebDashboard] lecture du profil sur ${guild.name} :`, e.message);
         return J(502, { error: 'discord_unavailable' });
       }
       const saved = cfg.bot_profile && typeof cfg.bot_profile === 'object' ? cfg.bot_profile : {};
-      const userId = member.user?.id || client.user.id;
+      const userId = member.id;
       return J(200, {
         premium: premiumOk(sess.user.id),
         defaultName: client.user.username,
-        nickname: typeof saved.nickname === 'string' ? saved.nickname : (cfg.bot_nickname || member.nick || ''),
+        nickname: typeof saved.nickname === 'string' ? saved.nickname : (cfg.bot_nickname || member.nickname || ''),
         font: FONT_KEYS.includes(saved.font) ? saved.font : 'normal',
         avatarUrl: member.avatar ? discordCdn.guildMemberAvatar(guildId, userId, member.avatar, { size: 512 }) : null,
         bannerUrl: member.banner ? discordCdn.guildMemberBanner(guildId, userId, member.banner, { size: 1024 }) : null
