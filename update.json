@@ -1,0 +1,46 @@
+{
+  "channelId": "1513697900050387045",
+  "version": "5.5.44",
+  "date": "2026-12-07",
+  "mention": true,
+  "titre": "📌 Mise à jour 5.5.44 — API du CoreBoard, permissions et économie (5.5.44)",
+  "couleur": "#e8510d",
+  "article": {
+    "label": "Changelog",
+    "emoji": "📜",
+    "url": "https://corelab-4cn.pages.dev/docs#p-changelog"
+  },
+  "intro": "Le bot applique les droits d'accès au dashboard par rôle et par page, ainsi que les restrictions de commandes par rôle et salon. Son API gère l'historique et la restauration des réglages, l'export, l'import et la copie des configurations, le diagnostic de santé du serveur et les informations Premium. Les paramètres d'économie, les multiplicateurs d'XP et la configuration Diamant sont également disponibles par serveur.",
+  "banniere": {
+    "titre": "NOUVEAUTÉS",
+    "sousTitre": "PERMISSIONS · CONFIGURATION · ÉCONOMIE",
+    "commandes": []
+  },
+  "modifications": {
+    "🧭 Accès et commandes du CoreBoard": [
+      "[+] Le bot contrôle l'accès au dashboard selon les **rôles du serveur** et les droits de **lecture** ou de **modification** définis pour chaque page.",
+      "[+] Chaque commande peut être activée ou désactivée et limitée à certains **rôles** et **salons**; le bot applique ces restrictions.",
+      "[i] Les personnes en lecture seule peuvent consulter les pages autorisées sans enregistrer leurs réglages."
+    ],
+    "🧾 Historique et sauvegardes": [
+      "[+] Un **historique du dashboard** indique qui a modifié les réglages et quand; les versions autorisées peuvent être rétablies.",
+      "[+] Export, import et copie des réglages du serveur au format **JSON**, avec rapprochement des rôles et salons par leur nom.",
+      "[i] Les sauvegardes dashboard ne contiennent pas les soldes, diamants, sanctions ni la structure des rôles et salons."
+    ],
+    "🩺 Santé et Premium": [
+      "[+] L'API du bot fournit l'état des modules, le **score de santé** et les alertes liées à la configuration du serveur.",
+      "[+] L'API fournit les abonnements **Premium**, leurs échéances et les fonctions débloquées."
+    ],
+    "💰 Économie, XP et Diamant": [
+      "[+] Le bot permet de régler par serveur les gains économiques par message et en vocal.",
+      "[+] Les multiplicateurs d'XP peuvent varier selon le salon et les rôles.",
+      "[+] La configuration **Diamant** par serveur permet de régler les paliers, le salon et l'activation."
+    ]
+  },
+  "pied": "Ajoute CoreLab sur tes autres serveurs.",
+  "support": {
+    "label": "Inviter le bot",
+    "emoji": "🚀",
+    "url": "https://discord.com/oauth2/authorize?client_id=1403513450273177772&scope=bot%20applications.commands&permissions=8"
+  }
+}
