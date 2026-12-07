@@ -19,6 +19,17 @@ const {
 } = require('../core/premium');
 const cooldowns = new Map();
 
+function configuredMultiplier(member, cfg, channelId) {
+  const channelRule = (cfg.xp_channel_multipliers || []).find(rule => String(rule.channelId) === String(channelId));
+  const channelValue = Number(channelRule?.multiplier);
+  const channelMultiplier = Number.isFinite(channelValue) ? channelValue : 1;
+  const matchedRoles = (cfg.xp_role_multipliers || [])
+    .filter(rule => member.roles.cache.has(String(rule.roleId)))
+    .map(rule => Number.isFinite(Number(rule.multiplier)) ? Number(rule.multiplier) : 1);
+  const roleMultiplier = matchedRoles.length ? Math.max(...matchedRoles) : 1;
+  return Math.min(5, Math.max(0.1, channelMultiplier * roleMultiplier));
+}
+
 // ────────────────────────────────────────────────
 // Ajoute de l'XP à un membre et annonce la montée de niveau.
 // Utilisé par les messages (le vocal ne donne plus d'XP : voir /rankup).
@@ -98,7 +109,8 @@ function registerXpHandler(client) {
       cooldowns.set(key, now);
       const min = cfg.xp_min ?? 15;
       const max = cfg.xp_max ?? 25;
-      const gained = Math.round((Math.floor(Math.random() * (max - min + 1)) + min) * supporterLib.xpMultiplicateur(message.author.id) * require('../commands/calendrier').multiplicateurXp(message.guild.id));
+      const configured = configuredMultiplier(message.member, cfg, message.channel.id);
+      const gained = Math.max(1, Math.round((Math.floor(Math.random() * (max - min + 1)) + min) * configured * supporterLib.xpMultiplicateur(message.author.id) * require('../commands/calendrier').multiplicateurXp(message.guild.id)));
       await grantXp(message.member, cfg, gained);
     } catch (e) {
       console.error('Erreur du système XP :', e.message);
@@ -108,5 +120,6 @@ function registerXpHandler(client) {
 }
 module.exports = {
   registerXpHandler,
-  grantXp
+  grantXp,
+  _test: { configuredMultiplier }
 };

@@ -70,6 +70,18 @@ const DEFAULT_SETTINGS = {
   wheelCost: 100,          // prix d'un tour de /poke-wheel
   wheelCooldownMs: 15000,  // délai entre deux utilisations de /poke-wheel
   sellRatio: 0.5,          // part de la valeur d'un objet reversée lors d'une vente à la boutique
+  messageEnabled: false,
+  messageMin: 1,
+  messageMax: 3,
+  messageCooldownMs: 60 * 1000,
+  messageDailyCap: 100,
+  messageExcludedChannels: [],
+  voiceEnabled: false,
+  voiceAmount: 5,
+  voiceIntervalMs: 5 * 60 * 1000,
+  voiceDailyCap: 100,
+  voiceExcludedChannels: [],
+  roleShop: [],
 };
 
 // Historique des soldes, utilisé par /economy wallet pour l'évolution
@@ -143,16 +155,113 @@ function getBucket(guildId) {
 
 function getSettings(guildId) { return getBucket(guildId).settings; }
 
+function topAccounts(guildId, limit = 10) {
+  return Object.entries(getBucket(guildId).accounts)
+    .map(([userId, account]) => ({ userId, total: (Number(account.wallet) || 0) + (Number(account.bank) || 0) }))
+    .filter(account => account.total > 0)
+    .sort((a, b) => b.total - a.total)
+    .slice(0, Math.max(1, Math.min(25, Math.floor(limit))));
+}
+
 function getAccount(guildId, userId) {
   const bucket = getBucket(guildId);
   const uid = String(userId);
   if (!bucket.accounts[uid]) {
-    bucket.accounts[uid] = { wallet: 0, bank: 0, lastDaily: 0, lastWork: 0, lastFish: 0, lastSpin: 0, inventory: {} };
+    bucket.accounts[uid] = { wallet: 0, bank: 0, lastDaily: 0, lastWork: 0, lastFish: 0, lastSpin: 0, lastMessageEarnAt: 0, earnings: null, inventory: {} };
   }
+  if (!Number.isFinite(bucket.accounts[uid].lastMessageEarnAt)) bucket.accounts[uid].lastMessageEarnAt = 0;
   return bucket.accounts[uid];
 }
 
 function saveEconomy() { persist('economyData'); }
+
+function ensureEarningsDay(account) {
+  const date = new Date().toISOString().slice(0, 10);
+  if (!account.earnings || account.earnings.date !== date) account.earnings = { date, message: 0, voice: 0 };
+  return account.earnings;
+}
+
+function awardMessageEarnings(guildId, userId, channelId) {
+  const settings = getSettings(guildId);
+  if (!settings.enabled || !settings.messageEnabled || (settings.messageExcludedChannels || []).map(String).includes(String(channelId))) return 0;
+  const cap = Math.max(0, Number(settings.messageDailyCap) || 0);
+  if (!cap || settings.messageMin > settings.messageMax) return 0;
+  const account = getAccount(guildId, userId), earnings = ensureEarningsDay(account), now = Date.now();
+  if (now - account.lastMessageEarnAt < Math.max(0, Number(settings.messageCooldownMs) || 0) || earnings.message >= cap) return 0;
+  const min = Math.max(0, Math.round(Number(settings.messageMin) || 0));
+  const max = Math.max(min, Math.round(Number(settings.messageMax) || 0));
+  const amount = Math.min(cap - earnings.message, Math.floor(Math.random() * (max - min + 1)) + min);
+  if (!amount) return 0;
+  account.wallet += amount;
+  account.lastMessageEarnAt = now;
+  earnings.message += amount;
+  saveEconomy();
+  return amount;
+}
+
+function awardVoiceEarnings(guildId, userId) {
+  const settings = getSettings(guildId);
+  if (!settings.enabled || !settings.voiceEnabled) return 0;
+  const amount = Math.max(0, Math.round(Number(settings.voiceAmount) || 0));
+  const cap = Math.max(0, Number(settings.voiceDailyCap) || 0);
+  if (!amount || !cap) return 0;
+  const account = getAccount(guildId, userId), earnings = ensureEarningsDay(account);
+  const credited = Math.min(amount, cap - earnings.voice);
+  if (credited <= 0) return 0;
+  account.wallet += credited;
+  earnings.voice += credited;
+  saveEconomy();
+  return credited;
+}
+
+function registerEconomyHandler(client) {
+  const sessions = new Map();
+  client.on('messageCreate', message => {
+    if (!message.guild || message.author.bot || message.webhookId) return;
+    try { awardMessageEarnings(message.guild.id, message.author.id, message.channel.id); }
+    catch (e) { console.error('[Économie] gain message :', e.message); }
+  });
+  client.on('voiceStateUpdate', (before, after) => {
+    try {
+      const guild = after.guild || before.guild, member = after.member || before.member;
+      if (!guild || !member || member.user?.bot) return;
+      const key = `${guild.id}:${member.id}`, channelId = after.channelId;
+      const settings = getSettings(guild.id), excluded = (settings.voiceExcludedChannels || []).map(String).includes(String(channelId));
+      const muted = after.selfMute || after.selfDeaf || after.serverMute || after.serverDeaf;
+      if (!channelId || muted || excluded || !settings.enabled || !settings.voiceEnabled) { sessions.delete(key); return; }
+      const current = sessions.get(key);
+      if (!current || current.channelId !== channelId) sessions.set(key, { channelId, since: Date.now() });
+    } catch (e) { console.error('[Économie] état vocal :', e.message); }
+  });
+  const timer = setInterval(() => {
+    const now = Date.now();
+    for (const [key, session] of sessions) {
+      try {
+      const [guildId, userId] = key.split(':');
+      const guild = client.guilds.cache.get(guildId), member = guild?.members.cache.get(userId);
+      if (!guild || !member?.voice.channelId || member.voice.selfMute || member.voice.selfDeaf || member.voice.serverMute || member.voice.serverDeaf) {
+        sessions.delete(key);
+        continue;
+      }
+      const settings = getSettings(guildId);
+      if (!settings.enabled || !settings.voiceEnabled || (settings.voiceExcludedChannels || []).map(String).includes(String(member.voice.channelId))) {
+        sessions.delete(key);
+        continue;
+      }
+      if (session.channelId !== member.voice.channelId) {
+        sessions.set(key, { channelId: member.voice.channelId, since: now });
+        continue;
+      }
+      if (now - session.since < Math.max(60000, Number(settings.voiceIntervalMs) || 300000)) continue;
+      try {
+        awardVoiceEarnings(guildId, userId);
+        session.since = now;
+      } catch (e) { console.error('[Économie] gain vocal :', e.message); }
+      } catch (e) { console.error('[Économie] suivi vocal :', e.message); }
+    }
+  }, 15000);
+  timer.unref?.();
+}
 
 function getLevelBonus(guildId, userId) {
   const xpBucket = getGuildBucket(guildId, 'xpData', {});
@@ -409,6 +518,9 @@ const data = new SlashCommandBuilder()
   .addSubcommand(sub => sub
     .setName('classement')
     .setDescription('Voir les membres les plus riches du serveur'))
+  .addSubcommand(sub => sub
+    .setName('roles')
+    .setDescription('Acheter un rôle dans la boutique du serveur'))
   // ── Collection (la roue est maintenant la commande /poke-wheel) ──
   .addSubcommand(sub => sub
     .setName('collection')
@@ -444,6 +556,12 @@ async function execute(interaction) {
 
 // Corps de /economy <sous-commande>. Aussi appelé par /poke-wheel avec la sous-commande 'roue'.
 async function runEco(interaction, sub) {
+
+  if (sub === 'roles') {
+    const settings = getSettings(interaction.guild.id);
+    if (checkDisabled(interaction, settings)) return;
+    return runRoleShop(interaction, settings);
+  }
 
   // ── porte-monnaie ──
   if (sub === 'porte-monnaie') {
@@ -1696,4 +1814,95 @@ async function runEco(interaction, sub) {
   }
 }
 
-module.exports = { data, execute, runEco, recordAllEconomySnapshots };
+async function runRoleShop(interaction, settings) {
+  const guild = interaction.guild;
+  const products = (settings.roleShop || []).filter(item => {
+    const role = guild.roles.cache.get(String(item.roleId));
+    return role && !role.managed && role.id !== guild.id && Number(item.price) > 0;
+  }).map(item => ({ ...item }));
+  if (!products.length) {
+    return interaction.reply({ content: 'La boutique de rôles ne contient aucun rôle disponible.', flags: MessageFlags.Ephemeral });
+  }
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(`eco_roles_${interaction.id}`)
+    .setPlaceholder('Choisis un rôle à acheter')
+    .addOptions(products.map(item => {
+      const role = guild.roles.cache.get(String(item.roleId));
+      return { label: role.name.slice(0, 100), value: role.id, description: `Prix : ${formatMoney(item.price, settings)}`.slice(0, 100) };
+    }));
+  const row = new ActionRowBuilder().addComponents(select);
+  const embed = new EmbedBuilder()
+    .setTitle('🏷️ Boutique de rôles')
+    .setDescription(products.map(item => {
+      const role = guild.roles.cache.get(String(item.roleId));
+      return `${role} — **${formatMoney(item.price, settings)}**`;
+    }).join('\n'))
+    .setColor(0xE8510D);
+  await interaction.reply({ embeds: [embed], components: [row], flags: MessageFlags.Ephemeral });
+  const message = await interaction.fetchReply();
+  const collector = message.createMessageComponentCollector({ time: 120000 });
+  let buying = false;
+  collector.on('collect', async i => {
+    if (i.user.id !== interaction.user.id) {
+      return i.reply({ content: '❌ Cette boutique ne t’appartient pas.', flags: MessageFlags.Ephemeral });
+    }
+    if (buying) return i.reply({ content: '⏳ Un achat est déjà en cours.', flags: MessageFlags.Ephemeral });
+    buying = true;
+    await i.deferUpdate();
+    const currentSettings = getSettings(guild.id);
+    const product = (currentSettings.roleShop || []).find(item => String(item.roleId) === i.values[0]);
+    const displayedProduct = products.find(item => String(item.roleId) === i.values[0]);
+    const role = product && guild.roles.cache.get(String(product.roleId));
+    const member = await guild.members.fetch({ user: interaction.user.id, force: true }).catch(() => null);
+    const botMember = guild.members.me;
+    if (!product || !displayedProduct || !role || role.managed || role.id === guild.id || !botMember || role.position >= botMember.roles.highest.position) {
+      await interaction.editReply({ content: '❌ Ce rôle n’est plus disponible ou CoreLab ne peut pas le donner.', embeds: [], components: [row] });
+      buying = false;
+      return;
+    }
+    if (Number(product.price) !== Number(displayedProduct.price)) {
+      await interaction.editReply({ content: 'Le prix de ce rôle a changé. Rouvre la boutique pour voir le nouveau prix.', embeds: [], components: [] });
+      collector.stop('price_changed');
+      return;
+    }
+    if (!member) {
+      await interaction.editReply({ content: '❌ Impossible de retrouver ton membre sur ce serveur.', embeds: [], components: [row] });
+      buying = false;
+      return;
+    }
+    if (member.roles.cache.has(role.id)) {
+      await interaction.editReply({ content: 'Tu possèdes déjà ce rôle.', embeds: [], components: [row] });
+      buying = false;
+      return;
+    }
+    const account = getAccount(guild.id, member.id);
+    if (account.wallet < product.price) {
+      await interaction.editReply({ content: `Il te faut **${formatMoney(product.price, currentSettings)}** dans ton portefeuille pour acheter ${role}.`, embeds: [], components: [row] });
+      buying = false;
+      return;
+    }
+    account.wallet -= product.price;
+    saveEconomy();
+    try {
+      await member.roles.add(role, 'Achat permanent dans la boutique économie');
+    } catch (e) {
+      account.wallet += product.price;
+      saveEconomy();
+      console.error(`[Économie] attribution du rôle ${role.id} impossible :`, e.message);
+      await interaction.editReply({ content: '❌ CoreLab n’a pas pu donner le rôle; ton achat a été remboursé.', embeds: [], components: [row] });
+      buying = false;
+      return;
+    }
+    await interaction.editReply({ content: `✅ Tu as acheté ${role} pour **${formatMoney(product.price, currentSettings)}**. Le rôle est permanent.`, embeds: [], components: [] });
+    collector.stop('purchased');
+  });
+  collector.on('end', (_, reason) => {
+    if (reason === 'purchased') return;
+    interaction.editReply({ components: [] }).catch(e => {
+      if (e.code !== 10008 && e.code !== 10062) console.error('[Économie] fermeture de la boutique :', e.message);
+    });
+  });
+}
+
+const dashboard = { settingsOf: getSettings, save: saveEconomy, top: topAccounts };
+module.exports = { data, execute, runEco, recordAllEconomySnapshots, registerEconomyHandler, dashboard, _test: { awardMessageEarnings, awardVoiceEarnings } };

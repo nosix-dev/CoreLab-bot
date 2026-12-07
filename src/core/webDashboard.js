@@ -30,7 +30,7 @@ const HONEYPOT_MEDIA_DIR = dossierPersistant('src/data/protect_images', 'protect
 
 /* ============================================================
    Modules affichés dans le dashboard.
-   store : 'config' (bot_config.json, par défaut) ou 'rankup'
+   store : 'config' (bot_config.json, par défaut), 'rankup' ou 'economy'
    Types : bool | text | longtext | number | select | color
            channel | category | role | channels | roles | ranks | xproles
    Options : section (titre de groupe), hint, dep (clé bool qui active le champ),
@@ -47,6 +47,7 @@ const CAT = (key, label, x) => ({ key, label, type: 'category', def: '', ...x })
 const RO = (key, label, x) => ({ key, label, type: 'role', def: '', assign: true, ...x });
 const CHS = (key, label, x) => ({ key, label, type: 'channels', def: [], ...x });
 const ROS = (key, label, x) => ({ key, label, type: 'roles', def: [], assign: true, ...x });
+const D = (key, label, unit, scale, def, min, max, x) => ({ key, label, type: 'duration', unit, scale, def, min, max, ...x });
 const O = (...pairs) => pairs.map(([v, l]) => ({ v, l }));
 // Champs des modules « Mode nuit », « Alertes réseau » et « Permissions sensibles »
 const TM = (key, label, def, x) => ({ key, label, type: 'time', def, ...x });
@@ -308,7 +309,9 @@ const MODULES = [
       CH('xp_level_channel_id', 'Salon des annonces de niveau', { dep: 'xp_enabled', hint: 'Vide = dans le salon du message.' }),
       CHS('xp_ignored_channels', 'Salons ignorés (pas d’XP)', { dep: 'xp_enabled' }),
       S('xp_roles_mode', 'Mode des rôles de récompense', 'stack', O(['stack', 'Cumulatif : garde tous les rôles'], ['replace', 'Remplacement : garde le plus haut']), { section: 'Récompenses', dep: 'xp_enabled' }),
-      { key: 'xp_roles', label: 'Rôles par niveau', type: 'xproles', def: [], assign: true, dep: 'xp_enabled' }
+      { key: 'xp_roles', label: 'Rôles par niveau', type: 'xproles', def: [], assign: true, dep: 'xp_enabled' },
+      { key: 'xp_channel_multipliers', label: 'Multiplicateurs par salon', type: 'channelmultipliers', def: [], dep: 'xp_enabled', section: 'Multiplicateurs', hint: 'Un seul multiplicateur s’applique par salon. Il se cumule avec le meilleur multiplicateur de rôle; le résultat est limité entre ×0,1 et ×5.' },
+      { key: 'xp_role_multipliers', label: 'Multiplicateurs par rôle', type: 'rolemultipliers', def: [], dep: 'xp_enabled', hint: 'Si un membre possède plusieurs rôles listés, seul le multiplicateur le plus élevé est pris en compte.' }
     ],
     check: v => (v.xp_min > v.xp_max ? 'L’XP minimum doit être inférieur ou égal à l’XP maximum.' : null)
   },
@@ -321,6 +324,47 @@ const MODULES = [
       CH('channelId', 'Salon d’annonce (optionnel)', { dep: 'enabled' }),
       { key: 'ranks', label: 'Paliers', type: 'ranks', def: [], assign: true, dep: 'enabled', hint: '0 = pas de condition sur ce critère. Les rôles dangereux, gérés par un bot ou au-dessus du bot sont refusés.' }
     ]
+  },
+  {
+    id: 'economy', name: '💰 Économie', group: 'Économie', toggle: 'enabled', store: 'economy',
+    desc: 'Monnaie, gains automatiques, boutique de rôles et paramètres de l’économie du serveur.',
+    fields: [
+      B('enabled', 'Activer l’économie', true),
+      T('currencyName', 'Nom de la monnaie', 32, { section: 'Monnaie' }),
+      T('currencyEmoji', 'Emoji de la monnaie', 32),
+      N('dailyAmount', 'Gain quotidien', 200, 0, 1000000000, { section: 'Récompenses existantes' }),
+      D('dailyCooldownMs', 'Délai du daily (heures)', 'heures', 3600000, 24, 1, 168),
+      N('workMin', 'Gain minimum du travail', 80, 0, 1000000000),
+      N('workMax', 'Gain maximum du travail', 220, 0, 1000000000),
+      D('workCooldownMs', 'Délai entre deux travaux (minutes)', 'minutes', 60000, 60, 1, 10080),
+      D('fishCooldownMs', 'Délai entre deux pêches (minutes)', 'minutes', 60000, 10, 1, 1440),
+      N('goalAmount', 'Objectif de progression du portefeuille', 1000000, 1, 1000000000),
+      B('messageEnabled', 'Activer les gains par message', false, { section: 'Gains par message' }),
+      N('messageMin', 'Gain minimum par message', 1, 0, 1000000, { dep: 'messageEnabled' }),
+      N('messageMax', 'Gain maximum par message', 3, 0, 1000000, { dep: 'messageEnabled' }),
+      D('messageCooldownMs', 'Délai entre deux gains (minutes)', 'minutes', 60000, 1, 0, 1440, { dep: 'messageEnabled' }),
+      N('messageDailyCap', 'Plafond quotidien par membre', 100, 0, 1000000000, { dep: 'messageEnabled', hint: '0 = aucun gain automatique par message.' }),
+      CHS('messageExcludedChannels', 'Salons sans gains', { dep: 'messageEnabled' }),
+      B('voiceEnabled', 'Activer les gains en vocal', false, { section: 'Gains en vocal' }),
+      N('voiceAmount', 'Gain par intervalle vocal', 5, 0, 1000000, { dep: 'voiceEnabled' }),
+      D('voiceIntervalMs', 'Durée de l’intervalle (minutes)', 'minutes', 60000, 5, 1, 1440, { dep: 'voiceEnabled' }),
+      N('voiceDailyCap', 'Plafond quotidien par membre', 100, 0, 1000000000, { dep: 'voiceEnabled', hint: '0 = aucun gain automatique en vocal.' }),
+      CHS('voiceExcludedChannels', 'Salons sans gains', { dep: 'voiceEnabled' }),
+      { key: 'roleShop', label: 'Rôles à acheter', type: 'roleshop', def: [], assign: true, section: 'Boutique de rôles', hint: 'Achat permanent avec le solde du portefeuille. Chaque rôle ne peut être acheté que si le membre ne le possède pas déjà.' },
+      N('wheelCost', 'Prix d’un tour de roue', 100, 1, 1000000000, { section: 'Collection' }),
+      D('wheelCooldownMs', 'Délai entre deux tours (secondes)', 'secondes', 1000, 15, 0, 86400),
+      { key: 'sellRatio', label: 'Rachat des objets (pourcentage)', type: 'percent', def: 50, min: 1, max: 100, hint: 'Part de la valeur d’un objet reversée lors d’une vente à la boutique.' }
+    ],
+    check: v => {
+      if (v.workMin > v.workMax) return 'Le gain minimum du travail doit être inférieur ou égal au maximum.';
+      if (v.messageMin > v.messageMax) return 'Le gain minimum par message doit être inférieur ou égal au maximum.';
+      return null;
+    },
+    extra: (guildId, guild) => {
+      const api = economyApi();
+      if (!api) throw new Error('Économie indisponible');
+      return { ranking: api.top(guildId).map(row => ({ ...row, name: guild.members.cache.get(row.userId)?.displayName || row.userId })) };
+    }
   },
   {
     id: 'starboard', name: '🌟 Starboard', group: 'Animation', toggle: 'starboard_enabled',
@@ -660,7 +704,13 @@ const MODULES = [
     desc: 'Active les gains gratuits de gemmes par messages et vocal pour la mascotte Diamant. Les données du diamant appartiennent aux utilisateurs.',
     fields: [
       B('diamant_gains_enabled', 'Activer les gains du diamant', true),
-      CH('diamant_announcement_channel_id', 'Salon des annonces du diamant', { hint: 'Salon optionnel pour les annonces publiques de progression.' }),
+      CH('diamant_announcement_channel_id', 'Salon des annonces du diamant', { hint: 'Salon optionnel pour annoncer les changements de stade. Les seuils de stade restent communs à tous les serveurs.' }),
+      N('diamant_message_gems', 'Gemmes gagnées par message', 2, 0, 1000, { section: 'Gains par message' }),
+      D('diamant_message_cooldown_ms', 'Délai entre deux gains (minutes)', 'minutes', 60000, 1, 0, 1440),
+      N('diamant_message_daily_cap', 'Plafond quotidien par membre', 40, 0, 100000, { hint: '0 = aucun gain par message.' }),
+      N('diamant_voice_gems', 'Gemmes gagnées par intervalle vocal', 5, 0, 1000, { section: 'Gains en vocal' }),
+      D('diamant_voice_interval_ms', 'Durée de l’intervalle vocal (minutes)', 'minutes', 60000, 5, 1, 1440),
+      N('diamant_voice_daily_cap', 'Plafond quotidien par membre', 50, 0, 100000, { hint: '0 = aucun gain en vocal.' }),
       CHS('diamant_excluded_channels', 'Salons sans gain', { hint: 'Les messages et le temps vocal dans ces salons ne donnent aucune gemme.' })
     ]
   },
@@ -861,7 +911,7 @@ async function guildsSupplementaires(client, sess) {
   extraGuilds.set(uid, { n, ts: Date.now(), list });
   return list;
 }
-const publicField = f => ({ key: f.key, label: f.label, type: f.type, hint: f.hint, min: f.min, max: f.max, options: f.options, section: f.section, dep: f.dep, premium: !!f.premium, assign: !!f.assign });
+const publicField = f => ({ key: f.key, label: f.label, type: f.type, hint: f.hint, min: f.min, max: f.max, options: f.options, section: f.section, dep: f.dep, premium: !!f.premium, assign: !!f.assign, unit: f.unit, scale: f.scale, step: f.step });
 
 const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
 const setPath = (o, p, v) => {
@@ -902,13 +952,19 @@ function readBody(req, limit = 60000) {
   });
 }
 
-/* ---------- Accès aux données (config du bot ou Rankup) ---------- */
+/* ---------- Accès aux données (config du bot, Rankup ou Économie) ---------- */
 function rankupApi() { try { return require('../commands/rankup').dashboard || null; } catch { return null; } }
+function economyApi() { try { return require('../commands/economy').dashboard || null; } catch { return null; } }
 function source(mod, guildId) {
   if (mod.store === 'rankup') {
     const api = rankupApi();
     if (!api) return { enabled: false, mode: 'all', channelId: null, ranks: [] };
     return api.cfgOf(guildId, false) || { enabled: false, mode: 'all', channelId: null, ranks: [] };
+  }
+  if (mod.store === 'economy') {
+    const api = economyApi();
+    if (!api) throw new Error('Économie indisponible');
+    return api.settingsOf(guildId);
   }
   return obtenirConfigGuilde(guildId);
 }
@@ -919,6 +975,11 @@ function commit(mod, guildId) {
     api.cfgOf(guildId, true); // crée l'entrée si besoin
     return api.save();
   }
+  if (mod.store === 'economy') {
+    const api = economyApi();
+    if (!api) throw new Error('Économie indisponible');
+    return api.save();
+  }
   return persister('configuration');
 }
 function target(mod, guildId) {
@@ -926,6 +987,11 @@ function target(mod, guildId) {
     const api = rankupApi();
     if (!api) throw new Error('Rankup indisponible');
     return api.cfgOf(guildId, true);
+  }
+  if (mod.store === 'economy') {
+    const api = economyApi();
+    if (!api) throw new Error('Économie indisponible');
+    return api.settingsOf(guildId);
   }
   return obtenirConfigGuilde(guildId);
 }
@@ -962,6 +1028,11 @@ function readField(f, raw) {
     case 'numselect': { const n = Number(raw); return raw !== null && raw !== undefined && f.options.some(o => o.v === n) ? n : f.def; }
     case 'perms': return Array.isArray(raw) ? raw.filter(k => sec.PERM_KEYS.includes(k)) : f.def;
     case 'members': return Array.isArray(raw) ? raw.map(String) : [];
+    case 'duration': { const n = Number(raw); return Number.isFinite(n) ? n / f.scale : f.def; }
+    case 'percent': { const n = Number(raw); return Number.isFinite(n) ? n * 100 : f.def; }
+    case 'roleshop': return Array.isArray(raw) ? raw.map(r => ({ roleId: String(r.roleId || ''), price: Number(r.price) || 0 })) : [];
+    case 'channelmultipliers': return Array.isArray(raw) ? raw.map(r => ({ channelId: String(r.channelId || ''), multiplier: Number(r.multiplier) || 1 })) : [];
+    case 'rolemultipliers': return Array.isArray(raw) ? raw.map(r => ({ roleId: String(r.roleId || ''), multiplier: Number(r.multiplier) || 1 })) : [];
     case 'schedules': return Array.isArray(raw) ? raw : [];
     case 'tiers': return Array.isArray(raw) ? raw : [];
     case 'linkbuttons': return Array.isArray(raw) ? raw.slice(0, 5).map(b => ({ label: String(b?.label || ''), url: String(b?.url || ''), description: String(b?.description || '') })) : [];
@@ -1003,6 +1074,16 @@ function checkField(f, v, cur, ctx) {
       const n = Number(v);
       if (!Number.isFinite(n)) return bad('nombre invalide');
       return { value: Math.min(f.max ?? 1e9, Math.max(f.min ?? -1e9, Math.round(n))) };
+    }
+    case 'duration': {
+      const n = Number(v);
+      if (!Number.isFinite(n) || !Number.isFinite(f.scale) || f.scale <= 0) return bad('durée invalide');
+      return { value: Math.round(Math.min(f.max ?? 1e9, Math.max(f.min ?? 0, n)) * f.scale) };
+    }
+    case 'percent': {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return bad('pourcentage invalide');
+      return { value: Math.min(f.max ?? 100, Math.max(f.min ?? 0, n)) / 100 };
     }
     case 'select': {
       const s = String(v ?? '');
@@ -1101,6 +1182,40 @@ function checkField(f, v, cur, ctx) {
         if (!roleId) return bad('choisis un rôle pour chaque niveau');
         if (!old.has(roleId)) { const e = roleCheck(roleId); if (e) return bad(e); }
         out.push({ level, roleId });
+      }
+      return { value: out };
+    }
+    case 'roleshop': {
+      if (!Array.isArray(v) || v.length > MAX_LIST) return bad(`${MAX_LIST} rôles maximum`);
+      const seen = new Set(), out = [];
+      for (const r of v) {
+        const roleId = String(r?.roleId || '');
+        const price = Math.round(Number(r?.price));
+        if (!roleId) return bad('choisis un rôle pour chaque article');
+        if (seen.has(roleId)) return bad('un rôle ne peut apparaître qu’une fois dans la boutique');
+        if (!Number.isInteger(price) || price < 1 || price > 1000000000) return bad('le prix doit être compris entre 1 et 1 000 000 000');
+        const e = roleCheck(roleId); if (e) return bad(e);
+        seen.add(roleId); out.push({ roleId, price });
+      }
+      return { value: out };
+    }
+    case 'channelmultipliers': case 'rolemultipliers': {
+      if (!Array.isArray(v) || v.length > MAX_LIST) return bad(`${MAX_LIST} multiplicateurs maximum`);
+      const channelType = f.type === 'channelmultipliers', idKey = channelType ? 'channelId' : 'roleId';
+      const old = new Set((cur || []).map(r => String(r[idKey]))), seen = new Set(), out = [];
+      for (const r of v) {
+        const id = String(r?.[idKey] || '');
+        const multiplier = Number(r?.multiplier);
+        if (!id) return bad(channelType ? 'choisis un salon pour chaque multiplicateur' : 'choisis un rôle pour chaque multiplicateur');
+        if (seen.has(id)) return bad(channelType ? 'un salon ne peut apparaître qu’une fois' : 'un rôle ne peut apparaître qu’une fois');
+        if (!Number.isFinite(multiplier) || multiplier < 0.1 || multiplier > 5) return bad('le multiplicateur doit être compris entre ×0,1 et ×5');
+        if (channelType) {
+          if (!old.has(id) && !ctx.chanIds.has(id)) return bad('salon introuvable');
+        } else if (!old.has(id)) {
+          const role = ctx.guild.roles.cache.get(id);
+          if (!role || role.id === ctx.guild.id) return bad('rôle introuvable');
+        }
+        seen.add(id); out.push({ [idKey]: id, multiplier: Math.round(multiplier * 100) / 100 });
       }
       return { value: out };
     }
@@ -2901,7 +3016,7 @@ async function route(req, res, { client }, url) {
     if (!mod) return J(404, { error: 'module' });
 
     if (req.method === 'GET') {
-      return J(200, { module: { id: mod.id, name: mod.name, desc: mod.desc, preview: mod.preview || null, fields: mod.fields.filter(f => !f.hidden).map(publicField) }, values: readValues(mod, guildId), premium: premiumOk(sess.user.id), ...(mod.extra ? mod.extra(guildId) : {}) });
+      return J(200, { module: { id: mod.id, name: mod.name, desc: mod.desc, preview: mod.preview || null, fields: mod.fields.filter(f => !f.hidden).map(publicField) }, values: readValues(mod, guildId), premium: premiumOk(sess.user.id), ...(mod.extra ? mod.extra(guildId, guild) : {}) });
     }
 
     if (req.method === 'PUT') {

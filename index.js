@@ -1377,6 +1377,7 @@ registerWelcomeHandler(client);
 registerProtectionSetupHandler(client);
 registerGoodbyeHandler(client);
 registerXpHandler(client);
+require('./src/commands/economy').registerEconomyHandler(client);
 registerDiamantHandler(client);
 registerProtectionHandlers(client);
 require('./src/commands/quests').registerQuests(client);

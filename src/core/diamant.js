@@ -49,6 +49,15 @@ function ensureDaily(d) {
     }
 }
 
+function ensureServerGains(d, guildId) {
+    if (!d.serverGains || typeof d.serverGains !== 'object') d.serverGains = {};
+    const id = String(guildId);
+    if (!d.serverGains[id] || d.serverGains[id].date !== todayKey()) {
+        d.serverGains[id] = { date: todayKey(), messageGems: 0, voiceGems: 0, lastMessageAt: null };
+    }
+    return d.serverGains[id];
+}
+
 function getLevelAndStage(xp) {
     let stage = 1;
     for (const item of C.STADES) {
@@ -156,30 +165,37 @@ function getStage(d) {
     return C.STADES.find(stage => stage.niveau === d.stage) || C.STADES[0];
 }
 
-function addMessageGems(userId, guildId, channelId) {
+function addMessageGems(userId, guildId, channelId, options = {}) {
     const d = getDiamant(userId);
     if (!d) return null;
-    ensureDaily(d);
-    if (d.daily.messageGems >= C.GAINS.MESSAGE_PLAFOND_JOUR) return null;
-    if (d.lastMessageAt && Date.now() - new Date(d.lastMessageAt).getTime() < C.GAINS.MESSAGE_COOLDOWN_MS) return null;
-    d.lastMessageAt = new Date().toISOString();
-    d.daily.messageGems += C.GAINS.MESSAGE_GEMMES;
-    d.gems += C.GAINS.MESSAGE_GEMMES;
+    const gains = ensureServerGains(d, guildId);
+    const amount = Math.max(0, Math.round(Number(options.amount ?? C.GAINS.MESSAGE_GEMMES)));
+    const cap = Math.max(0, Math.round(Number(options.dailyCap ?? C.GAINS.MESSAGE_PLAFOND_JOUR)));
+    const cooldown = Math.max(0, Number(options.cooldownMs ?? C.GAINS.MESSAGE_COOLDOWN_MS));
+    if (!amount || !cap || gains.messageGems >= cap) return null;
+    if (gains.lastMessageAt && Date.now() - gains.lastMessageAt < cooldown) return null;
+    gains.lastMessageAt = Date.now();
+    const credited = Math.min(amount, cap - gains.messageGems);
+    gains.messageGems += credited;
+    d.gems += credited;
     d.updatedAt = new Date().toISOString();
     persister('diamants');
-    return C.GAINS.MESSAGE_GEMMES;
+    return credited;
 }
 
-function addVoiceGems(userId) {
+function addVoiceGems(userId, guildId, options = {}) {
     const d = getDiamant(userId);
     if (!d) return null;
-    ensureDaily(d);
-    if (d.daily.voiceGems >= C.GAINS.VOCAL_PLAFOND_JOUR) return null;
-    d.daily.voiceGems += C.GAINS.VOCAL_GEMMES;
-    d.gems += C.GAINS.VOCAL_GEMMES;
+    const gains = ensureServerGains(d, guildId);
+    const amount = Math.max(0, Math.round(Number(options.amount ?? C.GAINS.VOCAL_GEMMES)));
+    const cap = Math.max(0, Math.round(Number(options.dailyCap ?? C.GAINS.VOCAL_PLAFOND_JOUR)));
+    if (!amount || !cap || gains.voiceGems >= cap) return null;
+    const credited = Math.min(amount, cap - gains.voiceGems);
+    gains.voiceGems += credited;
+    d.gems += credited;
     d.updatedAt = new Date().toISOString();
     persister('diamants');
-    return C.GAINS.VOCAL_GEMMES;
+    return credited;
 }
 
 module.exports = {

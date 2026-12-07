@@ -25,6 +25,7 @@ const {
 } = require('../core/diamant');
 const { DIAMANT_CONSTANTES: C } = require('../core/diamantConstants');
 const { stockage } = require('../core/data');
+const { getGuildConfig } = require('../core/config');
 
 const data = new SlashCommandBuilder()
     .setName('diamant')
@@ -194,6 +195,7 @@ async function execute(interaction) {
     if (group === 'mascotte' && sub === 'nourrir') {
         const d = getDiamant(interaction.user.id);
         if (!d) return interaction.reply({ content: t(guildId, 'diamant_missing'), flags: MessageFlags.Ephemeral });
+        const previousStage = d.stage;
         const result = nourishDiamant(interaction.user.id);
         if (!result.ok) {
             const key = result.reason === 'missing' ? 'diamant_missing'
@@ -204,6 +206,17 @@ async function execute(interaction) {
                 ? t(guildId, key, { remaining: remainingText(result.remaining, guildId) })
                 : t(guildId, key);
             return interaction.reply({ content: text, flags: MessageFlags.Ephemeral });
+        }
+        if (result.diamant.stage > previousStage) {
+            const cfg = getGuildConfig(guildId);
+            const channel = cfg.diamant_announcement_channel_id && interaction.guild.channels.cache.get(String(cfg.diamant_announcement_channel_id));
+            if (channel?.isTextBased?.()) {
+                const stage = getStage(result.diamant);
+                channel.send({
+                    content: `💎 ${interaction.user} fait évoluer **${result.diamant.name}** : stade **${stage.nom}** (niveau ${stage.niveau}) !`,
+                    allowedMentions: { parse: [] }
+                }).catch(error => console.error('[Diamant] annonce de stade :', error.message));
+            }
         }
         let extra = '';
         if (result.event === 'sparkle' || result.event === 'sparkle_gold') extra += `\n${t(guildId, 'diamant_sparkle')}`;

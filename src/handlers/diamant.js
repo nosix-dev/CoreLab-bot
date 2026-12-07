@@ -16,6 +16,20 @@ function channelExcluded(guildId, channelId) {
     return (cfg.diamant_excluded_channels || []).map(String).includes(String(channelId));
 }
 
+function gainOptions(guildId, type) {
+    const cfg = getGuildConfig(guildId);
+    if (type === 'message') return {
+        amount: cfg.diamant_message_gems ?? C.GAINS.MESSAGE_GEMMES,
+        cooldownMs: cfg.diamant_message_cooldown_ms ?? C.GAINS.MESSAGE_COOLDOWN_MS,
+        dailyCap: cfg.diamant_message_daily_cap ?? C.GAINS.MESSAGE_PLAFOND_JOUR,
+    };
+    return {
+        amount: cfg.diamant_voice_gems ?? C.GAINS.VOCAL_GEMMES,
+        intervalMs: cfg.diamant_voice_interval_ms ?? C.GAINS.VOCAL_INTERVALLE_MS,
+        dailyCap: cfg.diamant_voice_daily_cap ?? C.GAINS.VOCAL_PLAFOND_JOUR,
+    };
+}
+
 function registerDiamantHandler(client) {
     client.on('messageCreate', async message => {
         try {
@@ -23,7 +37,7 @@ function registerDiamantHandler(client) {
             if (!gainsEnabled(message.guild.id)) return;
             if (channelExcluded(message.guild.id, message.channel.id)) return;
             if (!getDiamant(message.author.id)) return;
-            addMessageGems(message.author.id, message.guild.id, message.channel.id);
+            addMessageGems(message.author.id, message.guild.id, message.channel.id, gainOptions(message.guild.id, 'message'));
         } catch (error) {
             console.error('[Diamant] gain message :', error.message);
         }
@@ -35,12 +49,12 @@ function registerDiamantHandler(client) {
             const key = `${after.guild.id}:${after.member.id}`;
             const joined = !!after.channelId;
             const muted = after.selfMute || after.selfDeaf || after.serverMute || after.serverDeaf;
-            if (!joined || muted || !gainsEnabled(after.guild.id)) {
+            if (!joined || muted || !gainsEnabled(after.guild.id) || channelExcluded(after.guild.id, after.channelId)) {
                 voiceSessions.delete(key);
                 return;
             }
-            if (voiceSessions.has(key)) return;
-            voiceSessions.set(key, Date.now());
+            const current = voiceSessions.get(key);
+            if (!current || current.channelId !== after.channelId) voiceSessions.set(key, { channelId: after.channelId, startedAt: Date.now() });
         } catch (error) {
             console.error('[Diamant] état vocal :', error.message);
         }
@@ -48,8 +62,7 @@ function registerDiamantHandler(client) {
 
     const timer = setInterval(() => {
         const now = Date.now();
-        for (const [key, startedAt] of voiceSessions.entries()) {
-            if (now - startedAt < C.GAINS.VOCAL_INTERVALLE_MS) continue;
+        for (const [key, session] of voiceSessions.entries()) {
             const [guildId, userId] = key.split(':');
             const guild = client.guilds.cache.get(guildId);
             const member = guild?.members.cache.get(userId);
@@ -57,12 +70,18 @@ function registerDiamantHandler(client) {
                 voiceSessions.delete(key);
                 continue;
             }
+            if (session.channelId !== member.voice.channelId) {
+                voiceSessions.set(key, { channelId: member.voice.channelId, startedAt: now });
+                continue;
+            }
             if (channelExcluded(guildId, member.voice.channelId) || !gainsEnabled(guildId)) continue;
             if (!getDiamant(userId)) continue;
-            addVoiceGems(userId);
-            voiceSessions.set(key, now);
+            const options = gainOptions(guildId, 'voice');
+            if (now - session.startedAt < Math.max(60000, Number(options.intervalMs) || C.GAINS.VOCAL_INTERVALLE_MS)) continue;
+            addVoiceGems(userId, guildId, options);
+            session.startedAt = now;
         }
-    }, C.GAINS.VOCAL_INTERVALLE_MS);
+    }, 15000);
     timer.unref?.();
 
     console.log('✅ Module Diamant initialisé.');

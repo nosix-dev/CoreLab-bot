@@ -66,6 +66,8 @@ function obtenirConfigGuilde(idGuilde) {
             xp_roles: [],
             xp_roles_mode: 'stack',
             xp_ignored_channels: [],
+            xp_channel_multipliers: [],
+            xp_role_multipliers: [],
             protection_log_channel_id: null,
             raidmode_enabled: false,
             raidmode_threshold: 10,
@@ -150,6 +152,8 @@ function obtenirConfigGuilde(idGuilde) {
     if (config.xp_roles === undefined) config.xp_roles = [];
     if (config.xp_roles_mode === undefined) config.xp_roles_mode = 'stack';
     if (config.xp_ignored_channels === undefined) config.xp_ignored_channels = [];
+    if (config.xp_channel_multipliers === undefined) config.xp_channel_multipliers = [];
+    if (config.xp_role_multipliers === undefined) config.xp_role_multipliers = [];
     if (config.translation_enabled === undefined) config.translation_enabled = false;
     if (config.translation_scope === undefined) config.translation_scope = 'server';
     if (config.translation_channel_id === undefined) config.translation_channel_id = null;
@@ -211,6 +215,12 @@ function obtenirConfigGuilde(idGuilde) {
     if (config.diamant_gains_enabled === undefined) config.diamant_gains_enabled = true;
     if (config.diamant_announcement_channel_id === undefined) config.diamant_announcement_channel_id = null;
     if (config.diamant_excluded_channels === undefined) config.diamant_excluded_channels = [];
+    if (config.diamant_message_gems === undefined) config.diamant_message_gems = 2;
+    if (config.diamant_message_cooldown_ms === undefined) config.diamant_message_cooldown_ms = 60 * 1000;
+    if (config.diamant_message_daily_cap === undefined) config.diamant_message_daily_cap = 40;
+    if (config.diamant_voice_gems === undefined) config.diamant_voice_gems = 5;
+    if (config.diamant_voice_interval_ms === undefined) config.diamant_voice_interval_ms = 5 * 60 * 1000;
+    if (config.diamant_voice_daily_cap === undefined) config.diamant_voice_daily_cap = 50;
     if (config.ia_message_id === undefined) config.ia_message_id = null;
     if (config.ia_tickets === undefined) config.ia_tickets = {};
     if (config.anti_bot_enabled === undefined) config.anti_bot_enabled = false;
