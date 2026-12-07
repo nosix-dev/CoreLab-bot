@@ -579,6 +579,12 @@ client.once('clientReady', async () => {
   } catch (e) {
     console.error('❌ Erreur sync commandes:', e.message);
   }
+  try {
+    require('./src/commands/staffVote').restaurer(client)
+      .catch(e => console.error('❌ Restauration des votes du staff :', e.message));
+  } catch (e) {
+    console.error('❌ Restauration des votes du staff :', e.message);
+  }
   startTasks(client);
   require('./src/core/ticketLifecycle').startTicketAutoClose(client);
   startEventLoop(client);
@@ -676,6 +682,9 @@ client.on('interactionCreate', async interaction => {
   }
   if (interaction.isButton() || interaction.isChannelSelectMenu() || interaction.isModalSubmit() || interaction.isRoleSelectMenu() || interaction.isStringSelectMenu() || interaction.isMentionableSelectMenu()) {
     const id = interaction.customId || '';
+    if (id.startsWith('staffvote:')) {
+      return require('./src/commands/staffVote').routeButton(interaction).catch(e => console.error('[StaffVote] Bouton :', e.message));
+    }
     if (id.startsWith('astats')) {
       return require('./src/commands/activityStats').routeActivityInteraction(interaction).catch(e => console.error('[ActivityStats] interaction :', e.message));
     }

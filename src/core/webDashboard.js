@@ -735,9 +735,10 @@ const MODULES = [
   {
     id: 'stafftools', name: '👥 Staff', group: 'Serveur', toggle: 'stafftools_enabled',
     desc: 'Votes du staff (délai, minimum de votants) et alerte quand aucun membre du staff n’est actif.',
+    extra: guildId => require('../commands/staffVote').dashboardData(guildId),
     fields: [
       B('stafftools_enabled', 'Activer le module', false),
-      CH('stafftools_vote_channel', 'Salon privé du vote', { dep: 'stafftools_enabled', hint: 'Le vote est publié dans ce salon : seul le staff doit pouvoir le voir.' }),
+      CH('stafftools_vote_channel', 'Salon privé du vote', { dep: 'stafftools_enabled', hint: 'Le vote est publié dans ce salon. Vérifie que @everyone ne peut pas le voir ; les membres avec des permissions de modération pourront voter.' }),
       S('stafftools_vote_hours', 'Délai du vote', '24', O(['6', '6 heures'], ['12', '12 heures'], ['24', '24 heures'], ['48', '48 heures'], ['72', '72 heures']), { dep: 'stafftools_enabled' }),
       N('stafftools_vote_min', 'Minimum de votants', 3, 1, 50, { dep: 'stafftools_enabled', hint: 'Sans ce nombre de votes à la fin du délai, le vote est rejeté.' }),
       B('stafftools_gap_alert', 'Alerter quand aucun staff n’est actif', false, { hint: 'Une alerte est envoyée quand aucun membre du staff n’a été actif pendant la durée choisie.' }),
