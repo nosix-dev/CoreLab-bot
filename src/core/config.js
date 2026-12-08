@@ -104,7 +104,7 @@ function obtenirConfigGuilde(idGuilde) {
             rules_title: null,
             rules_content: null,
             bot_nickname: null,
-            bot_profile: { nickname: '', font: 'normal' },
+            bot_profile: { nickname: '', font: 'normal', previewFont: 'default', effect: 'none', integrationColor: '#ffffff' },
             translation_enabled: false,
             translation_scope: 'server',
             translation_channel_id: null,
@@ -196,7 +196,15 @@ function obtenirConfigGuilde(idGuilde) {
     if (config.rules_title === undefined) config.rules_title = null;
     if (config.rules_content === undefined) config.rules_content = null;
     if (config.bot_nickname === undefined) config.bot_nickname = null;
-    if (config.bot_profile === undefined) config.bot_profile = { nickname: config.bot_nickname || '', font: 'normal' };
+    if (!config.bot_profile || typeof config.bot_profile !== 'object' || Array.isArray(config.bot_profile)) {
+        config.bot_profile = { nickname: config.bot_nickname || '', font: 'normal', previewFont: 'default', effect: 'none', integrationColor: '#ffffff' };
+    } else {
+        if (typeof config.bot_profile.nickname !== 'string') config.bot_profile.nickname = config.bot_nickname || '';
+        if (typeof config.bot_profile.font !== 'string') config.bot_profile.font = 'normal';
+        if (typeof config.bot_profile.previewFont !== 'string') config.bot_profile.previewFont = 'default';
+        if (typeof config.bot_profile.effect !== 'string') config.bot_profile.effect = 'none';
+        if (typeof config.bot_profile.integrationColor !== 'string') config.bot_profile.integrationColor = '#ffffff';
+    }
     if (config.starboard_enabled === undefined) config.starboard_enabled = false;
     if (config.starboard_channel_id === undefined) config.starboard_channel_id = null;
     if (config.starboard_threshold === undefined) config.starboard_threshold = 3;

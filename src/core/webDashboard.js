@@ -16,7 +16,15 @@ const { dossierPersistant } = require('./persistentPath');
 const sec = require('./securityStore');
 const AM = require('./automodStore');
 const SEC = require('./securitySettings');
-const { FONT_KEYS, styleNickname } = require('./botProfile');
+const {
+  BOT_PROFILE_EFFECTS,
+  DEFAULT_PROFILE_COLOR,
+  FONT_KEYS,
+  PREVIEW_FONT_KEYS,
+  isKnownBotProfileEffect,
+  normalizeBotProfileEffect,
+  styleNickname
+} = require('./botProfile');
 const discordCdn = new CDN();
 
 const DISCORD = 'https://discord.com/api/v10';
@@ -1839,6 +1847,9 @@ async function route(req, res, { client }, url) {
         defaultName: client.user.username,
         nickname: typeof saved.nickname === 'string' ? saved.nickname : (cfg.bot_nickname || member.nickname || ''),
         font: FONT_KEYS.includes(saved.font) ? saved.font : 'normal',
+        previewFont: PREVIEW_FONT_KEYS.includes(saved.previewFont) ? saved.previewFont : 'default',
+        effect: normalizeBotProfileEffect(saved.effect),
+        integrationColor: /^#[0-9a-f]{6}$/i.test(saved.integrationColor || '') ? saved.integrationColor : DEFAULT_PROFILE_COLOR,
         avatarUrl: member.avatar ? discordCdn.guildMemberAvatar(guildId, userId, member.avatar, { size: 512 }) : null,
         bannerUrl: member.banner ? discordCdn.guildMemberBanner(guildId, userId, member.banner, { size: 1024 }) : null
       });
@@ -1850,12 +1861,26 @@ async function route(req, res, { client }, url) {
     if (!body || typeof body.nickname !== 'string' || typeof body.font !== 'string' || !FONT_KEYS.includes(body.font)) {
       return J(400, { error: 'invalid' });
     }
+    const savedProfile = cfg.bot_profile && typeof cfg.bot_profile === 'object' ? cfg.bot_profile : {};
+    const savedEffect = normalizeBotProfileEffect(savedProfile.effect);
+    const savedPreviewFont = PREVIEW_FONT_KEYS.includes(savedProfile.previewFont) ? savedProfile.previewFont : 'default';
+    const savedColor = /^#[0-9a-f]{6}$/i.test(savedProfile.integrationColor || '') ? savedProfile.integrationColor : DEFAULT_PROFILE_COLOR;
+    const effect = body.effect === undefined ? savedEffect : normalizeBotProfileEffect(body.effect);
+    const previewFont = body.previewFont === undefined ? savedPreviewFont : body.previewFont;
+    const integrationColor = body.integrationColor === undefined ? savedColor : body.integrationColor;
+    if ((body.effect !== undefined && !isKnownBotProfileEffect(body.effect))
+      || !BOT_PROFILE_EFFECTS.includes(effect)
+      || !PREVIEW_FONT_KEYS.includes(previewFont)
+      || typeof integrationColor !== 'string'
+      || !/^#[0-9a-f]{6}$/i.test(integrationColor)) {
+      return J(400, { error: 'invalid_style' });
+    }
     const rawNickname = body.nickname.trim();
     if (Array.from(rawNickname).length > 32 || /[\u0000-\u001f\u007f]/.test(rawNickname)) return J(400, { error: 'invalid_nickname' });
     const nickname = rawNickname ? styleNickname(rawNickname, body.font) : null;
     const previousNickname = cfg.bot_nickname, previousProfile = cfg.bot_profile;
     cfg.bot_nickname = nickname;
-    cfg.bot_profile = { nickname: rawNickname, font: body.font };
+    cfg.bot_profile = { nickname: rawNickname, font: body.font, previewFont, effect, integrationColor };
     try { await client.rest.patch(Routes.guildMember(guildId, '@me'), { body: { nick: nickname } }); }
     catch (e) {
       cfg.bot_nickname = previousNickname;

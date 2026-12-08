@@ -31,6 +31,35 @@ const SMALL_CAPS = Object.freeze({
 });
 
 const FONT_KEYS = Object.freeze(['normal', ...Object.keys(FONT_BASES), 'smallCaps', 'fullwidth']);
+const PREVIEW_FONT_KEYS = Object.freeze([
+  'default', 'bangers', 'biorhyme', 'cherryBomb', 'chicle', 'compagnon',
+  'museoModerno', 'neoCastel', 'pixelify', 'ribes', 'sinistre', 'zillaSlab'
+]);
+const BOT_PROFILE_EFFECTS = Object.freeze(['none', 'glow', 'gradient', 'neon', 'chromatic', 'sparkle']);
+const LEGACY_PROFILE_EFFECTS = Object.freeze({
+  uni: 'none',
+  degrade: 'gradient',
+  shadow: 'chromatic',
+  cartoon: 'chromatic',
+  pop: 'sparkle',
+  gelatine: 'glow',
+  prisme: 'chromatic',
+  gold: 'sparkle',
+  pastel: 'chromatic'
+});
+const DEFAULT_PROFILE_COLOR = '#ffffff';
+
+function normalizeBotProfileEffect(effect) {
+  if (BOT_PROFILE_EFFECTS.includes(effect)) return effect;
+  return Object.prototype.hasOwnProperty.call(LEGACY_PROFILE_EFFECTS, effect)
+    ? LEGACY_PROFILE_EFFECTS[effect]
+    : 'none';
+}
+
+function isKnownBotProfileEffect(effect) {
+  return BOT_PROFILE_EFFECTS.includes(effect)
+    || Object.prototype.hasOwnProperty.call(LEGACY_PROFILE_EFFECTS, effect);
+}
 
 function styleNickname(name, font = 'normal') {
   const bases = FONT_BASES[font];
@@ -51,4 +80,12 @@ function styleNickname(name, font = 'normal') {
   }).join('');
 }
 
-module.exports = { FONT_KEYS, styleNickname };
+module.exports = {
+  BOT_PROFILE_EFFECTS,
+  DEFAULT_PROFILE_COLOR,
+  FONT_KEYS,
+  PREVIEW_FONT_KEYS,
+  isKnownBotProfileEffect,
+  normalizeBotProfileEffect,
+  styleNickname
+};

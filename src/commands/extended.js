@@ -116,7 +116,7 @@ const setnick = {
     const cfg = getGuildConfig(interaction.guild.id);
     const previousNickname = cfg.bot_nickname, previousProfile = cfg.bot_profile;
     cfg.bot_nickname = nickname;
-    cfg.bot_profile = { nickname, font: 'normal' };
+    cfg.bot_profile = { ...cfg.bot_profile, nickname, font: 'normal' };
     try {
       await interaction.guild.members.me.edit({ nick: nickname });
     } catch {
@@ -141,7 +141,7 @@ const resetnick = {
     const cfg = getGuildConfig(interaction.guild.id);
     const previousNickname = cfg.bot_nickname, previousProfile = cfg.bot_profile;
     cfg.bot_nickname = null;
-    cfg.bot_profile = { nickname: '', font: 'normal' };
+    cfg.bot_profile = { ...cfg.bot_profile, nickname: '', font: 'normal' };
     try {
       await interaction.guild.members.me.edit({ nick: null });
     } catch {

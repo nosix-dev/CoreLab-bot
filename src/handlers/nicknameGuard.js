@@ -84,7 +84,7 @@ function registerNicknameGuardHandler(client) {
             if (auteur && estAbonne) {
                 const ancienPseudo = cfg.bot_nickname, ancienProfil = cfg.bot_profile;
                 cfg.bot_nickname = newMember.nickname || null;
-                cfg.bot_profile = { nickname: newMember.nickname || '', font: 'normal' };
+                cfg.bot_profile = { ...cfg.bot_profile, nickname: newMember.nickname || '', font: 'normal' };
                 try {
                     await persist('configuration');
                     console.log(`[NicknameGuard] Changement direct du pseudo autorisé pour l’abonné ${auteur.id} sur ${newMember.guild.name}.`);
