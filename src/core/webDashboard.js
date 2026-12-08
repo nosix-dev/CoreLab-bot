@@ -19,6 +19,8 @@ const SEC = require('./securitySettings');
 const {
   BOT_PROFILE_EFFECTS,
   DEFAULT_PROFILE_COLOR,
+  DISCORD_PROFILE_EFFECT_IDS,
+  DISCORD_PROFILE_FONT_IDS,
   FONT_KEYS,
   PREVIEW_FONT_KEYS,
   isKnownBotProfileEffect,
@@ -1881,12 +1883,22 @@ async function route(req, res, { client }, url) {
     const previousNickname = cfg.bot_nickname, previousProfile = cfg.bot_profile;
     cfg.bot_nickname = nickname;
     cfg.bot_profile = { nickname: rawNickname, font: body.font, previewFont, effect, integrationColor };
-    try { await client.rest.patch(Routes.guildMember(guildId, '@me'), { body: { nick: nickname } }); }
+    try {
+      await client.rest.patch(Routes.guildMember(guildId, '@me'), {
+        body: {
+          nick: nickname,
+          display_name_font_id: DISCORD_PROFILE_FONT_IDS[previewFont],
+          display_name_effect_id: DISCORD_PROFILE_EFFECT_IDS[effect],
+          display_name_colors: [Number.parseInt(integrationColor.slice(1), 16)]
+        }
+      });
+    }
     catch (e) {
       cfg.bot_nickname = previousNickname;
       cfg.bot_profile = previousProfile;
       console.error(`[WebDashboard] modification du pseudo sur ${guild.name} :`, e.message);
-      return J(502, { error: 'discord_unavailable' });
+      const styleRejected = [400, 403, 404].includes(Number(e.status));
+      return J(styleRejected ? 409 : 502, { error: styleRejected ? 'discord_style_unavailable' : 'discord_unavailable' });
     }
     await persister('configuration');
     console.log(`[WebDashboard] ${sess.user.username} a modifié le profil du bot sur ${guild.name}`);

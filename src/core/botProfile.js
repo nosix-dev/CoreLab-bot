@@ -35,7 +35,29 @@ const PREVIEW_FONT_KEYS = Object.freeze([
   'default', 'bangers', 'biorhyme', 'cherryBomb', 'chicle', 'compagnon',
   'museoModerno', 'neoCastel', 'pixelify', 'ribes', 'sinistre', 'zillaSlab'
 ]);
+const DISCORD_PROFILE_FONT_IDS = Object.freeze({
+  bangers: 1,
+  biorhyme: 2,
+  cherryBomb: 3,
+  chicle: 4,
+  compagnon: 5,
+  museoModerno: 6,
+  neoCastel: 7,
+  pixelify: 8,
+  ribes: 9,
+  sinistre: 10,
+  default: 11,
+  zillaSlab: 12
+});
 const BOT_PROFILE_EFFECTS = Object.freeze(['none', 'glow', 'gradient', 'neon', 'chromatic', 'sparkle']);
+const DISCORD_PROFILE_EFFECT_IDS = Object.freeze({
+  none: 0,
+  glow: 1,
+  gradient: 2,
+  neon: 3,
+  chromatic: 4,
+  sparkle: 5
+});
 const LEGACY_PROFILE_EFFECTS = Object.freeze({
   uni: 'none',
   degrade: 'gradient',
@@ -83,6 +105,8 @@ function styleNickname(name, font = 'normal') {
 module.exports = {
   BOT_PROFILE_EFFECTS,
   DEFAULT_PROFILE_COLOR,
+  DISCORD_PROFILE_EFFECT_IDS,
+  DISCORD_PROFILE_FONT_IDS,
   FONT_KEYS,
   PREVIEW_FONT_KEYS,
   isKnownBotProfileEffect,
