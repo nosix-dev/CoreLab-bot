@@ -569,6 +569,11 @@ client.once('clientReady', async () => {
   console.log(`CoreLab connecté : ${client.user.tag} | ${client.guilds.cache.size} serveurs`);
   await loadApplicationEmojis(client);
   try {
+    require('./src/commands/general').reprendreConcours(client);
+  } catch (e) {
+    console.error('❌ Restauration des giveaways :', e.message);
+  }
+  try {
     require('./src/handlers/ticket').ensureTicketEditButtons(client)
       .catch(e => console.error('❌ Bouton Modifier des tickets :', e.message));
   } catch (e) {

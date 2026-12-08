@@ -37,6 +37,7 @@ const ANN_SEND_LAST = new Map(); // anti-spam de l'envoi immédiat d'annonces (u
 const CATEGORY_TYPE = 4;
 const MAX_LIST = 25;
 const previewBusy = new Map(); // userId → horodatage du dernier rendu d'aperçu (-1 = rendu en cours)
+const GIVEAWAY_ACTION_LAST = new Map();
 const TICKET_IMAGE_DIR = dossierPersistant('src/data/ticket_images', 'ticket_images');
 const HONEYPOT_MEDIA_DIR = dossierPersistant('src/data/protect_images', 'protect_images');
 
@@ -326,6 +327,14 @@ const MODULES = [
       { key: 'xp_role_multipliers', label: 'Multiplicateurs par rôle', type: 'rolemultipliers', def: [], dep: 'xp_enabled', hint: 'Si un membre possède plusieurs rôles listés, seul le multiplicateur le plus élevé est pris en compte.' }
     ],
     check: v => (v.xp_min > v.xp_max ? 'L’XP minimum doit être inférieur ou égal à l’XP maximum.' : null)
+  },
+  {
+    id: 'interserveur', name: '🌐 Interserveur', group: 'Réseau', toggle: 'enabled', store: 'interserveur',
+    desc: 'Relie un salon au réseau CoreLab et discute avec d’autres communautés.',
+    fields: [
+      B('enabled', 'Activer le réseau', true),
+      CH('channelId', 'Salon relié', { dep: 'enabled' })
+    ]
   },
   {
     id: 'rankup', name: '🏆 Rankup', group: 'Animation', toggle: 'enabled', store: 'rankup',
@@ -832,6 +841,7 @@ function dashboardPageList() {
   const pages = [
     { id: 'overview', name: 'Vue d’ensemble' }, { id: 'commands', name: 'Commandes' },
     { id: 'announcements', name: 'Annonces' }, { id: 'embeds', name: 'Messages' }, { id: 'social', name: 'Alertes réseaux' },
+    { id: 'giveaways', name: 'Giveaways' },
     { id: 'bot-profile', name: 'Profil du bot' }
   ];
   for (const mod of MODULES) if (!pages.some(page => page.id === mod.id)) pages.push({ id: mod.id, name: mod.name });
@@ -893,7 +903,7 @@ function dashboardApiPage(pathname) {
   const aliases = {
     'ticket-settings': 'tickets', transcripts: 'tickets', transcript: 'tickets',
     reports: 'discipline', 'quarantine-setup': 'discipline', mod: 'discipline',
-    announcements: 'announcements', embeds: 'embeds', messages: 'embeds',
+    announcements: 'announcements', embeds: 'embeds', messages: 'embeds', giveaways: 'giveaways',
     notifs: 'social', radar: 'security', 'honeypot-media': 'honeypot', 'welcome-logo': 'welcome',
     audit: 'logs', staff: 'stafftools', absences: 'stafftools'
   };
@@ -1038,11 +1048,16 @@ function readBody(req, limit = 60000) {
 
 /* ---------- Accès aux données (config du bot, Rankup ou Économie) ---------- */
 function rankupApi() { try { return require('../commands/rankup').dashboard || null; } catch { return null; } }
-function economyApi() { try { return require('../commands/economy').dashboard || null; } catch { return null; } }
+function interserveurApi() { try { return require('../commands/interserveur').dashboard || null; } catch { return null; } }
 function source(mod, guildId) {
+  if (mod.store === 'interserveur') {
+    const api = interserveurApi();
+    if (!api) return { enabled: true, channelId: null, blocked: [] };
+    const v = api.view(client, guildId);
+    return { enabled: !!v?.enabled, channelId: v?.channelId || null, blocked: v?.blocked || [] };
+  }
   if (mod.store === 'rankup') {
     const api = rankupApi();
-    if (!api) return { enabled: false, mode: 'all', channelId: null, ranks: [] };
     return api.cfgOf(guildId, false) || { enabled: false, mode: 'all', channelId: null, ranks: [] };
   }
   if (mod.store === 'economy') {
@@ -1053,6 +1068,11 @@ function source(mod, guildId) {
   return obtenirConfigGuilde(guildId);
 }
 function commit(mod, guildId) {
+  if (mod.store === 'interserveur') {
+    const api = interserveurApi();
+    if (!api) throw new Error('Interserveur indisponible');
+    return api.save();
+  }
   if (mod.store === 'rankup') {
     const api = rankupApi();
     if (!api) throw new Error('Rankup indisponible');
@@ -1067,6 +1087,11 @@ function commit(mod, guildId) {
   return persister('configuration');
 }
 function target(mod, guildId) {
+  if (mod.store === 'interserveur') {
+    const api = interserveurApi();
+    if (!api) throw new Error('Interserveur indisponible');
+    return api.cfgOf(guildId, true);
+  }
   if (mod.store === 'rankup') {
     const api = rankupApi();
     if (!api) throw new Error('Rankup indisponible');
@@ -1805,6 +1830,93 @@ async function route(req, res, { client }, url) {
   }
   if (p === '/api/me/premium' && req.method === 'GET') {
     return J(200, require('../commands/premiumPanel').dashboardInfo(sess.user.id));
+  }
+  const giveawayListRoute = p.match(/^\/api\/guilds\/(\d+)\/giveaways$/);
+  const giveawayRerollRoute = p.match(/^\/api\/guilds\/(\d+)\/giveaways\/([\w-]{1,80})\/reroll$/);
+  if (giveawayListRoute || giveawayRerollRoute) {
+    const guildId = (giveawayListRoute || giveawayRerollRoute)[1];
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) return J(404, { error: 'bot_absent' });
+    const { getGuildBucket } = require('./config');
+    const giveaways = getGuildBucket(guildId, 'giveaways', []);
+    if (giveawayListRoute && req.method === 'GET') {
+      const entries = (Array.isArray(giveaways) ? giveaways : []).map(entry => ({
+        id: String(entry.id || ''),
+        prize: String(entry.prize || ''),
+        winnersCount: Number(entry.winnersCount) || 0,
+        channelId: String(entry.channelId || ''),
+        channelName: guild.channels.cache.get(String(entry.channelId || ''))?.name || null,
+        messageId: String(entry.messageId || ''),
+        participantsCount: Array.isArray(entry.participants) ? entry.participants.length : 0,
+        endsAt: Number(entry.endsAt) || 0,
+        active: entry.active === true
+      }));
+      return J(200, { giveaways: entries });
+    }
+    if (giveawayListRoute && req.method === 'POST') {
+      let body;
+      try { body = await readBody(req, 8000); } catch { return J(400, { error: 'invalid' }); }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return J(400, { error: 'invalid' });
+      const prize = typeof body.prize === 'string' ? body.prize.trim() : '';
+      const channelId = String(body.channelId || '');
+      const durationHours = Number(body.durationHours);
+      const winnersCount = Number(body.winnersCount);
+      const roleId = body.roleId ? String(body.roleId) : null;
+      const winMessage = typeof body.winMessage === 'string' ? body.winMessage.trim() : '';
+      if (!prize || prize.length > 256) return J(400, { error: 'invalid', reason: 'Le lot doit contenir entre 1 et 256 caractères.' });
+      if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 720) return J(400, { error: 'invalid', reason: 'La durée doit être comprise entre 1 et 720 heures.' });
+      if (!Number.isInteger(winnersCount) || winnersCount < 1 || winnersCount > 100) return J(400, { error: 'invalid', reason: 'Le nombre de gagnants doit être compris entre 1 et 100.' });
+      if (winMessage.length > 500) return J(400, { error: 'invalid', reason: 'Le message gagnant ne peut pas dépasser 500 caractères.' });
+      const channel = guild.channels.cache.get(channelId);
+      if (!channel || !TEXT_CHANNEL_TYPES.includes(channel.type)) return J(400, { error: 'invalid', reason: 'Choisis un salon textuel de ce serveur.' });
+      if (roleId && !guild.roles.cache.has(roleId)) return J(400, { error: 'invalid', reason: 'Le rôle sélectionné n’existe plus.' });
+      const botMember = guild.members.me;
+      const perms = botMember ? channel.permissionsFor(botMember) : null;
+      if (!perms || !perms.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) return J(403, { error: 'missing_permissions' });
+      const actionKey = `create:${sess.user.id}:${guildId}`;
+      if (Date.now() - (GIVEAWAY_ACTION_LAST.get(actionKey) || 0) < 2000) return J(429, { error: 'too_fast' });
+      GIVEAWAY_ACTION_LAST.set(actionKey, Date.now());
+      try {
+        const entry = await require('../commands/general').creerConcours(client, guild, channel, sess.user, {
+          prize,
+          durationMs: durationHours * 60 * 60 * 1000,
+          winnersCount,
+          roleId,
+          winMessage
+        });
+        console.log(`[WebDashboard] ${sess.user.username} a créé un giveaway sur ${guild.name} (#${channel.name})`);
+        return J(201, { ok: true, id: entry.id });
+      } catch (e) {
+        console.error(`[WebDashboard] création du giveaway sur ${guild.name} :`, e.message);
+        return J(502, { error: 'send_failed', reason: 'Discord n’a pas pu publier le giveaway.' });
+      }
+    }
+    if (giveawayRerollRoute && req.method === 'POST') {
+      const actionKey = `reroll:${sess.user.id}:${guildId}`;
+      if (Date.now() - (GIVEAWAY_ACTION_LAST.get(actionKey) || 0) < 2000) return J(429, { error: 'too_fast' });
+      const giveaway = (Array.isArray(giveaways) ? giveaways : []).find(entry => String(entry.id) === giveawayRerollRoute[2]);
+      if (!giveaway || giveaway.active === true) return J(404, { error: 'giveaway_not_found' });
+      const winnerId = require('../commands/general').selectionnerNouveauGagnant(giveaway);
+      if (!winnerId) return J(400, { error: 'no_participants' });
+      const channel = guild.channels.cache.get(String(giveaway.channelId || ''));
+      if (!channel || !TEXT_CHANNEL_TYPES.includes(channel.type)) return J(404, { error: 'channel_not_found' });
+      const botMember = guild.members.me;
+      const perms = botMember ? channel.permissionsFor(botMember) : null;
+      if (!perms || !perms.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) return J(403, { error: 'missing_permissions' });
+      GIVEAWAY_ACTION_LAST.set(actionKey, Date.now());
+      try {
+        await channel.send({
+          content: `🎉 Nouveau gagnant pour **${String(giveaway.prize || 'ce giveaway')}** : <@${winnerId}> !`,
+          allowedMentions: { parse: [], users: [winnerId] }
+        });
+        console.log(`[WebDashboard] ${sess.user.username} a relancé le tirage sur ${guild.name} (giveaway ${giveaway.id})`);
+        return J(200, { ok: true, winnerId });
+      } catch (e) {
+        console.error(`[WebDashboard] relance du tirage sur ${guild.name} :`, e.message);
+        return J(502, { error: 'send_failed', reason: 'Discord n’a pas pu publier le nouveau gagnant.' });
+      }
+    }
+    return J(405, { error: 'method' });
   }
   const botProfileRoute = p.match(/^\/api\/guilds\/(\d+)\/bot-profile(?:\/(avatar|banner))?$/);
   if (botProfileRoute) {

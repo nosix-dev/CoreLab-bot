@@ -1384,50 +1384,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
         });
       }
       collector.stop('confirme');
-      const finTimestamp = Math.floor((Date.now() + state.durationMs) / 1000);
-      const roleName = state.roleId ? (interaction.guild.roles.cache.get(state.roleId)?.name || null) : null;
-      const giveawayEmbed = new EmbedBuilder().setTitle('🎉 CONCOURS 🎉').setDescription(`**Fin :** <t:${finTimestamp}:R>\n` + (state.roleId ? `**Rôle requis :** <@&${state.roleId}>\n` : '') + `\nClique sur 🎉 pour participer !`).setColor(0xE8510D).setFooter({
-        text: `Organisé par ${interaction.user.tag}`
-      }).setTimestamp();
-      const giveawayFiles = [];
-      try {
-        const cardBuffer = await generateGiveawayImage({
-          guildId: interaction.guild.id,
-          prize: state.prize,
-          winnersCount: state.winnersCount,
-          endsAt: Date.now() + state.durationMs,
-          roleName,
-          hostName: interaction.user.globalName || interaction.user.username
-        });
-        giveawayFiles.push(new AttachmentBuilder(cardBuffer, { name: 'concours.png' }));
-        giveawayEmbed.setImage('attachment://concours.png');
-      } catch (e) {
-        // Repli : ancien affichage texte si la génération d'image échoue
-        console.error('[Concours] Erreur image :', e.message);
-        giveawayEmbed.setDescription(`**Lot :** ${state.prize}\n**Gagnants :** ${state.winnersCount}\n` + `**Fin :** <t:${finTimestamp}:R>\n` + (state.roleId ? `**Rôle requis :** <@&${state.roleId}>\n` : '') + `\nClique sur 🎉 pour participer !`);
-      }
-      const giveawayId = `${Date.now()}`;
-      const joinRow = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`concours_join_${giveawayId}`).setLabel('Participer').setEmoji('🎉').setStyle(ButtonStyle.Primary));
-      // Carte seule (sans embed) ; embed uniquement en repli si l'image n'a pas pu être générée
-      const giveawayMessage = await interaction.channel.send(giveawayFiles.length
-        ? { files: giveawayFiles, components: [joinRow] }
-        : toCV2Payload({ embeds: [giveawayEmbed], components: [joinRow] }));
-      const bucket = getGuildBucket(interaction.guild.id, 'giveaways', []);
-      bucket.push({
-        id: giveawayId,
-        prize: state.prize,
-        winnersCount: state.winnersCount,
-        roleId: state.roleId || null,
-        winMessage: state.winMessage || null,
-        channelId: interaction.channel.id,
-        messageId: giveawayMessage.id,
-        hostId: interaction.user.id,
-        participants: [],
-        endsAt: Date.now() + state.durationMs,
-        active: true
-      });
-      setGuildBucket(interaction.guild.id, 'giveaways', bucket);
-      setTimeout(() => terminerConcours(interaction.client, interaction.guild.id, giveawayId).catch(e => console.error('[Concours] Erreur:', e.message)), state.durationMs);
+      await creerConcours(interaction.client, interaction.guild, interaction.channel, interaction.user, state);
       await i.update(toCV2Payload({
         content: `✅ Giveaway lancé dans ${interaction.channel} !`,
         embeds: [],
@@ -1468,7 +1425,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
     content: '❌ Aucun participant pour ce giveaway.',
     flags: MessageFlags.Ephemeral
   });
-  const gagnant = pool[Math.floor(Math.random() * pool.length)];
+  const gagnant = selectionnerNouveauGagnant(g);
   await interaction.reply({
     content: `🎉 Nouveau gagnant pour **${g.prize}** : <@${gagnant}> !`,
     flags: MessageFlags.Ephemeral
@@ -1883,6 +1840,77 @@ const prefixCommands = {
     }
   }
 };
+async function creerConcours(client, guild, channel, host, state) {
+  const endsAt = Date.now() + state.durationMs;
+  const roleName = state.roleId ? (guild.roles.cache.get(state.roleId)?.name || null) : null;
+  const giveawayEmbed = new EmbedBuilder().setTitle('🎉 CONCOURS 🎉').setDescription(`**Lot :** ${state.prize}\n**Gagnants :** ${state.winnersCount}\n**Fin :** <t:${Math.floor(endsAt / 1000)}:R>\n` + (state.roleId ? `**Rôle requis :** <@&${state.roleId}>\n` : '') + `\nClique sur 🎉 pour participer !`).setColor(0xE8510D).setFooter({
+    text: `Organisé par ${host.tag || host.username || 'CoreLab'}`
+  }).setTimestamp();
+  const giveawayFiles = [];
+  const botMember = guild.members.me;
+  const canAttach = botMember && channel.permissionsFor(botMember)?.has(PermissionFlagsBits.AttachFiles);
+  if (canAttach) {
+    try {
+      const cardBuffer = await generateGiveawayImage({
+        guildId: guild.id,
+        prize: state.prize,
+        winnersCount: state.winnersCount,
+        endsAt,
+        roleName,
+        hostName: host.globalName || host.global_name || host.username
+      });
+      giveawayFiles.push(new AttachmentBuilder(cardBuffer, { name: 'concours.png' }));
+      giveawayEmbed.setImage('attachment://concours.png');
+    } catch (e) {
+      console.error('[Concours] Erreur image :', e.message);
+      giveawayEmbed.setDescription(`**Lot :** ${state.prize}\n**Gagnants :** ${state.winnersCount}\n**Fin :** <t:${Math.floor(endsAt / 1000)}:R>\n` + (state.roleId ? `**Rôle requis :** <@&${state.roleId}>\n` : '') + `\nClique sur 🎉 pour participer !`);
+    }
+  }
+  const giveawayId = `${Date.now()}`;
+  const joinRow = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`concours_join_${giveawayId}`).setLabel('Participer').setEmoji('🎉').setStyle(ButtonStyle.Primary));
+  const giveawayMessage = await channel.send(giveawayFiles.length
+    ? { files: giveawayFiles, components: [joinRow] }
+    : toCV2Payload({ embeds: [giveawayEmbed], components: [joinRow] }));
+  const entry = {
+    id: giveawayId,
+    prize: state.prize,
+    winnersCount: state.winnersCount,
+    roleId: state.roleId || null,
+    winMessage: state.winMessage || null,
+    channelId: channel.id,
+    messageId: giveawayMessage.id,
+    hostId: host.id,
+    participants: [],
+    endsAt,
+    active: true
+  };
+  const bucket = getGuildBucket(guild.id, 'giveaways', []);
+  bucket.push(entry);
+  setGuildBucket(guild.id, 'giveaways', bucket);
+  planifierFinConcours(client, guild.id, giveawayId, endsAt);
+  return entry;
+}
+function selectionnerNouveauGagnant(giveaway) {
+  const pool = Array.isArray(giveaway?.participants) ? giveaway.participants.filter(id => typeof id === 'string' && id) : [];
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+}
+function planifierFinConcours(client, guildId, giveawayId, endsAt) {
+  const delay = Math.max(0, Number(endsAt) - Date.now());
+  setTimeout(() => {
+    if (Date.now() < endsAt) return planifierFinConcours(client, guildId, giveawayId, endsAt);
+    terminerConcours(client, guildId, giveawayId).catch(e => console.error('[Concours] Erreur:', e.message));
+  }, Math.min(delay, 2147483647));
+}
+function reprendreConcours(client) {
+  for (const [guildId, bucket] of Object.entries(store.giveaways || {})) {
+    if (!Array.isArray(bucket)) continue;
+    for (const entry of bucket) {
+      if (entry?.active && entry.id && Number.isFinite(Number(entry.endsAt))) {
+        planifierFinConcours(client, guildId, String(entry.id), Number(entry.endsAt));
+      }
+    }
+  }
+}
 async function terminerConcours(client, guildId, giveawayId) {
   const bucket = getGuildBucket(guildId, 'giveaways', []);
   const entry = bucket.find(g => g.id === giveawayId);
@@ -1928,7 +1956,8 @@ async function terminerConcours(client, guildId, giveawayId) {
   }
   if (gagnants.length && channel?.send) {
     await channel.send({
-      content: `🎉 Félicitations ${texte} ! Vous remportez **${entry.prize}** !${entry.winMessage ? `\n${entry.winMessage}` : ''}`
+      content: `🎉 Félicitations ${texte} ! Vous remportez **${entry.prize}** !${entry.winMessage ? `\n${entry.winMessage}` : ''}`,
+      allowedMentions: { parse: [], users: gagnants }
     }).catch(() => { });
   }
   setGuildBucket(guildId, 'giveaways', bucket);
@@ -1945,6 +1974,9 @@ module.exports = {
   prefixCommands,
   getGuildBucket,
   setGuildBucket,
+  creerConcours,
+  selectionnerNouveauGagnant,
+  reprendreConcours,
   terminerConcours,
   notificationCmd: trouverCommande('notification'),
   partenariatConfigCmd: trouverCommande('partenariat-config'),

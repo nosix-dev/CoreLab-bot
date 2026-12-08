@@ -490,6 +490,35 @@ function registerInterserveur(client) {
 // save() remet à jour l'index des salons et oublie les webhooks en cache (le salon a pu changer).
 const dashboard = {
   cfgOf,
+  view(client, guildId) {
+    const cfg = cfgOf(guildId);
+    const guild = client.guilds.cache.get(String(guildId));
+    const connectedGuilds = actifs()
+      .filter(([id, entry]) => {
+        const connectedGuild = client.guilds.cache.get(String(id));
+        return !!(entry.enabled && entry.channelId && connectedGuild?.channels.cache.has(String(entry.channelId)));
+      })
+      .map(([id]) => ({ name: client.guilds.cache.get(String(id)).name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const blocked = (cfg?.blocked || []).slice(0, MAX_BLOQUES).map(id => {
+      const member = guild?.members.cache.get(String(id));
+      return {
+        id: String(id),
+        name: member?.displayName || member?.user?.username || 'Membre introuvable'
+      };
+    });
+    return {
+      network: RESEAU,
+      connectedCount: connectedGuilds.length,
+      connectedGuilds: connectedGuilds.slice(0, 100),
+      guildsTruncated: connectedGuilds.length > 100,
+      enabled: !!cfg?.enabled,
+      channelId: cfg?.channelId ? String(cfg.channelId) : null,
+      channelName: cfg?.channelId ? guild?.channels.cache.get(String(cfg.channelId))?.name || null : null,
+      active: !!(cfg?.enabled && cfg?.channelId),
+      blocked
+    };
+  },
   save() {
     for (const id of [...webhooks.keys()]) dropWebhook(id);
     reindex();
