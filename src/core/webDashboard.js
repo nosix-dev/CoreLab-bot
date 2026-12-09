@@ -1049,12 +1049,12 @@ function readBody(req, limit = 60000) {
 /* ---------- Accès aux données (config du bot, Rankup ou Économie) ---------- */
 function rankupApi() { try { return require('../commands/rankup').dashboard || null; } catch { return null; } }
 function interserveurApi() { try { return require('../commands/interserveur').dashboard || null; } catch { return null; } }
+function economyApi() { try { return require('../commands/economy').dashboard || null; } catch { return null; } }
 function source(mod, guildId) {
   if (mod.store === 'interserveur') {
     const api = interserveurApi();
-    if (!api) return { enabled: true, channelId: null, blocked: [] };
-    const v = api.view(client, guildId);
-    return { enabled: !!v?.enabled, channelId: v?.channelId || null, blocked: v?.blocked || [] };
+    const v = api ? api.cfgOf(guildId, false) : null;
+    return { enabled: v ? v.enabled !== false : true, channelId: v?.channelId || null, blocked: v?.blocked || [] };
   }
   if (mod.store === 'rankup') {
     const api = rankupApi();
