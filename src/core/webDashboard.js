@@ -1918,6 +1918,24 @@ async function route(req, res, { client }, url) {
     }
     return J(405, { error: 'method' });
   }
+  /* ---------- Interserveur : état, liste du réseau, liaison du salon (accès contrôlé plus haut) ---------- */
+  const isvRoute = p.match(/^\/api\/guilds\/(\d+)\/interserveur$/);
+  if (isvRoute) {
+    const iGuild = client.guilds.cache.get(isvRoute[1]);
+    if (!iGuild) return J(404, { error: 'bot_absent' });
+    let iBody = {};
+    if (req.method === 'POST') { try { iBody = await readBody(req); } catch { return J(400, { error: 'invalid' }); } }
+    try {
+      const mod = MODULES.find(m => m.id === 'interserveur');
+      const before = req.method === 'POST' ? readValues(mod, iGuild.id) : null;
+      const r = await require('./interserveurDashboard').handle({ client, guild: iGuild, method: req.method, body: iBody, user: sess.user });
+      if (before && r.code === 200) recordDashboardHistory(iGuild.id, sess.user, 'module', mod.id, before, readValues(mod, iGuild.id));
+      return J(r.code, r.body);
+    } catch (e) {
+      console.error('[WebDashboard] interserveur :', e.message);
+      return J(500, { error: 'interserveur' });
+    }
+  }
   const botProfileRoute = p.match(/^\/api\/guilds\/(\d+)\/bot-profile(?:\/(avatar|banner))?$/);
   if (botProfileRoute) {
     const guildId = botProfileRoute[1], asset = botProfileRoute[2], guild = client.guilds.cache.get(guildId);
