@@ -60,6 +60,9 @@ function init() {
             messages INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (guild_id, day, user_id, hour)
         ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS activity_meta (
+            guild_id TEXT NOT NULL PRIMARY KEY, since TEXT NOT NULL
+        ) WITHOUT ROWID;
     `);
     S = {
         day: bd.prepare(`INSERT INTO activity_day (guild_id, day, messages, joins, leaves, voice) VALUES (?, ?, ?, ?, ?, ?)
@@ -150,14 +153,21 @@ function flush() {
     }
 }
 
-/** Supprime tout ce qui est plus ancien que `jourMin` (AAAA-MM-JJ). */
-function purger(jourMin) {
+/**
+ * Supprime l'historique trop ancien.
+ *  • `jourMin`       : limite pour les tables agrégées (jour, heure, salon, membre/jour)
+ *  • `jourMinDetail` : limite plus courte pour les tables détaillées par membre (salon / heure), plus volumineuses
+ */
+function purger(jourMin, jourMinDetail = jourMin) {
     init();
     flush();
     try {
         kv.transaction(() => {
-            for (const t of ['activity_day', 'activity_hour', 'activity_channel', 'activity_user', 'activity_user_channel', 'activity_user_hour']) {
+            for (const t of ['activity_day', 'activity_hour', 'activity_channel', 'activity_user']) {
                 kv.bd().prepare(`DELETE FROM ${t} WHERE day < ?`).run(jourMin);
+            }
+            for (const t of ['activity_user_channel', 'activity_user_hour']) {
+                kv.bd().prepare(`DELETE FROM ${t} WHERE day < ?`).run(jourMinDetail);
             }
         });
     } catch (e) { console.error('[ActivityStats] purge impossible :', e.message); }
@@ -220,6 +230,44 @@ function serie(guildId, keys) {
         const i = idx.get(r.day);
         out.messages[i] = r.messages; out.joins[i] = r.joins; out.leaves[i] = r.leaves; out.voice[i] = Math.round(r.voice);
     }
+    return out;
+}
+
+
+// ── Début de collecte par serveur (« L'historique commence le … ») ───────
+/**
+ * Jour (AAAA-MM-JJ) à partir duquel le bot compte l'activité de ce serveur.
+ * Si rien n'est encore enregistré : on prend le plus ancien jour connu de la table (le suivi tourne pour tous les
+ * serveurs depuis le même déploiement), sinon `defaut` (aujourd'hui). `exact` = serveur tout juste rejoint : on prend `defaut`.
+ */
+function depuis(guildId, defaut, exact = false) {
+    init();
+    const bd = kv.bd(), g = String(guildId);
+    const r = bd.prepare('SELECT since FROM activity_meta WHERE guild_id = ?').get(g);
+    if (r) return r.since;
+    const premier = exact ? null : bd.prepare('SELECT MIN(day) AS d FROM activity_day').get();
+    const jour = (premier && premier.d && premier.d < defaut) ? premier.d : defaut;
+    bd.prepare('INSERT OR IGNORE INTO activity_meta (guild_id, since) VALUES (?, ?)').run(g, jour);
+    return jour;
+}
+
+/** Messages (ou membres distincts) par jour et par heure sur `keys` → [{ day, hour, n }]. */
+function creneaux(guildId, keys, membres = false) {
+    init();
+    flush();
+    const g = String(guildId), a = keys[0], b = keys[keys.length - 1], bd = kv.bd();
+    if (membres) {
+        return bd.prepare('SELECT day, hour, COUNT(*) AS n FROM activity_user_hour WHERE guild_id = ? AND day BETWEEN ? AND ? AND messages > 0 GROUP BY day, hour').all(g, a, b);
+    }
+    return bd.prepare('SELECT day, hour, messages AS n FROM activity_hour WHERE guild_id = ? AND day BETWEEN ? AND ?').all(g, a, b);
+}
+
+/** Messages heure par heure pour un jour donné (tableau de 24 valeurs). */
+function heuresJour(guildId, day) {
+    init();
+    flush();
+    const out = Array(24).fill(0);
+    for (const r of kv.bd().prepare('SELECT hour, messages FROM activity_hour WHERE guild_id = ? AND day = ?').all(String(guildId), day)) out[r.hour] = r.messages;
     return out;
 }
 
@@ -298,4 +346,5 @@ process.on('exit', () => { try { flush(); } catch { /* ignoré */ } });
 module.exports = {
     init, ajouterMessage, ajouterArrivee, ajouterDepart, ajouterVocal,
     flush, purger, resume, serie, exporterJson,
+    depuis, creneaux, heuresJour,
 };

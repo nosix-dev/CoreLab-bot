@@ -3615,25 +3615,55 @@ async function route(req, res, { client }, url) {
   }
 
   /* ---------- Graphiques d'activité (messages, vocal, arrivées/départs, heures, salons, membres) ---------- */
+  // ?days=1|7|14|30|90|365  ou  ?from=AAAA-MM-JJ&to=AAAA-MM-JJ (période personnalisée, 400 jours max)
   if (isActivity) {
     if (req.method !== 'GET') return J(405, { error: 'method' });
     try {
       const stats = require('./activityStats');
-      const wanted = Number(url.searchParams.get('days'));
-      const days = [7, 14, 30].includes(wanted) ? wanted : 7;
-      const sum = stats.summarize(guildId, days), ser = stats.dailySeries(guildId, days);
+      const today = stats.localParts().day;
+      const validDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && new Date(`${v}T12:00:00Z`).toISOString().slice(0, 10) === v;
+      const qFrom = url.searchParams.get('from'), qTo = url.searchParams.get('to');
+      let keys;
+      if (qFrom) {
+        if (!validDay(qFrom) || (qTo && !validDay(qTo))) return J(400, { error: 'range' });
+        const to = !qTo || qTo > today ? today : qTo;
+        if (qFrom > to) return J(400, { error: 'range' });
+        keys = stats.dayKeysRange(qFrom, to);
+        if (keys.length > stats.RETENTION_DAYS) keys = keys.slice(-stats.RETENTION_DAYS);
+      } else {
+        const wanted = Number(url.searchParams.get('days'));
+        keys = stats.dayKeysBack([1, 7, 14, 30, 90, 365].includes(wanted) ? wanted : 7);
+      }
+      const days = keys.length, prevKeys = stats.keysBefore(keys);
+      const sum = stats.summarize(guildId, keys), ser = stats.dailySeries(guildId, keys), pser = stats.dailySeries(guildId, prevKeys);
       const topUsers = await Promise.all(sum.topUsers.slice(0, 5).map(async ([id, n]) => {
         const mb = guild.members.cache.get(id) || await guild.members.fetch(id).catch(() => null);
         return { name: mb ? mb.displayName : 'Ancien membre', count: n };
       }));
-      return J(200, {
-        days, tz: stats.TZ, keys: ser.keys, messages: ser.messages, voice: ser.voice, joins: ser.joins, leaves: ser.leaves,
+      const since = stats.trackingSince(guildId);
+      // Carte des moments : au moins 28 jours pour avoir une moyenne lisible, même si la période choisie est plus courte
+      const heatKeys = days >= 28 ? keys : stats.dayKeysRange(stats.shiftDay(keys[keys.length - 1], -27), keys[keys.length - 1]);
+      const detailFrom = stats.shiftDay(today, -(stats.RETENTION_DETAIL_DAYS - 1));
+      const memberKeys = heatKeys.filter(k => k >= detailFrom);
+      const pv = stats.previousPeriod(guildId, keys);
+      const out = {
+        days, from: keys[0], to: keys[days - 1], tz: stats.TZ, since,
+        keys: ser.keys, messages: ser.messages, voice: ser.voice, joins: ser.joins, leaves: ser.leaves,
         hours: sum.hours, peakHour: sum.peakHour,
         totals: { messages: sum.total, avg: Math.round(sum.avg * 10) / 10, activeUsers: sum.activeUsers, activeDays: sum.activeDays, voiceMinutes: Math.round(sum.voiceMinutes), joins: sum.joins, leaves: sum.leaves },
         topChannels: sum.topChannels.slice(0, 5).map(([id, n]) => ({ name: guild.channels.cache.get(id)?.name || 'salon supprimé', count: n })),
         topUsers,
-        prev: (() => { const pv = stats.previousPeriod(guildId, days); return { messages: pv.total, activeUsers: pv.activeUsers, voiceMinutes: Math.round(pv.voice || 0), joins: pv.joins, leaves: pv.leaves }; })()
-      });
+        prev: { messages: pv.total, activeUsers: pv.activeUsers, voiceMinutes: Math.round(pv.voice || 0), joins: pv.joins, leaves: pv.leaves },
+        prevSeries: { keys: pser.keys, messages: pser.messages, voice: pser.voice, joins: pser.joins, leaves: pser.leaves },
+        heat: {
+          from: heatKeys[0], to: heatKeys[heatKeys.length - 1], days: heatKeys.length,
+          messages: stats.heatmap(guildId, heatKeys, since, false),
+          members: memberKeys.length ? stats.heatmap(guildId, memberKeys, since, true) : null,
+          membersDays: memberKeys.length
+        }
+      };
+      if (days === 1) out.hourly = { today: stats.hoursOfDay(guildId, keys[0]), prev: stats.hoursOfDay(guildId, prevKeys[0]) };
+      return J(200, out);
     } catch (e) {
       console.error('[WebDashboard] activité :', e.message);
       return J(500, { error: 'activity' });

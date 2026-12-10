@@ -14,7 +14,8 @@
 const store = require('./activityStore');
 
 const TZ = process.env.STATS_TZ || 'Europe/Paris'; // fuseau pour découper les jours / heures
-const RETENTION_DAYS = 45;                         // on garde 45 jours d'historique
+const RETENTION_DAYS = 400;                        // historique agrégé gardé ~13 mois (page Statistiques du dashboard : jusqu'à 1 an)
+const RETENTION_DETAIL_DAYS = 45;                  // tables détaillées par membre (salon / heure) : 45 jours
 const VOICE_TICK_MS = 5 * 60 * 1000;
 const VOICE_MAX_SESSION_MS = 12 * 60 * 60 * 1000;
 
@@ -46,6 +47,25 @@ function dayKeysBack(n) {
   return out;
 }
 
+function shiftDay(key, delta) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + delta)).toISOString().slice(0, 10);
+}
+
+// Clés de jour entre deux dates incluses (AAAA-MM-JJ)
+function dayKeysRange(from, to) {
+  const out = [];
+  for (let k = from; k <= to && out.length <= RETENTION_DAYS + 1; k = shiftDay(k, 1)) out.push(k);
+  return out;
+}
+
+// Les `n` jours juste avant la première clé de `keys` (même durée → comparaison avec la période précédente)
+function keysBefore(keys) {
+  const out = [];
+  for (let i = keys.length; i >= 1; i--) out.push(shiftDay(keys[0], -i));
+  return out;
+}
+
 // ── Enregistrement des évènements (cumulés en mémoire, écrits en base par lots) ──
 function recordMessage(guildId, userId, channelId) {
   const { day, hour } = localParts();
@@ -73,7 +93,8 @@ function recordVoiceMinutes(guildId, userId, minutes) {
  * @param {string|null} userId  si fourni : stats de ce membre uniquement (messages / salons / heures / vocal)
  */
 function summarize(guildId, days, userId = null) {
-  const keys = dayKeysBack(days);
+  const keys = Array.isArray(days) ? days : dayKeysBack(days);
+  days = keys.length;
   const r = store.resume(guildId, keys, userId);
   const { perDay, hours, topUsers } = r;
 
@@ -107,7 +128,7 @@ function summarize(guildId, days, userId = null) {
  * Période précédente (les `days` jours avant la période actuelle), pour les comparaisons.
  */
 function previousPeriod(guildId, days, userId = null) {
-  const keys = dayKeysBack(days * 2).slice(0, days);
+  const keys = Array.isArray(days) ? keysBefore(days) : dayKeysBack(days * 2).slice(0, days);
   const r = store.resume(guildId, keys, userId);
   return {
     total: r.perDay.reduce((a, b) => a + b, 0),
@@ -124,8 +145,46 @@ function previousPeriod(guildId, days, userId = null) {
  * @returns {{keys:string[], messages:number[], voice:number[], joins:number[], leaves:number[]}}
  */
 function dailySeries(guildId, days) {
-  const keys = dayKeysBack(days);
+  const keys = Array.isArray(days) ? days : dayKeysBack(days);
   return { keys, ...store.serie(guildId, keys) };
+}
+
+/** Début de collecte du serveur (AAAA-MM-JJ) : sert au bandeau « L'historique commence le … ». */
+function trackingSince(guildId, exact = false) {
+  return store.depuis(guildId, localParts().day, exact);
+}
+
+// Lundi = 0 … dimanche = 6
+function weekdayIndex(day) {
+  return (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
+}
+
+/**
+ * Carte « quand la communauté est-elle active ? » : moyenne par créneau (jour de semaine × heure) sur les seules heures
+ * collectées (après `since`, sans l'heure en cours). `membres` = membres distincts actifs au lieu des messages.
+ * @returns {{avg:(number|null)[][], occ:number[][], tot:number[]}} avg[jour][heure] (null = jamais collecté), tot[jour] = somme
+ */
+function heatmap(guildId, keys, since, membres = false) {
+  const now = localParts();
+  const sum = Array.from({ length: 7 }, () => Array(24).fill(0));
+  const occ = Array.from({ length: 7 }, () => Array(24).fill(0));
+  const lastHour = day => (day === now.day ? now.hour - 1 : 23);
+  for (const day of keys) {
+    if (day < since || day > now.day) continue;
+    const wd = weekdayIndex(day);
+    for (let hh = 0; hh <= lastHour(day); hh++) occ[wd][hh]++;
+  }
+  for (const r of store.creneaux(guildId, keys, membres)) {
+    if (r.day < since || r.day > now.day || r.hour > lastHour(r.day)) continue;
+    sum[weekdayIndex(r.day)][r.hour] += r.n;
+  }
+  const avg = sum.map((row, d) => row.map((v, hh) => (occ[d][hh] ? Math.round((v / occ[d][hh]) * 100) / 100 : null)));
+  return { avg, occ, tot: sum.map(row => row.reduce((a, b) => a + b, 0)) };
+}
+
+/** Messages heure par heure (24 valeurs) d'un jour : vue « 24 h ». */
+function hoursOfDay(guildId, day) {
+  return store.heuresJour(guildId, day);
 }
 
 // ── Branchement sur le client Discord ───────────────────────────────────
@@ -190,8 +249,15 @@ function registerActivityStatsHandler(client) {
       }
     }
   };
-  if (client.isReady()) init();
-  else client.once('clientReady', init);
+  // Début de collecte de chaque serveur (affiché dans la page Statistiques du dashboard)
+  const marquerDebut = () => {
+    try { for (const guild of client.guilds.cache.values()) trackingSince(guild.id); }
+    catch (e) { console.error('[ActivityStats] début de collecte :', e.message); }
+  };
+  client.on('guildCreate', guild => { try { trackingSince(guild.id, true); } catch { /* ignoré */ } });
+
+  if (client.isReady()) { init(); marquerDebut(); }
+  else client.once('clientReady', () => { init(); marquerDebut(); });
 
   // Toutes les 5 min : on crédite le temps vocal écoulé (évite de tout perdre en cas de redémarrage)
   setInterval(() => {
@@ -211,8 +277,9 @@ function registerActivityStatsHandler(client) {
   // Au démarrage : crée les tables, migre l'ancien JSON, purge ce qui dépasse la rétention (puis 1 fois par jour)
   try {
     store.init();
-    store.purger(dayKeysBack(RETENTION_DAYS)[0]);
-    setInterval(() => store.purger(dayKeysBack(RETENTION_DAYS)[0]), 24 * 3600 * 1000).unref();
+    const purge = () => store.purger(dayKeysBack(RETENTION_DAYS)[0], dayKeysBack(RETENTION_DETAIL_DAYS)[0]);
+    purge();
+    setInterval(purge, 24 * 3600 * 1000).unref();
   } catch (e) {
     console.error('[ActivityStats] initialisation de la base :', e.message);
   }
@@ -225,6 +292,15 @@ module.exports = {
   summarize,
   previousPeriod,
   dailySeries,
+  trackingSince,
+  heatmap,
+  hoursOfDay,
+  dayKeysBack,
+  dayKeysRange,
+  keysBefore,
+  shiftDay,
+  RETENTION_DAYS,
+  RETENTION_DETAIL_DAYS,
   localParts,
   TZ
 };
