@@ -178,6 +178,7 @@ function resume(guildId, keys, userId = null) {
     const idx = new Map(keys.map((k, i) => [k, i]));
 
     const perDay = Array(keys.length).fill(0);
+    const voicePerDay = Array(keys.length).fill(0);
     const hours = Array(24).fill(0);
     const channels = {};
     let voice = 0, joins = 0, leaves = 0;
@@ -188,12 +189,12 @@ function resume(guildId, keys, userId = null) {
     if (userId) {
         const u = String(userId);
         for (const r of bd.prepare('SELECT day, messages, voice FROM activity_user WHERE guild_id = ? AND user_id = ? AND day BETWEEN ? AND ?').all(g, u, a, b)) {
-            perDay[idx.get(r.day)] = r.messages; voice += r.voice;
+            perDay[idx.get(r.day)] = r.messages; voicePerDay[idx.get(r.day)] = r.voice; voice += r.voice;
         }
         for (const r of bd.prepare('SELECT hour, SUM(messages) AS n FROM activity_user_hour WHERE guild_id = ? AND user_id = ? AND day BETWEEN ? AND ? GROUP BY hour').all(g, u, a, b)) hours[r.hour] += r.n;
         for (const r of bd.prepare('SELECT channel_id, SUM(messages) AS n FROM activity_user_channel WHERE guild_id = ? AND user_id = ? AND day BETWEEN ? AND ? GROUP BY channel_id').all(g, u, a, b)) channels[r.channel_id] = r.n;
     } else {
-        for (const r of jours) { perDay[idx.get(r.day)] = r.messages; voice += r.voice; }
+        for (const r of jours) { perDay[idx.get(r.day)] = r.messages; voicePerDay[idx.get(r.day)] = r.voice; voice += r.voice; }
         for (const r of bd.prepare('SELECT hour, SUM(messages) AS n FROM activity_hour WHERE guild_id = ? AND day BETWEEN ? AND ? GROUP BY hour').all(g, a, b)) hours[r.hour] += r.n;
         for (const r of bd.prepare('SELECT channel_id, SUM(messages) AS n FROM activity_channel WHERE guild_id = ? AND day BETWEEN ? AND ? GROUP BY channel_id').all(g, a, b)) channels[r.channel_id] = r.n;
     }
@@ -203,7 +204,7 @@ function resume(guildId, keys, userId = null) {
     ).all(g, a, b).map(r => [r.user_id, r.n]);
 
     return {
-        perDay, hours, joins, leaves, voice, topUsers,
+        perDay, voicePerDay, hours, joins, leaves, voice, topUsers,
         topChannels: Object.entries(channels).sort((x, y) => y[1] - x[1]),
     };
 }

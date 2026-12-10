@@ -18,7 +18,8 @@ const {
   MessageFlags,
 } = require('discord.js');
 const { containerAccent } = require('../core/cardTheme');
-const { summarize, TZ } = require('../core/activityStats');
+const { summarize, previousPeriod, TZ } = require('../core/activityStats');
+const { generateStatsCard } = require('../handlers/statsCardImage');
 const { lineChart, barChart, hbarChart, propre } = require('../handlers/activityCharts');
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -111,24 +112,15 @@ async function buildView({ guild, client, scope, view, days, ownerId, targetId }
 
   let header = '';
   let png;
-  let thumb = null;
 
   if (isUser) {
     const member = await guild.members.fetch(targetId).catch(() => null);
     const user = member?.user || await client.users.fetch(targetId).catch(() => null);
     const nom = member?.displayName || user?.globalName || user?.username || 'Membre inconnu';
-    thumb = (member || user)?.displayAvatarURL?.({ size: 256 }) || null;
 
     if (view === 'overview') {
-      const fav = stats.topChannels[0];
-      header =
-        `## 👤 Statistiques de ${nom}\n` +
-        `📨 **Messages (${days}j)** : ${fmt(stats.total)}  •  🏅 **Rang** : ${stats.rank ? `#${stats.rank} sur ${fmt(stats.rankedCount)}` : '—'}\n` +
-        `📊 **Moyenne/jour** : ${fmt1(stats.avg)}  •  📅 **Jours actifs** : ${stats.activeDays}/${days}\n` +
-        `🎙️ **Vocal** : ${dureeVocal(stats.voiceMinutes)}` +
-        (member?.joinedTimestamp ? `  •  📥 **Arrivé** : <t:${Math.floor(member.joinedTimestamp / 1000)}:D>` : '') + '\n' +
-        `💬 **Salon favori** : ${fav ? `<#${fav[0]}> (${fmt(fav[1])})` : '—'}`;
-      png = lineChart({ guildId, caption: `Messages de ${propre(nom, 'ce membre')} — ${days} derniers jours`, sub: sousTitre, labels, values: stats.perDay });
+      header = null;
+      png = await carteMembre({ guild, member, user, nom, stats, days, labels, targetId });
     } else if (view === 'messages') {
       header =
         `## 📈 Messages de ${nom}\n` +
@@ -146,14 +138,8 @@ async function buildView({ guild, client, scope, view, days, ownerId, targetId }
       png = graphHeures(guildId, stats);
     }
   } else if (view === 'overview') {
-    const m = await compterMembres(guild);
-    header =
-      `## 📈 Statistiques des Messages${isRemote ? ` — ${guild.name}` : ''}\n` +
-      `📨 **Total (${days}j)** : ${fmt(stats.total)}  •  📊 **Moyenne/jour** : ${fmt1(stats.avg)}  •  👥 **Utilisateurs actifs** : ${fmt(stats.activeUsers)}\n` +
-      `📥 **Arrivées** : ${fmt(stats.joins)}  •  📤 **Départs** : ${fmt(stats.leaves)}  •  🎙️ **Vocal** : ${dureeVocal(stats.voiceMinutes)}\n` +
-      `🧑 **Humains** : ${fmt(m.humains)}  •  🤖 **Bots** : ${fmt(m.bots)}  •  👥 **Membres** : ${fmt(m.total)}`;
-    if (isRemote) thumb = guild.iconURL({ size: 256 }) || null;
-    png = lineChart({ guildId, caption: `Messages des ${days} derniers jours`, sub: sousTitre, labels, values: stats.perDay });
+    header = null;
+    png = await carteServeur({ guild, stats, days, labels });
   } else if (view === 'messages') {
     header =
       '## 💬 Messages\n' +
@@ -185,13 +171,7 @@ async function buildView({ guild, client, scope, view, days, ownerId, targetId }
 
   // Conteneur
   const container = new ContainerBuilder().setAccentColor(containerAccent(guildId, 0xE8510D));
-  if (thumb && view === 'overview') {
-    container.addSectionComponents(
-      new SectionBuilder().addTextDisplayComponents(text(header)).setThumbnailAccessory(new ThumbnailBuilder().setURL(thumb))
-    );
-  } else {
-    container.addTextDisplayComponents(text(header));
-  }
+  if (header) container.addTextDisplayComponents(text(header));
   container
     .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${fileName}`)))
     .addTextDisplayComponents(text(`-# Aujourd'hui à <t:${nowUnix}:t>`))
@@ -225,6 +205,88 @@ async function buildView({ guild, client, scope, view, days, ownerId, targetId }
     flags: V2,
     allowedMentions: { parse: [] },
   };
+}
+
+// ── Cartes « tableau de bord » (vue d'ensemble) ─────────────────────────
+const dateCourte = ts => new Date(ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ });
+
+// « +25 % vs période préc. » (ou « Pas de comparaison » sans données avant)
+function delta(cur, prev) {
+  if (!(prev > 0)) return { delta: 'Pas de comparaison', deltaTone: 'dim' };
+  const p = Math.round(((cur - prev) / prev) * 100);
+  if (p === 0) return { delta: '= vs période préc.', deltaTone: 'dim' };
+  return { delta: `${p > 0 ? '+' : '−'}${Math.abs(p)} % vs période préc.`, deltaTone: p > 0 ? 'up' : 'down' };
+}
+
+// Dernier jour avec un message ou du vocal → « aujourd'hui », « hier », « il y a N jours »
+function derniereActivite(stats) {
+  const n = stats.perDay.length;
+  for (let i = n - 1; i >= 0; i--) {
+    if (stats.perDay[i] > 0 || (stats.voicePerDay?.[i] || 0) >= 1) {
+      const j = n - 1 - i;
+      return j === 0 ? 'Aujourd\'hui' : j === 1 ? 'Hier' : `Il y a ${j} jours`;
+    }
+  }
+  return `Aucune sur les ${n} derniers jours`;
+}
+
+const lignesSalons = (guild, stats) => stats.topChannels.slice(0, 3).map(([id, n]) => ({ label: nomSalon(guild, id), value: plural(n, 'msg') }));
+
+async function carteMembre({ guild, member, user, nom, stats, days, labels, targetId }) {
+  const prev = previousPeriod(guild.id, days, targetId);
+  const pseudo = user?.username ? `@${user.username}` : 'Membre';
+  const peak = stats.total ? `${String(stats.peakHour).padStart(2, '0')}:00` : '—';
+  return generateStatsCard({
+    avatarUrl: (member || user)?.displayAvatarURL?.({ extension: 'png', size: 128 }) || null,
+    title: nom,
+    sub: `${pseudo}  ·  ${days} derniers jours`,
+    pill: member?.joinedTimestamp ? `Membre depuis le ${dateCourte(member.joinedTimestamp)}` : null,
+    tiles: [
+      { label: 'Messages', value: fmt(stats.total), dot: '#3b82f6', ...delta(stats.total, prev.total) },
+      { label: 'Temps vocal', value: dureeVocal(stats.voiceMinutes), dot: '#a78bfa', ...delta(stats.voiceMinutes, prev.voice) },
+      { label: 'Jours actifs', value: `${stats.activeDays} / ${days}`, dot: '#2ecc71', ...delta(stats.activeDays, prev.activeDays) },
+      { label: 'Classement', value: stats.rank ? `#${stats.rank} / ${fmt(stats.rankedCount)}` : '—', dot: '#f5c542', delta: stats.rank ? `Moyenne ${fmt1(stats.avg)} msg/jour` : 'Pas encore classé', deltaTone: 'dim' }
+    ],
+    labels,
+    messages: stats.perDay,
+    voice: stats.voicePerDay,
+    panels: [
+      { title: 'Salons favoris', rows: lignesSalons(guild, stats), empty: 'Aucun message pour le moment' },
+      { title: 'Dernière activité', text: derniereActivite(stats) },
+      { title: 'Heure de pointe', text: peak }
+    ],
+    footerLeft: `Membre ${targetId}  ·  Jours en heure de Paris`,
+    footerRight: guild.name
+  });
+}
+
+async function carteServeur({ guild, stats, days, labels }) {
+  const prev = previousPeriod(guild.id, days, null);
+  const m = await compterMembres(guild);
+  const top = stats.topUsers.slice(0, 3);
+  const noms = await nomsMembres(guild, top.map(([id]) => id));
+  const solde = stats.joins - stats.leaves;
+  return generateStatsCard({
+    avatarUrl: guild.iconURL({ extension: 'png', size: 128 }) || null,
+    title: guild.name,
+    sub: `${fmt(m.humains)} humains · ${fmt(m.bots)} bots  ·  ${days} derniers jours`,
+    pill: `Créé le ${dateCourte(guild.createdTimestamp)}`,
+    tiles: [
+      { label: 'Messages', value: fmt(stats.total), dot: '#3b82f6', ...delta(stats.total, prev.total) },
+      { label: 'Temps vocal', value: dureeVocal(stats.voiceMinutes), dot: '#a78bfa', ...delta(stats.voiceMinutes, prev.voice) },
+      { label: 'Membres actifs', value: fmt(stats.activeUsers), dot: '#2ecc71', ...delta(stats.activeUsers, prev.activeUsers) },
+      { label: 'Arrivées / Départs', value: `+${fmt(stats.joins)} / −${fmt(stats.leaves)}`, dot: '#f5c542', delta: `Solde ${solde > 0 ? '+' : solde < 0 ? '−' : ''}${fmt(Math.abs(solde))}`, deltaTone: solde > 0 ? 'up' : solde < 0 ? 'down' : 'dim' }
+    ],
+    labels,
+    messages: stats.perDay,
+    voice: stats.voicePerDay,
+    panels: [
+      { title: 'Salons les plus actifs', rows: lignesSalons(guild, stats), empty: 'Aucun message pour le moment' },
+      { title: 'Membres les plus actifs', rows: top.map(([id, n]) => ({ label: noms.get(id), value: plural(n, 'msg') })), empty: 'Aucun message pour le moment' }
+    ],
+    footerLeft: `Serveur ${guild.id}  ·  Jours en heure de Paris`,
+    footerRight: `${fmt(m.total)} membres`
+  });
 }
 
 function listeSalons(guild, stats) {

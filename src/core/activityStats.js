@@ -85,6 +85,7 @@ function summarize(guildId, days, userId = null) {
   return {
     keys,
     perDay,
+    voicePerDay: r.voicePerDay || Array(keys.length).fill(0),
     total,
     avg: total / days,
     activeUsers: topUsers.length,
@@ -99,6 +100,22 @@ function summarize(guildId, days, userId = null) {
     voiceMinutes: r.voice,
     rank: userId ? (topUsers.findIndex(([id]) => id === userId) + 1 || null) : null,
     rankedCount: topUsers.length
+  };
+}
+
+/**
+ * Période précédente (les `days` jours avant la période actuelle), pour les comparaisons.
+ */
+function previousPeriod(guildId, days, userId = null) {
+  const keys = dayKeysBack(days * 2).slice(0, days);
+  const r = store.resume(guildId, keys, userId);
+  return {
+    total: r.perDay.reduce((a, b) => a + b, 0),
+    voice: r.voice,
+    activeDays: r.perDay.filter(v => v > 0).length,
+    activeUsers: r.topUsers.length,
+    joins: r.joins,
+    leaves: r.leaves
   };
 }
 
@@ -206,6 +223,7 @@ function registerActivityStatsHandler(client) {
 module.exports = {
   registerActivityStatsHandler,
   summarize,
+  previousPeriod,
   dailySeries,
   localParts,
   TZ
