@@ -242,7 +242,7 @@ async function carteMembre({ guild, member, user, nom, stats, days, labels, targ
     sub: `${pseudo}  ·  ${days} derniers jours`,
     pill: member?.joinedTimestamp ? `Membre depuis le ${dateCourte(member.joinedTimestamp)}` : null,
     tiles: [
-      { label: 'Messages', value: fmt(stats.total), dot: '#3b82f6', ...delta(stats.total, prev.total) },
+      { label: 'Messages', value: fmt(stats.total), dot: '#E8510D', ...delta(stats.total, prev.total) },
       { label: 'Temps vocal', value: dureeVocal(stats.voiceMinutes), dot: '#a78bfa', ...delta(stats.voiceMinutes, prev.voice) },
       { label: 'Jours actifs', value: `${stats.activeDays} / ${days}`, dot: '#2ecc71', ...delta(stats.activeDays, prev.activeDays) },
       { label: 'Classement', value: stats.rank ? `#${stats.rank} / ${fmt(stats.rankedCount)}` : '—', dot: '#f5c542', delta: stats.rank ? `Moyenne ${fmt1(stats.avg)} msg/jour` : 'Pas encore classé', deltaTone: 'dim' }
@@ -272,7 +272,7 @@ async function carteServeur({ guild, stats, days, labels }) {
     sub: `${fmt(m.humains)} humains · ${fmt(m.bots)} bots  ·  ${days} derniers jours`,
     pill: `Créé le ${dateCourte(guild.createdTimestamp)}`,
     tiles: [
-      { label: 'Messages', value: fmt(stats.total), dot: '#3b82f6', ...delta(stats.total, prev.total) },
+      { label: 'Messages', value: fmt(stats.total), dot: '#E8510D', ...delta(stats.total, prev.total) },
       { label: 'Temps vocal', value: dureeVocal(stats.voiceMinutes), dot: '#a78bfa', ...delta(stats.voiceMinutes, prev.voice) },
       { label: 'Membres actifs', value: fmt(stats.activeUsers), dot: '#2ecc71', ...delta(stats.activeUsers, prev.activeUsers) },
       { label: 'Arrivées / Départs', value: `+${fmt(stats.joins)} / −${fmt(stats.leaves)}`, dot: '#f5c542', delta: `Solde ${solde > 0 ? '+' : solde < 0 ? '−' : ''}${fmt(Math.abs(solde))}`, deltaTone: solde > 0 ? 'up' : solde < 0 ? 'down' : 'dim' }

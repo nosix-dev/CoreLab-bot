@@ -49,8 +49,8 @@ const P = {
   text: '#f3f4f6',
   muted: '#9ca3af',
   dim: '#6b7280',
-  accent: '#3b82f6',
-  accentLight: '#93c5fd',
+  accent: '#E8510D',
+  accentLight: '#FBB08A',
   violet: '#a78bfa',
   green: '#2ecc71',
   red: '#ff6b7a',
@@ -244,8 +244,8 @@ function drawChart(ctx, s, x, y, w, h) {
     const bh = Math.max(4, ((plot.b - plot.t) * v) / mMax);
     const bx = cx(i) - bw / 2, by = plot.b - bh;
     const g = ctx.createLinearGradient(0, by, 0, plot.b);
-    g.addColorStop(0, '#60a5fa');
-    g.addColorStop(1, '#1e3a8a');
+    g.addColorStop(0, '#F4732F');
+    g.addColorStop(1, '#7C2D07');
     roundRect(ctx, bx, by, bw, bh, Math.min(5, bw / 2));
     ctx.fillStyle = g;
     ctx.fill();
