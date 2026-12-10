@@ -1430,44 +1430,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
     content: `🎉 Nouveau gagnant pour **${g.prize}** : <@${gagnant}> !`,
     flags: MessageFlags.Ephemeral
   });
-}, PermissionFlagsBits.Administrator), makeCommand('serveur-statistiques', 'Voir les statistiques du serveur', null, async interaction => {
-  const embed = new EmbedBuilder().setTitle(`📊 Statistiques de ${interaction.guild.name}`).addFields({
-    name: 'Membres',
-    value: String(interaction.guild.memberCount),
-    inline: true
-  }, {
-    name: 'Salons',
-    value: String(interaction.guild.channels.cache.size),
-    inline: true
-  }, {
-    name: 'Rôles',
-    value: String(interaction.guild.roles.cache.size),
-    inline: true
-  }).setColor(0xE8510D);
-  await interaction.reply(toCV2Payload({
-    embeds: [embed],
-    flags: MessageFlags.Ephemeral
-  }));
-}), makeCommand('membre-statistiques', 'Voir les statistiques d\'un membre', data => data.addUserOption(o => o.setName('membre').setDescription('Membre').setRequired(true)), async interaction => {
-  const member = interaction.options.getMember('membre');
-  const embed = new EmbedBuilder().setTitle(`📈 Statistiques de ${member.user.username}`).addFields({
-    name: 'ID',
-    value: String(member.id),
-    inline: true
-  }, {
-    name: 'Rôles',
-    value: String(member.roles.cache.size),
-    inline: true
-  }, {
-    name: 'Arrivé le',
-    value: `<t:${Math.floor(member.joinedAt / 1000)}:R>`,
-    inline: true
-  }).setColor(0xE8510D);
-  await interaction.reply(toCV2Payload({
-    embeds: [embed],
-    flags: MessageFlags.Ephemeral
-  }));
-}), makeCommand('verrouiller', '🔒 Verrouiller un salon', data => data.addChannelOption(o => o.setName('salon').setDescription('Salon').addChannelTypes(ChannelType.GuildText).setRequired(true)), async interaction => {
+}, PermissionFlagsBits.Administrator), makeCommand('verrouiller', '🔒 Verrouiller un salon', data => data.addChannelOption(o => o.setName('salon').setDescription('Salon').addChannelTypes(ChannelType.GuildText).setRequired(true)), async interaction => {
   const channel = interaction.options.getChannel('salon');
   await channel.permissionOverwrites.edit(interaction.guild.id, {
     SendMessages: false

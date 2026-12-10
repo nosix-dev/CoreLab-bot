@@ -68,8 +68,6 @@ const NAME_LOCALIZATIONS = {
   concours: ['concours', 'giveaway'],
   'concours-liste': ['concours-liste', 'giveaway-list'],
   'concours-retirage': ['concours-retirage', 'giveaway-reroll'],
-  'serveur-statistiques': ['serveur-statistiques', 'server-stats'],
-  'membre-statistiques': ['membre-statistiques', 'member-stats'],
   verrouiller: ['verrouiller', 'lock'],
   deverrouiller: ['deverrouiller', 'unlock'],
   'verrouillage-total': ['verrouillage-total', 'lockdown'],
