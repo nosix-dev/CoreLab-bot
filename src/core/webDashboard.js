@@ -3631,7 +3631,8 @@ async function route(req, res, { client }, url) {
         hours: sum.hours, peakHour: sum.peakHour,
         totals: { messages: sum.total, avg: Math.round(sum.avg * 10) / 10, activeUsers: sum.activeUsers, activeDays: sum.activeDays, voiceMinutes: Math.round(sum.voiceMinutes), joins: sum.joins, leaves: sum.leaves },
         topChannels: sum.topChannels.slice(0, 5).map(([id, n]) => ({ name: guild.channels.cache.get(id)?.name || 'salon supprimé', count: n })),
-        topUsers
+        topUsers,
+        prev: (() => { const pv = stats.previousPeriod(guildId, days); return { messages: pv.total, activeUsers: pv.activeUsers, voiceMinutes: Math.round(pv.voice || 0), joins: pv.joins, leaves: pv.leaves }; })()
       });
     } catch (e) {
       console.error('[WebDashboard] activité :', e.message);
