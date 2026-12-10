@@ -335,7 +335,7 @@ function buildCaptchaImage(guild, cfg) {
   const roleName = cfg.captcha_role_id ? (guild.roles.cache.get(String(cfg.captcha_role_id))?.name || 'rôle introuvable') : null;
   const channelName = cfg.captcha_channel_id ? (guild.channels.cache.get(String(cfg.captcha_channel_id))?.name || 'salon introuvable') : null;
   const verifiedRoleName = cfg.captcha_verified_role_id ? (guild.roles.cache.get(String(cfg.captcha_verified_role_id))?.name || 'rôle introuvable') : null;
-  const buf = renderCaptchaCard(guild.name, {
+  const buf = module.exports.renderCaptchaCard(guild.name, {
     guildId: guild.id,
     roleName: roleName ? '@' + cleanName(roleName) : null,
     channelName: channelName ? '#' + cleanName(channelName) : null,
@@ -485,7 +485,7 @@ function renderConfigCard(spec) {
 }
 
 function buildConfigImage(spec) {
-  return new AttachmentBuilder(renderConfigCard(spec), { name: 'config.png' });
+  return new AttachmentBuilder(module.exports.renderConfigCard(spec), { name: 'config.png' });
 }
 
 // Nom lisible (sans emoji) d'un rôle ou salon, préfixé @ ou #. null si id absent.

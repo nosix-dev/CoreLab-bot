@@ -29,8 +29,32 @@ const SCAM_THRESHOLD = 2; // nombre minimum de mots-clés trouvés pour agir
 const AI_DELETE_THRESHOLD = 85; // supprime + sanction
 const AI_REVIEW_THRESHOLD = 60; // alerte le staff sans supprimer
 
+// ─────────────────────────────────────────────────────────────────────────
+// OCR optimisé (5.5.55) — c'était la tâche la plus lourde du bot en CPU.
+//  • langue « eng » seule (tous les mots-clés sont en anglais) : ~2× plus rapide que « fra+eng »
+//  • image réduite à 1600 px max avant analyse (captures de téléphone = 4× moins de pixels)
+//  • cache par empreinte de l'image : une même image d'arnaque postée en boucle n'est lue qu'une fois
+//  • file d'attente : 1 seule analyse à la fois, 25 images en attente max (sinon ignorée)
+//  • limites : 3 images par message, 4 images / minute / membre, staff ignoré,
+//    images trop petites (< 120 px) ou trop lourdes (> 8 Mo) ignorées
+//  • le worker Tesseract est libéré après 15 min sans image (≈ 100 Mo de RAM rendus)
+// ─────────────────────────────────────────────────────────────────────────
+const crypto = require('crypto');
+
+const OCR_LANGUE = 'eng';
+const OCR_MAX_COTE = 1600;               // px, côté le plus long après réduction
+const OCR_MIN_COTE = 120;                // px, en dessous : emoji / sticker, ignoré
+const OCR_MAX_OCTETS = 8 * 1024 * 1024;  // 8 Mo
+const OCR_IMAGES_PAR_MESSAGE = 3;
+const OCR_IMAGES_PAR_MINUTE = 4;         // par membre
+const OCR_FILE_MAX = 25;
+const OCR_CACHE_MAX = 500;
+const OCR_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const OCR_INACTIVITE_MS = 15 * 60 * 1000;
+
 let worker = null;
 let workerReady = null;
+let minuteurInactivite = null;
 
 // IMPORTANT : tesseract.js jette une exception NON catchable (throw brut dans
 // le handler du MessagePort du worker thread, pas une rejection de Promise)
@@ -39,15 +63,28 @@ let workerReady = null;
 // le try/catch autour de w.recognize() ne pouvait jamais l'intercepter.
 // En fournissant errorHandler, on transforme ça en simple log.
 async function getWorker() {
-    if (!worker) {
-        workerReady = createWorker('fra+eng', undefined, {
+    if (!workerReady) {
+        workerReady = createWorker(OCR_LANGUE, undefined, {
             errorHandler: (err) => {
                 console.error('Erreur interne Tesseract (worker) :', err);
             },
-        });
-        worker = await workerReady;
+        }).then(w => { worker = w; return w; })
+          .catch(e => { workerReady = null; throw e; });
     }
-    return worker;
+    return workerReady;
+}
+
+// Libère le worker après une période sans image (il sera recréé au besoin)
+function planifierLiberation() {
+    if (minuteurInactivite) clearTimeout(minuteurInactivite);
+    minuteurInactivite = setTimeout(async () => {
+        minuteurInactivite = null;
+        if (enCours || file.length) return planifierLiberation();
+        const w = worker;
+        worker = null; workerReady = null;
+        if (w) await w.terminate().catch(() => {});
+    }, OCR_INACTIVITE_MS);
+    if (minuteurInactivite.unref) minuteurInactivite.unref();
 }
 
 // Télécharge l'image nous-mêmes en Buffer plutôt que de laisser Tesseract
@@ -57,16 +94,127 @@ async function downloadImageBuffer(url) {
     const res = await axios.get(url, {
         responseType: 'arraybuffer',
         timeout: 15000,
-        maxContentLength: 15 * 1024 * 1024, // 15 Mo max
+        maxContentLength: OCR_MAX_OCTETS,
     });
     return Buffer.from(res.data);
 }
 
+// Réduit l'image si elle est trop grande (le temps d'OCR suit le nombre de pixels)
+async function reduireImage(buffer) {
+    try {
+        const { createCanvas, loadImage } = require('@napi-rs/canvas');
+        const img = await loadImage(buffer);
+        const cote = Math.max(img.width, img.height);
+        if (cote <= OCR_MAX_COTE) return buffer;
+        const ratio = OCR_MAX_COTE / cote;
+        const w = Math.max(1, Math.round(img.width * ratio));
+        const h = Math.max(1, Math.round(img.height * ratio));
+        const canvas = createCanvas(w, h);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h); // fond blanc pour les PNG transparents
+        ctx.drawImage(img, 0, 0, w, h);
+        return canvas.toBuffer('image/jpeg', 92);
+    } catch {
+        return buffer; // format non lu par canvas : Tesseract essaiera tel quel
+    }
+}
+
+// ── Cache des résultats (empreinte SHA-1 de l'image → texte) ──
+const cacheOcr = new Map();
+function lireCache(cle) {
+    const e = cacheOcr.get(cle);
+    if (!e) return null;
+    if (e.exp < Date.now()) { cacheOcr.delete(cle); return null; }
+    cacheOcr.delete(cle); cacheOcr.set(cle, e);
+    return e.texte;
+}
+function ecrireCache(cle, texte) {
+    cacheOcr.set(cle, { texte, exp: Date.now() + OCR_CACHE_TTL_MS });
+    while (cacheOcr.size > OCR_CACHE_MAX) cacheOcr.delete(cacheOcr.keys().next().value);
+}
+
+// ── File d'attente : une seule analyse à la fois ──
+const file = [];
+let enCours = false;
+let alerteSaturation = 0;
+
+function ajouterALaFile(tache) {
+    if (file.length >= OCR_FILE_MAX) {
+        if (Date.now() - alerteSaturation > 60000) {
+            alerteSaturation = Date.now();
+            console.warn(`[AntiScam] File OCR saturée (${OCR_FILE_MAX} images) : images ignorées temporairement`);
+        }
+        return Promise.resolve(null);
+    }
+    return new Promise((resolve, reject) => {
+        file.push({ tache, resolve, reject });
+        traiterFile();
+    });
+}
+
+async function traiterFile() {
+    if (enCours) return;
+    const suivant = file.shift();
+    if (!suivant) { planifierLiberation(); return; }
+    enCours = true;
+    try {
+        suivant.resolve(await suivant.tache());
+    } catch (e) {
+        suivant.reject(e);
+    } finally {
+        enCours = false;
+        setImmediate(traiterFile);
+    }
+}
+
+// ── Limite par membre ──
+const quotaMembres = new Map(); // userId → [timestamps]
+function quotaDisponible(userId) {
+    const now = Date.now();
+    const liste = (quotaMembres.get(userId) || []).filter(t => now - t < 60000);
+    if (liste.length >= OCR_IMAGES_PAR_MINUTE) { quotaMembres.set(userId, liste); return false; }
+    liste.push(now);
+    quotaMembres.set(userId, liste);
+    return true;
+}
+const nettoyageQuota = setInterval(() => {
+    const now = Date.now();
+    for (const [id, l] of quotaMembres) if (!l.some(t => now - t < 60000)) quotaMembres.delete(id);
+}, 5 * 60 * 1000);
+if (nettoyageQuota.unref) nettoyageQuota.unref();
+
+/** Renvoie le texte de l'image en minuscules, ou null si l'analyse a été ignorée. */
 async function ocrImageText(url) {
-    const w = await getWorker();
-    const buffer = await downloadImageBuffer(url);
-    const { data } = await w.recognize(buffer);
-    return (data.text || '').toLowerCase();
+    const brut = await downloadImageBuffer(url);
+    const cle = crypto.createHash('sha1').update(brut).digest('hex');
+    const enCache = lireCache(cle);
+    if (enCache !== null) return enCache;
+
+    const texte = await ajouterALaFile(async () => {
+        const deja = lireCache(cle); // une copie identique a pu être analysée entre-temps
+        if (deja !== null) return deja;
+        const image = await reduireImage(brut);
+        const w = await getWorker();
+        const { data } = await w.recognize(image);
+        const t = (data.text || '').toLowerCase();
+        ecrireCache(cle, t);
+        return t;
+    });
+    return texte;
+}
+
+function estStaff(message) {
+    const p = message.member?.permissions;
+    return !!(p && (p.has(PermissionFlagsBits.ManageMessages) || p.has(PermissionFlagsBits.Administrator)))
+        || message.guild.ownerId === message.author.id;
+}
+
+function imageAnalysable(a) {
+    if (!a.contentType?.startsWith('image/')) return false;
+    if (a.size && a.size > OCR_MAX_OCTETS) return false;
+    if (a.width && a.height && Math.max(a.width, a.height) < OCR_MIN_COTE) return false;
+    return true;
 }
 
 async function logAndStrike(message, type, detail) {
@@ -134,12 +282,12 @@ async function handleScamImageCheck(message) {
     const cfg = getGuildConfig(message.guild.id);
     if (!cfg.anti_scam_image) return false;
 
-    const images = [...message.attachments.values()].filter(a =>
-        a.contentType?.startsWith('image/')
-    );
+    const images = [...message.attachments.values()].filter(imageAnalysable).slice(0, OCR_IMAGES_PAR_MESSAGE);
     if (!images.length) return false;
+    if (estStaff(message)) return false;
 
     for (const img of images) {
+        if (!quotaDisponible(message.author.id)) break;
         let text;
         try {
             text = await ocrImageText(img.url);
@@ -147,6 +295,7 @@ async function handleScamImageCheck(message) {
             console.error('Erreur OCR anti-arnaque :', e.message);
             continue;
         }
+        if (!text) continue; // analyse ignorée (file saturée) ou image sans texte
 
         const hits = SCAM_KEYWORDS.filter(k => text.includes(k));
         const linkInText = scanContentForPhishing(text);
@@ -233,4 +382,5 @@ module.exports = {
     handleScamImageCheck,
     handleAiScamCheck,
     registerAntiScamHandler,
+    ocrImageText,
 };

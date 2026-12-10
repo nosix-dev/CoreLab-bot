@@ -15,6 +15,8 @@ try {
 require('dotenv').config();
 // Couleur par défaut CoreLab (#E8510D) pour tous les embeds et Containers V2 sans couleur.
 require('./src/core/defaultColor');
+// Cache des cartes image + des avatars Discord (doit être chargé avant les commandes).
+require('./src/core/cardCache');
 // Conversion :nom: -> emoji personnalisé sur tous les messages sortants (doit être chargé tôt).
 const { loadApplicationEmojis } = require('./src/core/emojiResolver');
 

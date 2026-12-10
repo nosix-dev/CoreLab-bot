@@ -2489,7 +2489,7 @@ async function route(req, res, { client }, url) {
     const stats = require('./serverStatsCounters');
 
     if (req.method === 'GET') {
-      if (stats.necessiteFetchMembres(['humains', 'bots', 'en_ligne'])) await guild.members.fetch().catch(() => {});
+      await stats.preparerCompteurs(guild, ['humains', 'bots', 'en_ligne']);
       const counters = Array.isArray(cfg.serverstats_counters) ? cfg.serverstats_counters : [];
       return J(200, {
         enabled: cfg.serverstats_enabled !== false,
@@ -2570,7 +2570,7 @@ async function route(req, res, { client }, url) {
       const selected = new Set(types);
       const next = [];
 
-      if (stats.necessiteFetchMembres(types)) await guild.members.fetch().catch(() => {});
+      await stats.preparerCompteurs(guild, types);
       for (const counter of oldCounters) {
         const channel = guild.channels.cache.get(String(counter.channelId));
         if (selected.has(counter.type) && channel) {

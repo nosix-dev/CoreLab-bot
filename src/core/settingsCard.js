@@ -347,10 +347,10 @@ function buildSettingsPayload({ guild, embed, rows = [], file = 'settings.png', 
       ? [compactCard.renderCompactSync(compactCard.settingsSpec(data, guild?.id))]
       : cut
       ? [
-          renderSettingsCard({ ...data, tiles: data.tiles.slice(0, cut), pill, ...opts }),
-          renderSettingsCard({ ...data, tiles: data.tiles.slice(cut), pill: null, header: false, ...opts })
+          module.exports.renderSettingsCard({ ...data, tiles: data.tiles.slice(0, cut), pill, ...opts }),
+          module.exports.renderSettingsCard({ ...data, tiles: data.tiles.slice(cut), pill: null, header: false, ...opts })
         ]
-      : [renderSettingsCard({ ...data, pill, ...opts })];
+      : [module.exports.renderSettingsCard({ ...data, pill, ...opts })];
     const names = pngs.map((_, i) => (i === 0 ? file : file.replace(/(\.[^.]+)?$/, `-${i + 1}$1`)));
 
     const container = new ContainerBuilder().setAccentColor(containerAccent(guild?.id, 0xE8510D));

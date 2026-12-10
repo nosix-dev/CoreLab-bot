@@ -14,7 +14,7 @@ const {
 const { getGuildConfig, persist } = require('../core/config');
 const {
   TYPES_COMPTEURS,
-  necessiteFetchMembres,
+  preparerCompteurs,
   calculerValeur,
   construireNomSalon
 } = require('../core/serverStatsCounters');
@@ -43,7 +43,7 @@ function lockedOverwrites(guild) {
 }
 
 async function currentValue(guild, type) {
-  if (necessiteFetchMembres([type])) await guild.members.fetch().catch(() => { });
+  await preparerCompteurs(guild, [type]);
   return calculerValeur(guild, type);
 }
 

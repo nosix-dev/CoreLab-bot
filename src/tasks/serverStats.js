@@ -2,7 +2,7 @@ const {
   getGuildConfig,
 } = require('../core/config');
 const {
-  necessiteFetchMembres,
+  preparerCompteurs,
   calculerValeur,
   construireNomSalon,
 } = require('../core/serverStatsCounters');
@@ -24,10 +24,8 @@ async function updateServerStatsChannels(client) {
     if (!cfg?.serverstats_enabled || !Array.isArray(cfg.serverstats_counters) || !cfg.serverstats_counters.length) continue;
 
     const types = cfg.serverstats_counters.map(c => c.type);
-    if (necessiteFetchMembres(types)) {
-      // le cache est déjà rempli grâce à l'intent GuildMembers : on ne re-télécharge la liste que s'il manque du monde
-      if (guild.members.cache.size < (guild.memberCount || 0) * 0.95) await guild.members.fetch().catch(() => {});
-    }
+    // membres (humains/bots) si le cache est incomplet + nombre « en ligne » fourni par Discord
+    await preparerCompteurs(guild, types);
 
     if (cfg.serverstats_category_id) {
       const categorie = guild.channels.cache.get(cfg.serverstats_category_id);

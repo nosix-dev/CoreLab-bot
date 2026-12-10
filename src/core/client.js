@@ -17,10 +17,8 @@ function createClient() {
             GatewayIntentBits.GuildWebhooks,
             GatewayIntentBits.GuildInvites,
             GatewayIntentBits.GuildVoiceStates,
-            // Nécessaire uniquement pour le compteur « membres en ligne » (serverStatsCounters).
-            // Très coûteux en CPU/RAM sur un petit hébergeur : si tu n'utilises pas ce compteur,
-            // supprime cette ligne.
-            GatewayIntentBits.GuildPresences,
+            // GuildPresences retiré (5.5.54) : très coûteux en CPU/RAM. Le compteur « En ligne »
+            // utilise désormais le nombre approximatif fourni par Discord (serverStatsCounters.js).
             GatewayIntentBits.GuildMessages,
             GatewayIntentBits.GuildMessageReactions,
             // GuildMessageTyping retiré : aucun handler `typingStart` dans le bot, ça ne faisait

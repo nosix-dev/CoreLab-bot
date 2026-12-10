@@ -5,7 +5,13 @@
 // (imite le fonctionnement du bot "ServerStats" : des salons vocaux
 // verrouillés, dont le nom affiche une statistique du serveur, mis à
 // jour périodiquement par src/tasks/serverStats.js)
+//
+// 5.5.54 : l'intent GuildPresences est retiré. Le compteur « En ligne »
+// utilise le nombre approximatif renvoyé par Discord
+// (GET /guilds/:id?with_counts=true), mis en cache 9 min par serveur.
 // ────────────────────────────────────────────────
+
+const { Routes } = require('discord.js');
 
 const TYPES_COMPTEURS = {
   membres: { emoji: '👥', libelle: 'Membres' },
@@ -17,18 +23,66 @@ const TYPES_COMPTEURS = {
   boosts: { emoji: '🚀', libelle: 'Boosts' },
 };
 
-// Certains types nécessitent d'avoir le cache des membres complet
-// (fetch complet) pour être fiables. On ne fait ce fetch coûteux que si
-// au moins un de ces types est activé sur la guilde.
-const TYPES_NECESSITANT_FETCH_MEMBRES = new Set(['humains', 'bots', 'en_ligne']);
+// Types qui nécessitent le cache des membres complet (fetch coûteux, fait seulement si besoin).
+const TYPES_NECESSITANT_FETCH_MEMBRES = new Set(['humains', 'bots']);
+
+// Gros serveurs : pas de téléchargement complet de la liste des membres.
+const LIMITE_FETCH_MEMBRES = 1500;
+
+// Nombre « en ligne » : cache par serveur (Discord ne permet que 2 renommages / 10 min par salon).
+const PRESENCE_TTL_MS = 9 * 60 * 1000;
+const presenceCache = new Map(); // guildId → { count, ts }
+const presenceEnCours = new Map(); // guildId → Promise
 
 function necessiteFetchMembres(types) {
   return types.some(t => TYPES_NECESSITANT_FETCH_MEMBRES.has(t));
 }
 
+/** Récupère (ou relit en cache) le nombre approximatif de membres en ligne. */
+async function rafraichirEnLigne(guild, force = false) {
+  if (!guild) return 0;
+  const id = guild.id;
+  const c = presenceCache.get(id);
+  if (!force && c && Date.now() - c.ts < PRESENCE_TTL_MS) return c.count;
+  if (presenceEnCours.has(id)) return presenceEnCours.get(id);
+
+  const p = (async () => {
+    try {
+      const data = await guild.client.rest.get(Routes.guild(id), {
+        query: new URLSearchParams({ with_counts: 'true' }),
+      });
+      const count = Number(data?.approximate_presence_count) || 0;
+      presenceCache.set(id, { count, ts: Date.now() });
+      return count;
+    } catch (e) {
+      // en cas d'échec, on garde l'ancienne valeur si elle existe
+      return c ? c.count : (Number(guild.approximatePresenceCount) || 0);
+    } finally {
+      presenceEnCours.delete(id);
+    }
+  })();
+  presenceEnCours.set(id, p);
+  return p;
+}
+
+/**
+ * Prépare les données nécessaires aux compteurs demandés :
+ *  - humains / bots : fetch des membres seulement si le cache est incomplet (≤ 1500 membres)
+ *  - en_ligne       : nombre approximatif fourni par Discord
+ */
+async function preparerCompteurs(guild, types) {
+  if (!guild || !Array.isArray(types)) return;
+  if (necessiteFetchMembres(types)) {
+    const total = guild.memberCount || 0;
+    if (total <= LIMITE_FETCH_MEMBRES && guild.members.cache.size < total * 0.95) {
+      await guild.members.fetch().catch(() => {});
+    }
+  }
+  if (types.includes('en_ligne')) await rafraichirEnLigne(guild);
+}
+
 // Calcule la valeur actuelle d'un type de compteur pour une guilde.
-// Suppose que guild.members.fetch() a déjà été appelé en amont si
-// nécessaire (voir necessiteFetchMembres).
+// Suppose que preparerCompteurs() a été appelé en amont.
 function calculerValeur(guild, type) {
   switch (type) {
     case 'membres':
@@ -38,7 +92,7 @@ function calculerValeur(guild, type) {
     case 'bots':
       return guild.members.cache.filter(m => m.user.bot).size;
     case 'en_ligne':
-      return guild.members.cache.filter(m => m.presence && m.presence.status !== 'offline').size;
+      return presenceCache.get(guild.id)?.count ?? (Number(guild.approximatePresenceCount) || 0);
     case 'salons':
       return guild.channels.cache.size;
     case 'roles':
@@ -59,6 +113,8 @@ function construireNomSalon(type, valeur) {
 module.exports = {
   TYPES_COMPTEURS,
   necessiteFetchMembres,
+  preparerCompteurs,
+  rafraichirEnLigne,
   calculerValeur,
   construireNomSalon,
 };
