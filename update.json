@@ -1,0 +1,41 @@
+{
+  "channelId": "1513697900050387045",
+  "version": "5.5.45",
+  "date": "2026-12-10",
+  "mention": true,
+  "titre": "📌 Mise a jour 5.5.45 — CoreLab plus rapide et plus léger (5.5.45)",
+  "couleur": "#e8510d",
+  "article": {
+    "label": "Changelog",
+    "emoji": "📜",
+    "url": "https://corelab-4cn.pages.dev/docs#p-changelog"
+  },
+  "intro": "Mise à jour **performances** : cartes image plus rapides et CoreLab plus léger en mémoire et en processeur.",
+  "banniere": {
+    "titre": "PERFORMANCES",
+    "sousTitre": "CACHE & OPTIMISATION",
+    "commandes": [
+      "/bot-stats",
+      "/server-stats"
+    ]
+  },
+  "modifications": {
+    "⚡ Cache des cartes image": [
+      "[+] Les cartes déjà dessinées sont gardées en mémoire 10 min : **classements, statistiques, graphiques d'activité, portefeuille, panneaux de configuration et de protection**.",
+      "[i] Si les données changent (nouveau score, nouvel avatar, autre langue…), la carte est redessinée automatiquement : jamais d'image périmée.",
+      "[+] Les **avatars Discord** et images externes ne sont téléchargés qu'une fois toutes les 30 min au lieu d'une fois par carte.",
+      "[i] Les clics sur les boutons des panneaux répondent nettement plus vite."
+    ],
+    "🟢 Compteur « En ligne »": [
+      "[-] CoreLab ne reçoit plus en continu les statuts (en ligne / absent) de tous les membres : grosse baisse de RAM et de CPU.",
+      "[~] Le compteur **🟢 En ligne** de /bot-stats utilise maintenant le nombre fourni directement par Discord, rafraîchi toutes les 10 min comme les autres compteurs.",
+      "[~] Les compteurs Humains / Bots ne téléchargent plus toute la liste des membres sur les serveurs de plus de 1 500 membres."
+    ]
+  },
+  "pied": "Ajoute CoreLab sur tes autres serveurs.",
+  "support": {
+    "label": "Inviter le bot",
+    "emoji": "🚀",
+    "url": "https://discord.com/oauth2/authorize?client_id=1403513450273177772&scope=bot%20applications.commands&permissions=8"
+  }
+}
