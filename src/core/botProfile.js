@@ -1,135 +1,100 @@
-// src/core/botProfile.js — Profil du bot par serveur (pseudo, bio, avatar, bannière, style du nom)
-// Route dashboard : GET / POST /api/guilds/:id/bot-profile
-const fs = require('fs');
-const path = require('path');
-const { Routes } = require('discord.js');
+// src/core/botProfile.js — Profil du bot par serveur (utilisé par webDashboard.js, route /api/guilds/:id/bot-profile)
+// - font        : police Unicode appliquée au pseudo (styleNickname) → visible partout, sans Nitro
+// - previewFont : police native Discord du nom  → display_name_font_id
+// - effect      : effet natif Discord du nom    → display_name_effect_id
+// - integrationColor : couleur du nom           → display_name_colors
+// Envoi : PATCH /guilds/{guild.id}/members/@me { nick, display_name_font_id, display_name_effect_id, display_name_colors: [int] }
 
-const FILE = path.join(process.cwd(), 'data', 'bot_profiles.json');
-const MAX_IMG = 8 * 1024 * 1024;
-const FONTS = ['default', 'tempo', 'sakura', 'jellybean', 'modern', 'medieval', '8bit', 'vampyre'];
-const EFFECTS = ['solid', 'gradient', 'neon', 'toon', 'pop'];
-// IDs natifs Discord des styles de nom : à renseigner quand Discord les accepte pour les bots.
-// Tant qu'un ID vaut null, le style est enregistré (aperçu dashboard) mais pas envoyé à Discord.
-const FONT_IDS = { default: null, tempo: null, sakura: null, jellybean: null, modern: null, medieval: null, '8bit': null, vampyre: null };
-const EFFECT_IDS = { solid: null, gradient: null, neon: null, toon: null, pop: null };
+const DEFAULT_PROFILE_COLOR = '#e8510d';
 
-let cache = null;
-function load() {
-  if (cache) return cache;
-  try { cache = JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch { cache = {}; }
-  return cache;
+/* ---------- Polices natives Discord (display_name_font_id) ---------- */
+const DISCORD_PROFILE_FONT_IDS = {
+  default: 11,
+  bangers: 1,
+  biorhyme: 2,
+  cherrybomb: 3,
+  chicle: 4,
+  compagnon: 5,
+  museomoderno: 6,
+  neocastel: 7,
+  pixelify: 8,
+  ribes: 9,
+  sinistre: 10,
+  zillaslab: 12
+};
+const PREVIEW_FONT_KEYS = Object.keys(DISCORD_PROFILE_FONT_IDS);
+
+/* ---------- Effets natifs Discord (display_name_effect_id) ---------- */
+const DISCORD_PROFILE_EFFECT_IDS = { solid: 1, gradient: 2, neon: 3, toon: 4, pop: 5, glow: 6 };
+const BOT_PROFILE_EFFECTS = Object.keys(DISCORD_PROFILE_EFFECT_IDS);
+const EFFECT_ALIASES = { uni: 'solid', normal: 'solid', none: 'solid', degrade: 'gradient', 'dégradé': 'gradient', neons: 'neon', lueur: 'glow' };
+
+function normalizeBotProfileEffect(v) {
+  const k = String(v || '').trim().toLowerCase();
+  if (BOT_PROFILE_EFFECTS.includes(k)) return k;
+  return EFFECT_ALIASES[k] || 'solid';
 }
-function save() {
-  try {
-    fs.mkdirSync(path.dirname(FILE), { recursive: true });
-    fs.writeFileSync(FILE, JSON.stringify(cache || {}, null, 2));
-  } catch (e) { console.error('[botProfile] sauvegarde impossible :', e.message); }
-}
-
-const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : d);
-const toInt = (h) => parseInt(h.slice(1), 16);
-
-function checkImage(v) {
-  if (v === null || v === '') return null; // retrait
-  const m = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(v));
-  if (!m) throw { status: 400, error: 'invalid_image' };
-  if (Math.floor(m[2].length * 3 / 4) > MAX_IMG) throw { status: 413, error: 'too_big' };
-  return v;
-}
-
-function view(client, guild) {
-  const me = guild.members.me;
-  const st = load()[guild.id] || {};
-  const u = client.user;
-  return {
-    nick: me?.nickname || '',
-    bio: st.bio || '',
-    avatarUrl: me?.avatar ? me.displayAvatarURL({ size: 256 }) : u.displayAvatarURL({ size: 256 }),
-    bannerUrl: me?.banner ? `https://cdn.discordapp.com/guilds/${guild.id}/users/${u.id}/banners/${me.banner}.png?size=600` : '',
-    styles: st.styles || { font: 'default', effect: 'solid', c1: '#ffffff', c2: '#e8510d' },
-    bot: { id: u.id, username: u.username, discriminator: u.discriminator, avatarUrl: u.displayAvatarURL({ size: 256 }) },
-  };
+function isKnownBotProfileEffect(v) {
+  const k = String(v || '').trim().toLowerCase();
+  return BOT_PROFILE_EFFECTS.includes(k) || k in EFFECT_ALIASES;
 }
 
-async function applyStyles(client, guildId, styles) {
-  if (styles.font === 'default' && styles.effect === 'solid' && styles.c1 === '#ffffff') {
-    try { await client.rest.patch(Routes.guildMember(guildId, '@me'), { body: { display_name_styles: null } }); } catch {}
-    return true;
+/* ---------- Polices Unicode du pseudo (styleNickname) ---------- */
+const MATH = {
+  bold: { A: 0x1D400, a: 0x1D41A, d: 0x1D7CE },
+  italic: { A: 0x1D434, a: 0x1D44E, x: { h: 0x210E } },
+  bolditalic: { A: 0x1D468, a: 0x1D482 },
+  script: { A: 0x1D49C, a: 0x1D4B6, x: { B: 0x212C, E: 0x2130, F: 0x2131, H: 0x210B, I: 0x2110, L: 0x2112, M: 0x2133, R: 0x211B, e: 0x212F, g: 0x210A, o: 0x2134 } },
+  boldscript: { A: 0x1D4D0, a: 0x1D4EA },
+  fraktur: { A: 0x1D504, a: 0x1D51E, x: { C: 0x212D, H: 0x210C, I: 0x2111, R: 0x211C, Z: 0x2128 } },
+  doublestruck: { A: 0x1D538, a: 0x1D552, d: 0x1D7D8, x: { C: 0x2102, H: 0x210D, N: 0x2115, P: 0x2119, Q: 0x211A, R: 0x211D, Z: 0x2124 } },
+  sans: { A: 0x1D5A0, a: 0x1D5BA, d: 0x1D7E2 },
+  sansbold: { A: 0x1D5D4, a: 0x1D5EE, d: 0x1D7EC },
+  monospace: { A: 0x1D670, a: 0x1D68A, d: 0x1D7F6 }
+};
+const SMALL_CAPS = { a: 'ᴀ', b: 'ʙ', c: 'ᴄ', d: 'ᴅ', e: 'ᴇ', f: 'ꜰ', g: 'ɢ', h: 'ʜ', i: 'ɪ', j: 'ᴊ', k: 'ᴋ', l: 'ʟ', m: 'ᴍ', n: 'ɴ', o: 'ᴏ', p: 'ᴘ', q: 'ǫ', r: 'ʀ', s: 'ꜱ', t: 'ᴛ', u: 'ᴜ', v: 'ᴠ', w: 'ᴡ', x: 'x', y: 'ʏ', z: 'ᴢ' };
+const FONT_KEYS = ['normal', ...Object.keys(MATH), 'smallcaps', 'circled', 'fullwidth'];
+
+function mapChar(ch, font) {
+  const c = ch.codePointAt(0);
+  const up = c >= 65 && c <= 90, low = c >= 97 && c <= 122, dig = c >= 48 && c <= 57;
+  const m = MATH[font];
+  if (m) {
+    if (m.x && m.x[ch]) return String.fromCodePoint(m.x[ch]);
+    if (up) return String.fromCodePoint(m.A + c - 65);
+    if (low) return String.fromCodePoint(m.a + c - 97);
+    if (dig && m.d) return String.fromCodePoint(m.d + c - 48);
+    return ch;
   }
-  const font = FONT_IDS[styles.font], effect = EFFECT_IDS[styles.effect];
-  if (font == null || effect == null) return false;
-  try {
-    const colors = [toInt(styles.c1)];
-    if (styles.effect === 'gradient' || styles.effect === 'pop') colors.push(toInt(styles.c2));
-    await client.rest.patch(Routes.guildMember(guildId, '@me'), {
-      body: { display_name_styles: { font_id: font, effect_id: effect, colors } },
-    });
-    return true;
-  } catch { return false; }
+  if (font === 'smallcaps') return SMALL_CAPS[ch.toLowerCase()] && !dig ? SMALL_CAPS[ch.toLowerCase()] : ch;
+  if (font === 'circled') {
+    if (up) return String.fromCodePoint(0x24B6 + c - 65);
+    if (low) return String.fromCodePoint(0x24D0 + c - 97);
+    if (c === 48) return '⓪';
+    if (dig) return String.fromCodePoint(0x2460 + c - 49);
+    return ch;
+  }
+  if (font === 'fullwidth') {
+    if (c === 32) return '\u3000';
+    if (c >= 0x21 && c <= 0x7E) return String.fromCodePoint(c + 0xFEE0);
+    return ch;
+  }
+  return ch;
+}
+function styleNickname(text, font) {
+  const s = String(text || '');
+  if (!FONT_KEYS.includes(font) || font === 'normal') return s;
+  return Array.from(s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).map(ch => mapChar(ch, font)).join('');
 }
 
-/**
- * @param {import('discord.js').Client} client
- * @param {string} method 'GET' | 'POST'
- * @param {string} guildId
- * @param {object} body  corps JSON (POST)
- * @param {{ premium: boolean }} ctx  premium = abonnement Personnalisation ou Total sur ce serveur
- * @returns {Promise<{status:number, json:object}>}
- */
-async function handle(client, method, guildId, body, ctx = {}) {
-  const guild = client.guilds.cache.get(guildId);
-  if (!guild) return { status: 404, json: { error: 'bot_absent' } };
-  if (!guild.members.me) await guild.members.fetchMe().catch(() => null);
-
-  if (method === 'GET') return { status: 200, json: { ...view(client, guild), premium: !!ctx.premium } };
-  if (method !== 'POST') return { status: 405, json: { error: 'method' } };
-  if (!ctx.premium) return { status: 403, json: { error: 'premium' } };
-
-  const b = body || {};
-  const data = load();
-  const patch = {};
-  let styles;
-
-  try {
-    if (b.reset) {
-      Object.assign(patch, { nick: null, avatar: null, banner: null, bio: null });
-      styles = { font: 'default', effect: 'solid', c1: '#ffffff', c2: '#e8510d' };
-      delete data[guild.id];
-    } else {
-      const nick = String(b.nick || '').trim().slice(0, 32);
-      const bio = String(b.bio || '').trim().slice(0, 190);
-      patch.nick = nick || null;
-      patch.bio = bio || null;
-      if ('avatar' in b) patch.avatar = checkImage(b.avatar);
-      if ('banner' in b) patch.banner = checkImage(b.banner);
-      const s = b.styles || {};
-      styles = {
-        font: FONTS.includes(s.font) ? s.font : 'default',
-        effect: EFFECTS.includes(s.effect) ? s.effect : 'solid',
-        c1: hex(s.c1, '#ffffff'),
-        c2: hex(s.c2, '#e8510d'),
-      };
-      data[guild.id] = { bio, styles, updatedAt: Date.now() };
-    }
-  } catch (e) {
-    return { status: e.status || 400, json: { error: e.error || 'invalid' } };
-  }
-
-  try {
-    await client.rest.patch(Routes.guildMember(guild.id, '@me'), { body: patch });
-  } catch (e) {
-    if (e?.status === 429) return { status: 429, json: { error: 'rate_limited' } };
-    if (e?.code === 50035) return { status: 400, json: { error: 'invalid', reason: 'Discord a refusé une valeur (image ou pseudo).' } };
-    return { status: 500, json: { error: 'discord', reason: e?.message || 'Erreur Discord' } };
-  }
-
-  cache = data; save();
-  await guild.members.fetchMe({ force: true }).catch(() => null);
-
-  const warnings = [];
-  if (!(await applyStyles(client, guild.id, styles))) warnings.push('styles');
-
-  return { status: 200, json: { ok: true, warnings, profile: { ...view(client, guild), premium: true } } };
-}
-
-module.exports = { handle };
+module.exports = {
+  BOT_PROFILE_EFFECTS,
+  DEFAULT_PROFILE_COLOR,
+  DISCORD_PROFILE_EFFECT_IDS,
+  DISCORD_PROFILE_FONT_IDS,
+  FONT_KEYS,
+  PREVIEW_FONT_KEYS,
+  isKnownBotProfileEffect,
+  normalizeBotProfileEffect,
+  styleNickname
+};
