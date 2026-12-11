@@ -1,115 +1,135 @@
-const FONT_BASES = Object.freeze({
-  bold: { upper: 0x1d400, lower: 0x1d41a, digits: 0x1d7ce },
-  italic: { upper: 0x1d434, lower: 0x1d44e },
-  boldItalic: { upper: 0x1d468, lower: 0x1d482 },
-  sans: { upper: 0x1d5a0, lower: 0x1d5ba, digits: 0x1d7e2 },
-  sansBold: { upper: 0x1d5d4, lower: 0x1d5ee, digits: 0x1d7ec },
-  monospace: { upper: 0x1d670, lower: 0x1d68a, digits: 0x1d7f6 },
-  script: {
-    upper: 0x1d49c,
-    lower: 0x1d4b6,
-    upperSpecial: { B: 'ℬ', E: 'ℰ', F: 'ℱ', H: 'ℋ', I: 'ℐ', L: 'ℒ', M: 'ℳ', R: 'ℛ' },
-    lowerSpecial: { e: 'ℯ', g: 'ℊ', o: 'ℴ' }
-  },
-  fraktur: {
-    upper: 0x1d504,
-    lower: 0x1d51e,
-    upperSpecial: { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' }
-  },
-  doubleStruck: {
-    upper: 0x1d538,
-    lower: 0x1d552,
-    digits: 0x1d7d8,
-    upperSpecial: { C: 'ℂ', H: 'ℍ', N: 'ℕ', P: 'ℙ', Q: 'ℚ', R: 'ℝ', Z: 'ℤ' }
+// src/core/botProfile.js — Profil du bot par serveur (pseudo, bio, avatar, bannière, style du nom)
+// Route dashboard : GET / POST /api/guilds/:id/bot-profile
+const fs = require('fs');
+const path = require('path');
+const { Routes } = require('discord.js');
+
+const FILE = path.join(process.cwd(), 'data', 'bot_profiles.json');
+const MAX_IMG = 8 * 1024 * 1024;
+const FONTS = ['default', 'tempo', 'sakura', 'jellybean', 'modern', 'medieval', '8bit', 'vampyre'];
+const EFFECTS = ['solid', 'gradient', 'neon', 'toon', 'pop'];
+// IDs natifs Discord des styles de nom : à renseigner quand Discord les accepte pour les bots.
+// Tant qu'un ID vaut null, le style est enregistré (aperçu dashboard) mais pas envoyé à Discord.
+const FONT_IDS = { default: null, tempo: null, sakura: null, jellybean: null, modern: null, medieval: null, '8bit': null, vampyre: null };
+const EFFECT_IDS = { solid: null, gradient: null, neon: null, toon: null, pop: null };
+
+let cache = null;
+function load() {
+  if (cache) return cache;
+  try { cache = JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch { cache = {}; }
+  return cache;
+}
+function save() {
+  try {
+    fs.mkdirSync(path.dirname(FILE), { recursive: true });
+    fs.writeFileSync(FILE, JSON.stringify(cache || {}, null, 2));
+  } catch (e) { console.error('[botProfile] sauvegarde impossible :', e.message); }
+}
+
+const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : d);
+const toInt = (h) => parseInt(h.slice(1), 16);
+
+function checkImage(v) {
+  if (v === null || v === '') return null; // retrait
+  const m = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(v));
+  if (!m) throw { status: 400, error: 'invalid_image' };
+  if (Math.floor(m[2].length * 3 / 4) > MAX_IMG) throw { status: 413, error: 'too_big' };
+  return v;
+}
+
+function view(client, guild) {
+  const me = guild.members.me;
+  const st = load()[guild.id] || {};
+  const u = client.user;
+  return {
+    nick: me?.nickname || '',
+    bio: st.bio || '',
+    avatarUrl: me?.avatar ? me.displayAvatarURL({ size: 256 }) : u.displayAvatarURL({ size: 256 }),
+    bannerUrl: me?.banner ? `https://cdn.discordapp.com/guilds/${guild.id}/users/${u.id}/banners/${me.banner}.png?size=600` : '',
+    styles: st.styles || { font: 'default', effect: 'solid', c1: '#ffffff', c2: '#e8510d' },
+    bot: { id: u.id, username: u.username, discriminator: u.discriminator, avatarUrl: u.displayAvatarURL({ size: 256 }) },
+  };
+}
+
+async function applyStyles(client, guildId, styles) {
+  if (styles.font === 'default' && styles.effect === 'solid' && styles.c1 === '#ffffff') {
+    try { await client.rest.patch(Routes.guildMember(guildId, '@me'), { body: { display_name_styles: null } }); } catch {}
+    return true;
   }
-});
-
-const SMALL_CAPS = Object.freeze({
-  a: 'ᴀ', b: 'ʙ', c: 'ᴄ', d: 'ᴅ', e: 'ᴇ', f: 'ꜰ', g: 'ɢ', h: 'ʜ', i: 'ɪ',
-  j: 'ᴊ', k: 'ᴋ', l: 'ʟ', m: 'ᴍ', n: 'ɴ', o: 'ᴏ', p: 'ᴘ', r: 'ʀ', s: 'ꜱ',
-  t: 'ᴛ', u: 'ᴜ', v: 'ᴠ', w: 'ᴡ', y: 'ʏ', z: 'ᴢ'
-});
-
-const FONT_KEYS = Object.freeze(['normal', ...Object.keys(FONT_BASES), 'smallCaps', 'fullwidth']);
-const PREVIEW_FONT_KEYS = Object.freeze([
-  'default', 'bangers', 'biorhyme', 'cherryBomb', 'chicle', 'compagnon',
-  'museoModerno', 'neoCastel', 'pixelify', 'ribes', 'sinistre', 'zillaSlab'
-]);
-const DISCORD_PROFILE_FONT_IDS = Object.freeze({
-  bangers: 1,
-  biorhyme: 2,
-  cherryBomb: 3,
-  chicle: 4,
-  compagnon: 5,
-  museoModerno: 6,
-  neoCastel: 7,
-  pixelify: 8,
-  ribes: 9,
-  sinistre: 10,
-  default: 11,
-  zillaSlab: 12
-});
-const BOT_PROFILE_EFFECTS = Object.freeze(['none', 'glow', 'gradient', 'neon', 'chromatic', 'sparkle']);
-const DISCORD_PROFILE_EFFECT_IDS = Object.freeze({
-  none: 0,
-  glow: 1,
-  gradient: 2,
-  neon: 3,
-  chromatic: 4,
-  sparkle: 5
-});
-const LEGACY_PROFILE_EFFECTS = Object.freeze({
-  uni: 'none',
-  degrade: 'gradient',
-  shadow: 'chromatic',
-  cartoon: 'chromatic',
-  pop: 'sparkle',
-  gelatine: 'glow',
-  prisme: 'chromatic',
-  gold: 'sparkle',
-  pastel: 'chromatic'
-});
-const DEFAULT_PROFILE_COLOR = '#ffffff';
-
-function normalizeBotProfileEffect(effect) {
-  if (BOT_PROFILE_EFFECTS.includes(effect)) return effect;
-  return Object.prototype.hasOwnProperty.call(LEGACY_PROFILE_EFFECTS, effect)
-    ? LEGACY_PROFILE_EFFECTS[effect]
-    : 'none';
+  const font = FONT_IDS[styles.font], effect = EFFECT_IDS[styles.effect];
+  if (font == null || effect == null) return false;
+  try {
+    const colors = [toInt(styles.c1)];
+    if (styles.effect === 'gradient' || styles.effect === 'pop') colors.push(toInt(styles.c2));
+    await client.rest.patch(Routes.guildMember(guildId, '@me'), {
+      body: { display_name_styles: { font_id: font, effect_id: effect, colors } },
+    });
+    return true;
+  } catch { return false; }
 }
 
-function isKnownBotProfileEffect(effect) {
-  return BOT_PROFILE_EFFECTS.includes(effect)
-    || Object.prototype.hasOwnProperty.call(LEGACY_PROFILE_EFFECTS, effect);
+/**
+ * @param {import('discord.js').Client} client
+ * @param {string} method 'GET' | 'POST'
+ * @param {string} guildId
+ * @param {object} body  corps JSON (POST)
+ * @param {{ premium: boolean }} ctx  premium = abonnement Personnalisation ou Total sur ce serveur
+ * @returns {Promise<{status:number, json:object}>}
+ */
+async function handle(client, method, guildId, body, ctx = {}) {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return { status: 404, json: { error: 'bot_absent' } };
+  if (!guild.members.me) await guild.members.fetchMe().catch(() => null);
+
+  if (method === 'GET') return { status: 200, json: { ...view(client, guild), premium: !!ctx.premium } };
+  if (method !== 'POST') return { status: 405, json: { error: 'method' } };
+  if (!ctx.premium) return { status: 403, json: { error: 'premium' } };
+
+  const b = body || {};
+  const data = load();
+  const patch = {};
+  let styles;
+
+  try {
+    if (b.reset) {
+      Object.assign(patch, { nick: null, avatar: null, banner: null, bio: null });
+      styles = { font: 'default', effect: 'solid', c1: '#ffffff', c2: '#e8510d' };
+      delete data[guild.id];
+    } else {
+      const nick = String(b.nick || '').trim().slice(0, 32);
+      const bio = String(b.bio || '').trim().slice(0, 190);
+      patch.nick = nick || null;
+      patch.bio = bio || null;
+      if ('avatar' in b) patch.avatar = checkImage(b.avatar);
+      if ('banner' in b) patch.banner = checkImage(b.banner);
+      const s = b.styles || {};
+      styles = {
+        font: FONTS.includes(s.font) ? s.font : 'default',
+        effect: EFFECTS.includes(s.effect) ? s.effect : 'solid',
+        c1: hex(s.c1, '#ffffff'),
+        c2: hex(s.c2, '#e8510d'),
+      };
+      data[guild.id] = { bio, styles, updatedAt: Date.now() };
+    }
+  } catch (e) {
+    return { status: e.status || 400, json: { error: e.error || 'invalid' } };
+  }
+
+  try {
+    await client.rest.patch(Routes.guildMember(guild.id, '@me'), { body: patch });
+  } catch (e) {
+    if (e?.status === 429) return { status: 429, json: { error: 'rate_limited' } };
+    if (e?.code === 50035) return { status: 400, json: { error: 'invalid', reason: 'Discord a refusé une valeur (image ou pseudo).' } };
+    return { status: 500, json: { error: 'discord', reason: e?.message || 'Erreur Discord' } };
+  }
+
+  cache = data; save();
+  await guild.members.fetchMe({ force: true }).catch(() => null);
+
+  const warnings = [];
+  if (!(await applyStyles(client, guild.id, styles))) warnings.push('styles');
+
+  return { status: 200, json: { ok: true, warnings, profile: { ...view(client, guild), premium: true } } };
 }
 
-function styleNickname(name, font = 'normal') {
-  const bases = FONT_BASES[font];
-  if (!bases && font !== 'smallCaps' && font !== 'fullwidth') return String(name);
-
-  return Array.from(String(name), char => {
-    const code = char.codePointAt(0);
-    if (font === 'italic' && code === 0x68) return '\u210e';
-    if (font === 'smallCaps' && code >= 0x41 && code <= 0x5a) return SMALL_CAPS[String.fromCharCode(code + 0x20)] || char;
-    if (font === 'smallCaps' && code >= 0x61 && code <= 0x7a) return SMALL_CAPS[char] || char;
-    if (font === 'fullwidth' && code >= 0x21 && code <= 0x7e) return String.fromCodePoint(code + 0xfee0);
-    if (bases?.upperSpecial && bases.upperSpecial[char]) return bases.upperSpecial[char];
-    if (bases?.lowerSpecial && bases.lowerSpecial[char]) return bases.lowerSpecial[char];
-    if (bases && code >= 0x41 && code <= 0x5a && bases.upper) return String.fromCodePoint(bases.upper + code - 0x41);
-    if (bases && code >= 0x61 && code <= 0x7a && bases.lower) return String.fromCodePoint(bases.lower + code - 0x61);
-    if (bases && code >= 0x30 && code <= 0x39 && bases.digits) return String.fromCodePoint(bases.digits + code - 0x30);
-    return char;
-  }).join('');
-}
-
-module.exports = {
-  BOT_PROFILE_EFFECTS,
-  DEFAULT_PROFILE_COLOR,
-  DISCORD_PROFILE_EFFECT_IDS,
-  DISCORD_PROFILE_FONT_IDS,
-  FONT_KEYS,
-  PREVIEW_FONT_KEYS,
-  isKnownBotProfileEffect,
-  normalizeBotProfileEffect,
-  styleNickname
-};
+module.exports = { handle };
