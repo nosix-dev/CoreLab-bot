@@ -36,6 +36,35 @@ function donnees(guildId) {
   return g;
 }
 
+// Discord limite la hauteur d'une image : une capture de téléphone (très haute)
+// s'affiche toute petite. On la coupe en 2 moitiés empilées, chacune bien plus large.
+// Les images larges et les GIF (animation) restent entiers.
+async function preparerImages(photo, extension) {
+  const entiere = [{ attachment: photo.url, name: `profil.${extension}` }];
+  if (extension === 'gif') return entiere;
+  try {
+    const { createCanvas, loadImage } = require('@napi-rs/canvas');
+    const reponse = await fetch(photo.url, { signal: AbortSignal.timeout(10000) });
+    if (!reponse.ok) return entiere;
+    const image = await loadImage(Buffer.from(await reponse.arrayBuffer()));
+    if (image.height / image.width < 1.4) return entiere;
+
+    const moitie = Math.ceil(image.height / 2);
+    const largeur = Math.min(image.width, 1080);
+    const fichiers = [];
+    for (let i = 0; i < 2; i++) {
+      const hauteurSource = i === 0 ? moitie : image.height - moitie;
+      const canvas = createCanvas(largeur, Math.round(hauteurSource * largeur / image.width));
+      canvas.getContext('2d').drawImage(image, 0, i * moitie, image.width, hauteurSource, 0, 0, canvas.width, canvas.height);
+      fichiers.push({ attachment: await canvas.encode('jpeg', 92), name: `profil-${i + 1}.jpg` });
+    }
+    return fichiers;
+  } catch (e) {
+    console.error('[VoteProfil] Découpe impossible :', e.message);
+    return entiere;
+  }
+}
+
 function construire(post) {
   const boutons = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('soc_vp_like').setEmoji(post.emojis.like).setLabel(String(post.like.length)).setStyle(ButtonStyle.Secondary),
@@ -50,11 +79,14 @@ function construire(post) {
     `${post.emojis.pass} : je passe`,
   ].join('\n');
 
+  // post.fichier : votes publiés avant la 5.5.59.
+  const galeries = (post.fichiers || [post.fichier]).map(nom => new MediaGalleryBuilder().addItems(
+    new MediaGalleryItemBuilder().setURL(`attachment://${nom}`)));
+
   return new ContainerBuilder()
     .setAccentColor(COULEUR)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(texte))
-    .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
-      new MediaGalleryItemBuilder().setURL(`attachment://${post.fichier}`)))
+    .addMediaGalleryComponents(...galeries)
     .addActionRowComponents(boutons);
 }
 
@@ -70,9 +102,10 @@ async function publier(interaction) {
 
   if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
   const g = donnees(interaction.guild.id);
+  const fichiers = await preparerImages(photo, extension);
   const post = {
     auteur: interaction.user.id,
-    fichier: `profil.${extension}`,
+    fichiers: fichiers.map(f => f.name),
     texte,
     emojis: { ...g.emojisVote },
     like: [],
@@ -80,7 +113,7 @@ async function publier(interaction) {
   };
   const message = await interaction.editReply({
     components: [construire(post)],
-    files: [{ attachment: photo.url, name: post.fichier }],
+    files: fichiers,
     flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [] },
   });
