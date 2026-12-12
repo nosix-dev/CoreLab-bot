@@ -10,6 +10,7 @@ const {
 } = require('discord.js');
 const { toCV2Payload } = require('../core/componentsV2');
 const store = require('../core/communityStore');
+const voteProfil = require('./profileVote');
 const { buildRankingPayload } = require('../core/rankingCard');
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -708,6 +709,9 @@ async function executerSocial(interaction) {
     if (sub === 'deposer') return clanBanque(interaction, 'deposer');
     if (sub === 'retirer') return clanBanque(interaction, 'retirer');
     if (sub === 'description') return clanDescription(interaction);
+  } else if (groupe === 'vote-profil') {
+    if (sub === 'publier') return voteProfil.publier(interaction);
+    if (sub === 'emojis') return voteProfil.choisirEmojis(interaction);
   } else if (groupe === 'note') {
     if (sub === 'ecrire') return noteEcrire(interaction);
     if (sub === 'effacer') return noteEffacer(interaction);
@@ -724,6 +728,9 @@ async function executerSocial(interaction) {
 function traiterInteraction(interaction) {
   const action = (interaction.customId || '').split(':')[0];
   const table = {
+    soc_vp_like: () => voteProfil.bouton(interaction, 'like'),
+    soc_vp_pass: () => voteProfil.bouton(interaction, 'pass'),
+    soc_vp_del: () => voteProfil.bouton(interaction, 'del'),
     soc_mar_ok: () => boutonMariage(interaction, true),
     soc_mar_no: () => boutonMariage(interaction, false),
     soc_div_ok: () => boutonDivorce(interaction, true),

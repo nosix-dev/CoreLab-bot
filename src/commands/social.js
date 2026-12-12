@@ -114,6 +114,21 @@ const data = new SlashCommandBuilder()
       .addUserOption(o => membreRequis(o, 'Le membre à noter'))
       .addIntegerOption(o => o.setName('etoiles').setDescription('De 1 à 5 étoiles').setRequired(true).setMinValue(1).setMaxValue(5))))
 
+  // ── 📸 Vote de profil ──
+  .addSubcommandGroup(g => g
+    .setName('vote-profil')
+    .setDescription('📸 Vote de profil')
+    .addSubcommand(sub => sub
+      .setName('publier')
+      .setDescription('📸 Faire voter les membres sur ton profil')
+      .addAttachmentOption(o => o.setName('photo').setDescription('Capture de ton profil').setRequired(true))
+      .addStringOption(o => o.setName('texte').setDescription('Petit message (150 caractères max)').setMaxLength(150)))
+    .addSubcommand(sub => sub
+      .setName('emojis')
+      .setDescription('😀 Choisir les emojis de vote (staff)')
+      .addStringOption(o => o.setName('jaime').setDescription('Emoji « j\'aime »').setRequired(true).setMaxLength(60))
+      .addStringOption(o => o.setName('passe').setDescription('Emoji « je passe »').setRequired(true).setMaxLength(60))))
+
   // ── 🏛️ Hall of Fame ──
   .addSubcommandGroup(g => g
     .setName('hall-of-fame')
