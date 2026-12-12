@@ -843,6 +843,7 @@ function dashboardPageList() {
     { id: 'announcements', name: 'Annonces' }, { id: 'embeds', name: 'Messages' }, { id: 'dm', name: 'Messages privés' }, { id: 'social', name: 'Alertes réseaux' },
     { id: 'giveaways', name: 'Giveaways' },
     { id: 'community', name: 'Hall of Fame & votes' },
+    { id: 'invites', name: 'Invitations' },
     { id: 'bot-profile', name: 'Profil du bot' }
   ];
   for (const mod of MODULES) if (!pages.some(page => page.id === mod.id)) pages.push({ id: mod.id, name: mod.name });
@@ -906,7 +907,7 @@ function dashboardApiPage(pathname) {
     reports: 'discipline', 'quarantine-setup': 'discipline', mod: 'discipline',
     announcements: 'announcements', embeds: 'embeds', messages: 'embeds', dm: 'dm', giveaways: 'giveaways',
     community: 'community', notifs: 'social', radar: 'security', 'honeypot-media': 'honeypot', 'welcome-logo': 'welcome',
-    audit: 'logs', staff: 'stafftools', absences: 'stafftools'
+    audit: 'logs', staff: 'stafftools', absences: 'stafftools', invites: 'invites'
   };
   if (aliases[first]) return aliases[first];
   return MODULES.some(item => item.id === first) ? first : null;
@@ -3204,6 +3205,15 @@ async function route(req, res, { client }, url) {
     if (!sGuild) return J(404, { error: 'bot_absent' });
     const raw = (code, type, corps, nom) => { res.writeHead(code, { 'Content-Type': type, 'Content-Disposition': `attachment; filename="${nom}"`, ...cors(ORIGIN) }); res.end(corps); };
     return require('./staffModule').handle({ client, guild: sGuild, sess, req, url, rest: stm[2] || '', J, raw, readBody });
+  }
+
+  /* ---------- Suivi des invitations : vue d'ensemble, classement, arrivées, paliers, bonus, réglages ---------- */
+  const invm = p.match(/^\/api\/guilds\/(\d+)\/invites(\/[\w:%\/.-]*)?$/);
+  if (invm) {
+    if (!sess.guilds.some(g => g.id === invm[1])) return J(403, { error: 'forbidden' });
+    const iGuild = client.guilds.cache.get(invm[1]);
+    if (!iGuild) return J(404, { error: 'bot_absent' });
+    return require('./inviteDashboard').handle({ client, guild: iGuild, sess, req, url, rest: invm[2] || '', J, readBody });
   }
 
   /* ---------- Absences du staff (mêmes données que la commande /absence) ---------- */

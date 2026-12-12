@@ -136,6 +136,22 @@ function init() {
         resetBonusUn: bd.prepare('DELETE FROM invite_bonus WHERE guild_id = ? AND user_id = ?'),
         resetJoinsTous: bd.prepare('DELETE FROM invite_joins WHERE guild_id = ?'),
         resetBonusTous: bd.prepare('DELETE FROM invite_bonus WHERE guild_id = ?'),
+        // Dashboard web : arrivées récentes, résumé du serveur, courbe journalière, invitations les plus utilisées
+        recentes: bd.prepare('SELECT * FROM invite_joins WHERE guild_id = ? ORDER BY joined_at DESC LIMIT ? OFFSET ?'),
+        resume: bd.prepare(`SELECT COUNT(*) AS suivis,
+                SUM(CASE WHEN fake = 0 AND left_at IS NULL     THEN 1 ELSE 0 END) AS presents,
+                SUM(CASE WHEN fake = 0 AND left_at IS NOT NULL THEN 1 ELSE 0 END) AS partis,
+                SUM(fake) AS faux,
+                SUM(CASE WHEN kind = 'vanity'  THEN 1 ELSE 0 END) AS vanity,
+                SUM(CASE WHEN kind = 'unknown' THEN 1 ELSE 0 END) AS inconnus
+            FROM invite_joins WHERE guild_id = ?`),
+        serie: bd.prepare(`SELECT CAST(joined_at / 86400000 AS INTEGER) AS jour,
+                SUM(CASE WHEN fake = 0 THEN 1 ELSE 0 END) AS valides, SUM(fake) AS faux
+            FROM invite_joins WHERE guild_id = ? AND joined_at >= ? GROUP BY jour ORDER BY jour`),
+        codes: bd.prepare(`SELECT code, inviter_id, COUNT(*) AS n,
+                SUM(CASE WHEN fake = 0 AND left_at IS NULL THEN 1 ELSE 0 END) AS presents
+            FROM invite_joins WHERE guild_id = ? AND kind = 'invite' AND code IS NOT NULL
+            GROUP BY code, inviter_id ORDER BY n DESC, code LIMIT ?`),
     };
     return S;
 }
@@ -224,6 +240,26 @@ function invites(guildId, inviterId, limite = 20) {
     };
 }
 
+/** Dernières arrivées suivies du serveur (toutes invitations confondues), pour le dashboard. */
+function recentes(guildId, limite = 20, decalage = 0) {
+    return init().recentes.all(String(guildId), limite, decalage);
+}
+/** Compteurs globaux d'un serveur (arrivées suivies, présents, partis, non comptées, URL perso, origine inconnue). */
+function resumeServeur(guildId) {
+    const l = init().resume.get(String(guildId)) || {};
+    return { suivis: nb(l.suivis), presents: nb(l.presents), partis: nb(l.partis), faux: nb(l.faux), vanity: nb(l.vanity), inconnus: nb(l.inconnus) };
+}
+/** Arrivées par jour (UTC) depuis `depuisMs` : [{ jour: 'AAAA-MM-JJ', valides, faux }]. Les jours sans arrivée sont absents. */
+function serieArrivees(guildId, depuisMs) {
+    return init().serie.all(String(guildId), depuisMs).map(l => ({
+        jour: new Date(nb(l.jour) * 86_400_000).toISOString().slice(0, 10), valides: nb(l.valides), faux: nb(l.faux),
+    }));
+}
+/** Invitations (codes) les plus utilisées. */
+function codesPopulaires(guildId, limite = 8) {
+    return init().codes.all(String(guildId), limite).map(l => ({ code: l.code, inviterId: l.inviter_id || null, uses: nb(l.n), presents: nb(l.presents) }));
+}
+
 // ── Sauvegarde Discord (fichier virtuel) ────────────────────────────────
 function exporterJson() {
     const bd = init() && kv.bd();
@@ -259,5 +295,6 @@ module.exports = {
     init, cfg, sauverCfg, paliersTries, MAX_PALIERS,
     arrivee, enregistrerArrivee, enregistrerDepart, ajouterBonus, reinitialiser,
     stats, top, nombreInvitants, rang, invites, membresMarquesPresents,
+    recentes, resumeServeur, serieArrivees, codesPopulaires,
     exporterJson, importerObjet,
 };
