@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { dossierPersistant, DATA_DIR, RACINE_DEPOT } = require('./persistentPath');
 const kv = require('./db'); // les « fichiers » JSON de données vivent maintenant dans la base SQLite
 require('./activityStore'); // enregistre le fichier virtuel « activity_stats.json » (données en tables SQL)
+require('./inviteStore'); // enregistre le fichier virtuel « invite_data.json » (suivi des invitations)
 
 const RACINE = DATA_DIR || RACINE_DEPOT;
 if (DATA_DIR) { try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch { /* ignoré */ } }

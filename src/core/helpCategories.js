@@ -83,7 +83,7 @@ const HELP_CATEGORIES = [
     label: 'Public',
     emoji: '☀️',
     commands: [
-      'niveau', 'classement', 'quests', 'rankup', 'anime', 'sondage', 'sondage-fermer', 'sondage-liste',
+      'niveau', 'classement', 'quests', 'rankup', 'invites', 'anime', 'sondage', 'sondage-fermer', 'sondage-liste',
       'concours', 'concours-liste', 'concours-retirage', 'suggestion', 'texte-vocal',
       'server-stats', 'user-stats', 'avatar', 'banniere',
     ],
