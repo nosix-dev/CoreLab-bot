@@ -7,7 +7,7 @@ const membreRequis = (o, desc) => o.setName('membre').setDescription(desc).setRe
 
 const data = new SlashCommandBuilder()
   .setName('social')
-  .setDescription('💞 Mariage, amis et clans')
+  .setDescription('💞 Mariage, amis, clans, notes et Hall of Fame')
   .addSubcommand(sub => sub
     .setName('profil')
     .setDescription('👤 Voir un profil social (mariage, amis, clan, jeux)')
@@ -95,7 +95,41 @@ const data = new SlashCommandBuilder()
     .addSubcommand(sub => sub
       .setName('description')
       .setDescription('📝 Changer la description du clan')
-      .addStringOption(o => o.setName('texte').setDescription('Description (150 caractères max)').setRequired(true).setMaxLength(150))));
+      .addStringOption(o => o.setName('texte').setDescription('Description (150 caractères max)').setRequired(true).setMaxLength(150))))
+
+  // ── 📝 Notes de profil ──
+  .addSubcommandGroup(g => g
+    .setName('note')
+    .setDescription('📝 Notes de profil')
+    .addSubcommand(sub => sub
+      .setName('ecrire')
+      .setDescription('📝 Écrire la note affichée sur ton profil')
+      .addStringOption(o => o.setName('texte').setDescription('Ta note (100 caractères max)').setRequired(true).setMaxLength(100)))
+    .addSubcommand(sub => sub
+      .setName('effacer')
+      .setDescription('🗑️ Effacer la note de ton profil'))
+    .addSubcommand(sub => sub
+      .setName('donner')
+      .setDescription('⭐ Noter le profil d\'un membre')
+      .addUserOption(o => membreRequis(o, 'Le membre à noter'))
+      .addIntegerOption(o => o.setName('etoiles').setDescription('De 1 à 5 étoiles').setRequired(true).setMinValue(1).setMaxValue(5))))
+
+  // ── 🏛️ Hall of Fame ──
+  .addSubcommandGroup(g => g
+    .setName('hall-of-fame')
+    .setDescription('🏛️ Hall of Fame du serveur')
+    .addSubcommand(sub => sub
+      .setName('voir')
+      .setDescription('🏛️ Voir le Hall of Fame'))
+    .addSubcommand(sub => sub
+      .setName('ajouter')
+      .setDescription('🌟 Faire entrer un membre au Hall of Fame (staff)')
+      .addUserOption(o => membreRequis(o, 'Le membre à honorer'))
+      .addStringOption(o => o.setName('raison').setDescription('Pourquoi ce membre ?').setRequired(true).setMaxLength(100)))
+    .addSubcommand(sub => sub
+      .setName('retirer')
+      .setDescription('🚫 Retirer un membre du Hall of Fame (staff)')
+      .addUserOption(o => membreRequis(o, 'Le membre à retirer'))));
 
 async function execute(interaction) {
   return executerSocial(interaction);

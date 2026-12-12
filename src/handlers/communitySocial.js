@@ -6,6 +6,7 @@ const {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
+  PermissionFlagsBits,
 } = require('discord.js');
 const { toCV2Payload } = require('../core/componentsV2');
 const store = require('../core/communityStore');
@@ -26,6 +27,7 @@ const MAX_AMIS = 50;
 const MAX_MEMBRES_CLAN = 25;
 const COUT_CREATION_CLAN = 500;      // en 💠 (ignoré si l'économie est désactivée)
 const DELAI_DEMANDE_MS = 10 * 60 * 1000;
+const MAX_HALL = 25;
 const MEDAILLES = ['🥇', '🥈', '🥉'];
 const ROLES_ICONES = { chef: '👑', officier: '🛡️', membre: '•' };
 
@@ -119,6 +121,13 @@ async function nettoyerMembre(guild, userId) {
   const g = store.social(guild.id);
   const uid = String(userId);
   let modifie = false;
+
+  // Note et avis effacés au départ (l'entrée au Hall of Fame est conservée).
+  if (g.notes[uid]) { delete g.notes[uid]; modifie = true; }
+  if (g.avis[uid]) { delete g.avis[uid]; modifie = true; }
+  for (const votes of Object.values(g.avis)) {
+    if (votes[uid]) { delete votes[uid]; modifie = true; }
+  }
 
   const conjoint = g.couples[uid];
   if (conjoint) {
@@ -298,8 +307,14 @@ async function profil(interaction) {
   const clan = clanDe(g, cible.id);
   const nbAmis = (g.amis[cible.id] || []).length;
   const stats = store.jeux(interaction.guild.id).stats[cible.id];
+  const note = g.notes[cible.id];
+  const avis = moyenneAvis(g, cible.id);
+  const honneur = g.hall.find(h => h.userId === cible.id);
 
   const lignes = [
+    ...(note ? [`📝 **Note :** ${note}`] : []),
+    `⭐ **Avis :** ${avis ? `${avis.moyenne}/5 (${avis.total} vote(s))` : 'Aucun vote'}`,
+    ...(honneur ? [`🏛️ **Hall of Fame :** ${honneur.raison}`] : []),
     `💍 **Mariage :** ${couple ? `<@${couple.partnerId}> — depuis ${date(couple.since)}` : 'Célibataire'}`,
     `🤝 **Amis :** ${nbAmis}`,
     `🛡️ **Clan :** ${clan ? `**[${clan.tag}] ${clan.nom}** (${roleDe(clan, cible.id)})` : 'Aucun'}`,
@@ -310,6 +325,100 @@ async function profil(interaction) {
   return repondre(interaction, emb(`👤 Profil social — ${cible.displayName || cible.username}`, lignes.join('\n')), {
     allowedMentions: { parse: [] },
   });
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// NOTES DE PROFIL
+// ═════════════════════════════════════════════════════════════════════════
+function moyenneAvis(g, userId) {
+  const votes = Object.values(g.avis[userId] || {});
+  if (!votes.length) return null;
+  const somme = votes.reduce((a, b) => a + b, 0);
+  return { moyenne: (somme / votes.length).toFixed(1), total: votes.length };
+}
+function texteInterdit(texte) {
+  return /@everyone|@here|<@|discord(\.gg|(app)?\.com\/invite)|https?:\/\//i.test(texte);
+}
+
+async function noteEcrire(interaction) {
+  const texte = interaction.options.getString('texte', true).replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!texte || texteInterdit(texte)) return erreur(interaction, '❌ Note invalide : pas de lien ni de mention.');
+  const g = store.social(interaction.guild.id);
+  g.notes[interaction.user.id] = texte;
+  store.sauverSocial();
+  return erreur(interaction, '✅ Ta note de profil est enregistrée.');
+}
+
+async function noteEffacer(interaction) {
+  const g = store.social(interaction.guild.id);
+  if (!g.notes[interaction.user.id]) return erreur(interaction, '❌ Tu n\'as pas de note de profil.');
+  delete g.notes[interaction.user.id];
+  store.sauverSocial();
+  return erreur(interaction, '✅ Ta note de profil a été effacée.');
+}
+
+async function noteDonner(interaction) {
+  const cible = interaction.options.getUser('membre', true);
+  const etoiles = interaction.options.getInteger('etoiles', true);
+  if (cible.bot) return erreur(interaction, '❌ Tu ne peux pas noter un bot.');
+  if (cible.id === interaction.user.id) return erreur(interaction, '❌ Tu ne peux pas te noter toi-même.');
+  const g = store.social(interaction.guild.id);
+  if (!g.avis[cible.id]) g.avis[cible.id] = {};
+  g.avis[cible.id][interaction.user.id] = etoiles;
+  store.sauverSocial();
+  return erreur(interaction, `✅ Tu as donné ${'⭐'.repeat(etoiles)} à <@${cible.id}>.`);
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// HALL OF FAME
+// ═════════════════════════════════════════════════════════════════════════
+function estStaff(interaction) {
+  return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
+}
+
+async function hallVoir(interaction) {
+  const g = store.social(interaction.guild.id);
+  const membres = g.hall.map((h, i) => `${MEDAILLES[i] || '🌟'} <@${h.userId}> — ${h.raison} (${date(h.date)})`);
+  const top = Object.keys(g.avis)
+    .map(userId => ({ userId, ...moyenneAvis(g, userId) }))
+    .filter(a => a.total >= 3)
+    .sort((a, b) => b.moyenne - a.moyenne || b.total - a.total)
+    .slice(0, 3)
+    .map((a, i) => `${MEDAILLES[i]} <@${a.userId}> — ${a.moyenne}/5 (${a.total} vote(s))`);
+
+  const desc = [
+    membres.length ? membres.join('\n') : 'Personne pour l\'instant.',
+    '',
+    '**⭐ Profils les mieux notés** (3 votes minimum)',
+    top.length ? top.join('\n') : 'Pas encore assez de votes.',
+  ].join('\n');
+  return repondre(interaction, emb(`🏛️ Hall of Fame — ${interaction.guild.name}`, desc), { allowedMentions: { parse: [] } });
+}
+
+async function hallAjouter(interaction) {
+  if (!estStaff(interaction)) return erreur(interaction, '❌ Il faut la permission « Gérer le serveur ».');
+  const cible = interaction.options.getUser('membre', true);
+  const raison = interaction.options.getString('raison', true).replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (cible.bot) return erreur(interaction, '❌ Un bot ne peut pas entrer au Hall of Fame.');
+  if (!raison || texteInterdit(raison)) return erreur(interaction, '❌ Raison invalide : pas de lien ni de mention.');
+  const g = store.social(interaction.guild.id);
+  const existant = g.hall.find(h => h.userId === cible.id);
+  if (!existant && g.hall.length >= MAX_HALL) return erreur(interaction, `❌ Le Hall of Fame est complet (${MAX_HALL} membres).`);
+  if (existant) Object.assign(existant, { raison, par: interaction.user.id });
+  else g.hall.push({ userId: cible.id, raison, par: interaction.user.id, date: Date.now() });
+  store.sauverSocial();
+  return repondre(interaction, emb('🏛️ Hall of Fame', `<@${cible.id}> entre au Hall of Fame !\n**Raison :** ${raison}`), { allowedMentions: { parse: [] } });
+}
+
+async function hallRetirer(interaction) {
+  if (!estStaff(interaction)) return erreur(interaction, '❌ Il faut la permission « Gérer le serveur ».');
+  const cible = interaction.options.getUser('membre', true);
+  const g = store.social(interaction.guild.id);
+  const index = g.hall.findIndex(h => h.userId === cible.id);
+  if (index === -1) return erreur(interaction, '❌ Ce membre n\'est pas au Hall of Fame.');
+  g.hall.splice(index, 1);
+  store.sauverSocial();
+  return erreur(interaction, '✅ Membre retiré du Hall of Fame.');
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -599,6 +708,14 @@ async function executerSocial(interaction) {
     if (sub === 'deposer') return clanBanque(interaction, 'deposer');
     if (sub === 'retirer') return clanBanque(interaction, 'retirer');
     if (sub === 'description') return clanDescription(interaction);
+  } else if (groupe === 'note') {
+    if (sub === 'ecrire') return noteEcrire(interaction);
+    if (sub === 'effacer') return noteEffacer(interaction);
+    if (sub === 'donner') return noteDonner(interaction);
+  } else if (groupe === 'hall-of-fame') {
+    if (sub === 'voir') return hallVoir(interaction);
+    if (sub === 'ajouter') return hallAjouter(interaction);
+    if (sub === 'retirer') return hallRetirer(interaction);
   }
   return erreur(interaction, '❌ Sous-commande inconnue.');
 }

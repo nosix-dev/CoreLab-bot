@@ -431,6 +431,12 @@ const PATH_NAME_OVERRIDES = {
   'config/notifications/retirer': 'remove',
   'roles-reaction/retirer': 'remove',
   'social/ami/retirer': 'remove',
+  'social/note/ecrire': 'write',
+  'social/note/effacer': 'clear',
+  'social/note/donner': 'rate',
+  'social/hall-of-fame/voir': 'view',
+  'social/hall-of-fame/ajouter': 'add',
+  'social/hall-of-fame/retirer': 'remove',
   'rp/permis/retirer': 'remove',
   'reputation/donner': 'give',
   // /absence : on garde les noms français (déclarer, équipe, retour…) ; « annuler » deviendrait « cancel » sinon

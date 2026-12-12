@@ -75,7 +75,13 @@ function social(guildId) {
     clans: {},     // clanId -> { ... }
     clanOf: {},    // userId -> clanId
     nextClanId: 1,
+    notes: {},     // userId -> texte de la note de profil
+    avis: {},      // userId noté -> { userId votant: 1..5 }
+    hall: [],      // [{ userId, raison, par, date }]
   }));
+  if (!g.notes) g.notes = {};
+  if (!g.avis) g.avis = {};
+  if (!g.hall) g.hall = [];
   if (!g.couples) g.couples = {};
   if (!g.amis) g.amis = {};
   if (!g.clans) g.clans = {};
