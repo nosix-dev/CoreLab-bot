@@ -105,6 +105,7 @@ async function publier(interaction) {
   const fichiers = await preparerImages(photo, extension);
   const post = {
     auteur: interaction.user.id,
+    channelId: interaction.channelId,
     fichiers: fichiers.map(f => f.name),
     texte,
     emojis: { ...g.emojisVote },
@@ -171,4 +172,4 @@ async function bouton(interaction, action) {
   });
 }
 
-module.exports = { publier, choisirEmojis, bouton };
+module.exports = { publier, choisirEmojis, bouton, donnees, emojiValide };

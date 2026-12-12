@@ -842,6 +842,7 @@ function dashboardPageList() {
     { id: 'overview', name: 'Vue d’ensemble' }, { id: 'commands', name: 'Commandes' },
     { id: 'announcements', name: 'Annonces' }, { id: 'embeds', name: 'Messages' }, { id: 'dm', name: 'Messages privés' }, { id: 'social', name: 'Alertes réseaux' },
     { id: 'giveaways', name: 'Giveaways' },
+    { id: 'community', name: 'Hall of Fame & votes' },
     { id: 'bot-profile', name: 'Profil du bot' }
   ];
   for (const mod of MODULES) if (!pages.some(page => page.id === mod.id)) pages.push({ id: mod.id, name: mod.name });
@@ -904,7 +905,7 @@ function dashboardApiPage(pathname) {
     'ticket-settings': 'tickets', transcripts: 'tickets', transcript: 'tickets',
     reports: 'discipline', 'quarantine-setup': 'discipline', mod: 'discipline',
     announcements: 'announcements', embeds: 'embeds', messages: 'embeds', dm: 'dm', giveaways: 'giveaways',
-    notifs: 'social', radar: 'security', 'honeypot-media': 'honeypot', 'welcome-logo': 'welcome',
+    community: 'community', notifs: 'social', radar: 'security', 'honeypot-media': 'honeypot', 'welcome-logo': 'welcome',
     audit: 'logs', staff: 'stafftools', absences: 'stafftools'
   };
   if (aliases[first]) return aliases[first];
@@ -2688,6 +2689,9 @@ async function route(req, res, { client }, url) {
       return J(502, { error: 'send_failed', reason: 'Discord a refusé le message.' });
     }
   }
+
+  // ---------- Page « Hall of Fame & votes » du dashboard (voir dashCommunity.js) ----------
+  if (await require('./dashCommunity').handle({ req, p, J, sess, client, readBody })) return;
 
   // ---------- Page « Messages » du dashboard : publier / modifier / modèles / menus (voir dashMessages.js) ----------
   if (await require('./dashMessages').handle({ req, p, J, sess, client, readBody, ANN_SEND_LAST, TEXT_CHANNEL_TYPES })) return;
