@@ -170,7 +170,7 @@ async function buildView({ guild, client, scope, view, days, ownerId, targetId }
   }
 
   // Conteneur
-  const container = new ContainerBuilder().setAccentColor(containerAccent(guildId, 0xE8510D));
+  const container = new ContainerBuilder().setCustomColor(containerAccent(guildId, null));
   if (header) container.addTextDisplayComponents(text(header));
   container
     .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${fileName}`)))

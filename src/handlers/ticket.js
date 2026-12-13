@@ -458,7 +458,7 @@ async function buildTicketPublishPayload(cfg, panelChannelId, guild, bannerPath 
   const embed = new EmbedBuilder()
     .setTitle(title.slice(0, 256))
     .setDescription(`${intro.slice(0, 3000)}\n\n*${status}*`.slice(0, 4000))
-    .setColor(appearance.color ?? 0xE8510D);
+    .setCustomColor(appearance.color);
 
   // Icône du serveur en miniature
   const iconUrl = guild?.iconURL({ extension: 'png', size: 256, forceStatic: true });
@@ -498,7 +498,7 @@ function buildDashboardTicketPublishPayload(panel, guild) {
   const embed = new EmbedBuilder()
     .setTitle(panel.title)
     .setDescription(description || null)
-    .setColor(color === null ? 0xE8510D : color);
+    .setCustomColor(color);
   const imageFile = String(panel.bannerImageFile || '');
   const imageExt = path.extname(imageFile).toLowerCase();
   if (guild?.id && imageFile === path.basename(imageFile)
@@ -733,7 +733,7 @@ async function createTicketChannel(interaction, reasonLabel, reasonValue, answer
   const remplacerVariables = texte => (texte || '').replace(/\{membre\}/g, user.toString()).replace(/\{raison\}/g, reasonLabel);
   const titreOuverture = appearance.openTitle ? remplacerVariables(appearance.openTitle) : `🎫 Ticket – ${reasonLabel}`;
   const messageOuverture = appearance.openDescription ? remplacerVariables(appearance.openDescription) : `Merci ${user} !\n\n📋 **Récapitulatif de tes réponses :**`;
-  const recap = new EmbedBuilder().setTitle(titreOuverture).setColor(appearance.color ?? 0xE8510D).setTimestamp().setDescription(messageOuverture);
+  const recap = new EmbedBuilder().setTitle(titreOuverture).setCustomColor(appearance.color).setTimestamp().setDescription(messageOuverture);
   for (const [q, a] of Object.entries(answers)) {
     recap.addFields({
       name: `❓ ${q}`,

@@ -552,6 +552,15 @@ const MODULES = [
     ]
   },
   {
+    id: 'nukerestore', name: '♻️ Restauration après un nuke', group: 'Protection', toggle: 'nuke_restore_enabled',
+    desc: 'Recrée les salons et rôles supprimés, avec leurs permissions.',
+    fields: [
+      B('nuke_restore_enabled', 'Activer la restauration', false, { hint: 'Seules les suppressions faites après l’activation peuvent être restaurées. Les messages ne sont pas récupérables.' }),
+      B('nuke_restore_auto', 'Restaurer automatiquement lors d’un nuke', true, { dep: 'nuke_restore_enabled', hint: 'Se déclenche avec le seuil et la fenêtre de l’Anti-nuke.' }),
+      B('nuke_restore_members', 'Rendre les rôles recréés à leurs membres', true, { dep: 'nuke_restore_enabled' })
+    ]
+  },
+  {
     id: 'raid', name: '🚨 Anti-raid', group: 'Protection', toggle: 'raidmode_enabled',
     desc: 'Détecte les arrivées massives de membres.',
     fields: [
@@ -3400,6 +3409,31 @@ async function route(req, res, { client }, url) {
     if (!client.guilds.cache.has(radm[1])) return J(404, { error: 'bot_absent' });
     if (req.method !== 'GET') return J(405, { error: 'method' });
     return J(200, require('./radarLog').resume(radm[1], url.searchParams.get('range') === '7d' ? '7d' : '24h'));
+  }
+
+  /* ---------- Restauration après un nuke : éléments supprimés + restauration manuelle ---------- */
+  const nrm = p.match(/^\/api\/guilds\/(\d+)\/nukerestore(\/restore)?$/);
+  if (nrm) {
+    if (!sess.guilds.some(g => g.id === nrm[1])) return J(403, { error: 'forbidden' });
+    const nGuild = client.guilds.cache.get(nrm[1]);
+    if (!nGuild) return J(404, { error: 'bot_absent' });
+    const nr = require('./nukeRestore');
+    if (!nrm[2]) return req.method === 'GET' ? J(200, nr.resume(nGuild)) : J(405, { error: 'method' });
+    if (req.method !== 'POST') return J(405, { error: 'method' });
+    let body;
+    try { body = await readBody(req, 20000); } catch { return J(400, { error: 'invalid' }); }
+    const ids = Array.isArray(body?.ids) ? body.ids.map(String).slice(0, 500) : null;
+    if (!ids && body?.all !== true) return J(400, { error: 'invalid', reason: 'Indique les éléments à restaurer.' });
+    try {
+      const result = await nr.restaurer(nGuild, ids);
+      console.log(`[WebDashboard] ${sess.user.username} : restauration après nuke sur ${nGuild.name}`);
+      return J(200, { ok: true, result });
+    } catch (e) {
+      if (e.message === 'restauration_en_cours') return J(409, { error: e.message });
+      if (e.message === 'permissions_manquantes') return J(403, { error: 'missing_permissions', reason: 'CoreLab a besoin de « Gérer les rôles » et « Gérer les salons ».' });
+      console.error('[WebDashboard] restauration après nuke :', e.message);
+      return J(500, { error: 'restore' });
+    }
   }
 
   /* ---------- Captcha : création des rôles / publication du panneau ---------- */

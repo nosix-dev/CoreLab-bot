@@ -38,7 +38,7 @@ function refuser(interaction, texte) {
 
 function container(guildId, titre, corps) {
   return new ContainerBuilder()
-    .setAccentColor(containerAccent(guildId, 0xE8510D))
+    .setCustomColor(containerAccent(guildId, null))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(titre))
     .addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(corps));

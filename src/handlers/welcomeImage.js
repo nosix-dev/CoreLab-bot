@@ -106,7 +106,7 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
         `• Choisis tes rôles${rolesRef ? ` dans ${rolesRef}` : ''}\n` +
         `• Présente-toi à la communauté`;
 
-    const container = new ContainerBuilder().setAccentColor(appearance.color ?? 0xE8510D);
+    const container = new ContainerBuilder().setCustomColor(appearance.color);
     const separator = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 
     // Titre

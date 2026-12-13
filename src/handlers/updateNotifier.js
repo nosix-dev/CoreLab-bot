@@ -202,8 +202,8 @@ function buildMessages(data, client, hash) {
   const nom = data.nom || client.user.username;
   const ping = data.mention !== false; // @everyone par défaut
   const titre = shortcodesToEmoji(data.titre || `🛡️ ${nom} (${version})`);
-  const color = parseColor(data.couleur, 0xE8510D);
-  const noteColor = parseColor(data.couleurNote, 0xE8510D);
+  const color = parseColor(data.couleur, null);
+  const noteColor = parseColor(data.couleurNote, null);
 
   let blocks = buildBlocks(buildSections(data.modifications ?? data.changes, data.vert === true));
   if (!blocks.length) blocks = ['*Aucun détail fourni.*'];
@@ -251,7 +251,7 @@ function buildMessages(data, client, hash) {
 
   return groups.map((blks, i) => {
     const last = i === groups.length - 1;
-    const container = new ContainerBuilder().setAccentColor(color);
+    const container = new ContainerBuilder().setCustomColor(color);
     const withPing = ping && i === 0;
 
     if (i === 0) {
@@ -288,7 +288,7 @@ function buildMessages(data, client, hash) {
     components.push(container);
     if (last && data.note) {
       components.push(
-        new ContainerBuilder().setAccentColor(noteColor).addTextDisplayComponents(new TextDisplayBuilder().setContent(String(data.note).slice(0, MAX_CHARS)))
+        new ContainerBuilder().setCustomColor(noteColor).addTextDisplayComponents(new TextDisplayBuilder().setContent(String(data.note).slice(0, MAX_CHARS)))
       );
     }
     return {

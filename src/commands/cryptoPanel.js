@@ -138,7 +138,7 @@ function buildPublicEmbed(cfg) {
   const embed = new EmbedBuilder()
     .setTitle((cfg.title || DEFAULT_TITLE).slice(0, 256))
     .setDescription((cfg.description || DEFAULT_DESC).slice(0, 4000))
-    .setColor(cfg.color ?? DEFAULT_COLOR);
+    .setCustomColor(cfg.color);
 
   const entries = Object.entries(cfg.wallets);
   if (!entries.length) {

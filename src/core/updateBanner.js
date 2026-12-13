@@ -187,29 +187,24 @@ function point(ctx, x, y, r) {
   ctx.restore();
 }
 
-// Logo : quatre croisillons (un par quadrant), avec un crochet vers l'extérieur
+// Logo CoreLab : trois barres diagonales arrondies et deux points (coordonnées relevées sur le logo, 1254×1254)
 function logo(ctx, cx, cy) {
-  const centres = [[-88, -92, -1, 1], [88, -92, 1, 1], [-88, 92, -1, -1], [88, 92, 1, -1]];
+  const barres = [[332, 315, 932, 894], [754, 432, 932, 605], [325, 588, 508, 763]];
+  const points = [[933, 316], [329, 878]];
   ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(0.47, 0.47);
+  ctx.translate(-628, -603); // centre du motif
   ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
   ctx.strokeStyle = ORANGE;
+  ctx.fillStyle = ORANGE;
   ctx.shadowColor = 'rgba(255,90,10,0.85)';
   ctx.shadowBlur = 50;
-  for (const [dx, dy, sx, sy] of centres) {
-    const x = cx + dx, y = cy + dy;
-    ctx.lineWidth = 42;
-    ctx.beginPath();
-    ctx.moveTo(x - 40, y - 40); ctx.lineTo(x + 40, y + 40);
-    ctx.moveTo(x + 40, y - 40); ctx.lineTo(x - 40, y + 40);
-    ctx.stroke();
-    // crochet extérieur (vers la ligne médiane)
-    ctx.lineWidth = 30;
-    ctx.beginPath();
-    ctx.moveTo(x + sx * 62, y + sy * 14);
-    ctx.quadraticCurveTo(x + sx * 96, y + sy * 8, x + sx * 98, y + sy * 52);
-    ctx.stroke();
-  }
+  ctx.lineWidth = 119;
+  ctx.beginPath();
+  for (const [x1, y1, x2, y2] of barres) { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
+  ctx.stroke();
+  for (const [x, y] of points) { ctx.beginPath(); ctx.arc(x, y, 64, 0, Math.PI * 2); ctx.fill(); }
   ctx.restore();
 }
 
@@ -362,7 +357,7 @@ function generateUpdateBanner(data) {
   ctx.fillRect(300, 480, 420, 350);
   ctx.restore();
 
-  logo(ctx, 510, 325);
+  logo(ctx, 492, 345);
 
   // Tuiles + décor
   tuile(ctx, 207, 163, 96, -0.14, ICONES.bouclier);

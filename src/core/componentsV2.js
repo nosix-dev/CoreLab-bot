@@ -68,7 +68,7 @@ function containerFromEmbed(embed, options = {}) {
     const inlineFields = !!options.inlineFields;
     const container = new ContainerBuilder();
 
-    container.setAccentColor(data.color !== undefined && data.color !== null ? data.color : 0xE8510D);
+    container.setCustomColor(data.color);
 
     // ── En-tête : auteur + titre + description ──
     let headerText = '';

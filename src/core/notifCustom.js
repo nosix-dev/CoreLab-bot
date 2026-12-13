@@ -98,7 +98,7 @@ function personnaliser(entry, payload, vars = {}) {
     const e = new EmbedBuilder(typeof base.toJSON === 'function' ? base.toJSON() : base);
     if (c.title) e.setTitle(remplir(c.title, v).slice(0, 256));
     if (c.description) e.setDescription(remplir(c.description, v).slice(0, 4000));
-    if (c.color && HEX.test(c.color)) e.setColor(parseInt(c.color.slice(1), 16));
+    if (c.color && HEX.test(c.color)) e.setCustomColor(parseInt(c.color.slice(1), 16));
     if (c.footer) {
       const ancien = e.data.footer || {};
       e.setFooter({ text: remplir(c.footer, v).slice(0, 2048), iconURL: ancien.icon_url });

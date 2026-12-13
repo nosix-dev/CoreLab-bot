@@ -70,7 +70,7 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
         (appearance.showMemberCount === false ? '' : `Nous sommes maintenant **${member.guild.memberCount}** membre(s).\n`) + '\n' +
         `Merci d'être passé, à bientôt peut-être ! 👋`;
 
-    const container = new ContainerBuilder().setAccentColor(appearance.color ?? 0xE8510D);
+    const container = new ContainerBuilder().setCustomColor(appearance.color);
     const separator = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 
     // Titre

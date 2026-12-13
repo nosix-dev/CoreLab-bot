@@ -3001,8 +3001,8 @@ function buildHoneypotWarningPayload(cfg, description = buildHoneypotText(cfg), 
   const files = [];
   const accentColor = Number.isInteger(cfg.honeypot_color) && cfg.honeypot_color >= 0 && cfg.honeypot_color <= 0xFFFFFF
     ? cfg.honeypot_color
-    : 0xE8510D;
-  const container = new ContainerBuilder().setAccentColor(accentColor);
+    : null;
+  const container = new ContainerBuilder().setCustomColor(accentColor);
 
   // Miniature vidéo (mp4) : lecteur en haut du message
   if (thumb && thumb.isVideo) {

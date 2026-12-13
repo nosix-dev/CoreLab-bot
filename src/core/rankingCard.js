@@ -150,7 +150,7 @@ function renderRankingCard({ title, subtitle, badge = 'CLASSEMENT', rows, guildI
  */
 function buildRankingPayload({ heading, note, ...card }) {
   const file = new AttachmentBuilder(module.exports.renderRankingCard(card), { name: 'classement.png' });
-  const container = new ContainerBuilder().setAccentColor(containerAccent(card.guildId, 0xE8510D));
+  const container = new ContainerBuilder().setCustomColor(containerAccent(card.guildId, null));
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(heading));
   container.addMediaGalleryComponents(
     new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://classement.png'))

@@ -58,7 +58,7 @@ function construireEmbedsSondage(sondage) {
     return `${EMOJIS_OPTIONS[i]} **${o.label}**\n${construireBarre(o.voters.length, totalVotes)} ${pct}% (${o.voters.length})`;
   }).join('\n\n');
   const couleur = sondage.couleur ?? COULEUR_DEFAUT;
-  const embed = new EmbedBuilder().setTitle(sondage.titre || `📊 ${sondage.question}`).setColor(couleur).setFooter({
+  const embed = new EmbedBuilder().setTitle(sondage.titre || `📊 ${sondage.question}`).setCustomColor(sondage.couleur).setFooter({
     text: sondage.ferme ? `Sondage clos • ${totalVotes} vote(s)` : `${totalVotes} vote(s) • Clique sur une option pour voter`
   });
   if (sondage.titre) embed.setDescription(`**${sondage.question}**\n\n${description}`);else embed.setDescription(description);
@@ -77,7 +77,7 @@ function construireEmbedsSondage(sondage) {
     embed.setURL(urlGalerie);
     embed.setImage(images[0]);
     for (let i = 1; i < images.length; i++) {
-      embeds.push(new EmbedBuilder().setColor(couleur).setURL(urlGalerie).setImage(images[i]));
+      embeds.push(new EmbedBuilder().setCustomColor(sondage.couleur).setURL(urlGalerie).setImage(images[i]));
     }
   }
   return embeds;
@@ -86,7 +86,7 @@ function construireEmbedsSondage(sondage) {
 function construireEmbedSondage(sondage) {
   const totalVotes = sondage.options.reduce((s, o) => s + o.voters.length, 0);
   const couleur = sondage.couleur ?? COULEUR_DEFAUT;
-  const embed = new EmbedBuilder().setTitle(sondage.titre || `📊 ${sondage.question}`).setColor(couleur);
+  const embed = new EmbedBuilder().setTitle(sondage.titre || `📊 ${sondage.question}`).setCustomColor(sondage.couleur);
   if (sondage.titre) embed.setDescription(sondage.question);
   embed.addFields(...sondage.options.map((o, i) => {
     const n = o.voters.length;

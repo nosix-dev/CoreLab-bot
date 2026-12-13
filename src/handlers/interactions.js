@@ -1336,7 +1336,7 @@ async function handleFormPublishButton(interaction) {
     content: '❌ Ajoute au moins une question avant de publier.',
     flags: MessageFlags.Ephemeral
   });
-  const embed = new EmbedBuilder().setTitle(meta.title || `📋 ${meta.nom}`).setDescription(`${meta.description || 'Clique sur le bouton ci-dessous pour remplir ce formulaire.'}\n\n` + `**Questions :** ${fields.length}`).setColor(meta.color ?? 0xE8510D);
+  const embed = new EmbedBuilder().setTitle(meta.title || `📋 ${meta.nom}`).setDescription(`${meta.description || 'Clique sur le bouton ci-dessous pour remplir ce formulaire.'}\n\n` + `**Questions :** ${fields.length}`).setCustomColor(meta.color);
   const files = [];
   if (meta.image) {
     const cheminImage = path.join(DOSSIER_IMAGES_FORMULAIRE, meta.image);

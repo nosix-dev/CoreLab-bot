@@ -262,7 +262,7 @@ function construireEmbed(cal, now = Date.now()) {
   }
   return new EmbedBuilder()
     .setTitle(`${cal.emoji || '🎁'} ${cal.name}`.slice(0, 256))
-    .setColor(couleurInt(cal.color))
+    .setCustomColor(couleurInt(cal.color))
     .setDescription(lignes.join('\n').slice(0, 4000))
     .setFooter({ text: '🔒 verrouillée · ⌛ expirée' });
 }
@@ -407,7 +407,7 @@ async function appliquerRecompenses(cal, box, member) {
 const normaliserReponse = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 function contenuCase(cal, box, rec) {
-  const e = new EmbedBuilder().setColor(couleurInt(cal.color))
+  const e = new EmbedBuilder().setCustomColor(couleurInt(cal.color))
     .setTitle(`${box.emoji || '🎁'} Case ${cal.boxes.indexOf(box) + 1} · ${box.title || 'Surprise'}`.slice(0, 256));
   const parts = [];
   if (box.type === 'announce') parts.push('📣 **Annonce**');
@@ -507,7 +507,7 @@ function messageToutes(cal, userId, page = 0) {
   const pages = Math.max(1, Math.ceil(ouvrables.length / 25));
   page = Math.min(Math.max(0, page), pages - 1);
   const tranche = ouvrables.slice(page * 25, page * 25 + 25);
-  const embed = new EmbedBuilder().setColor(couleurInt(cal.color)).setTitle(`📅 ${cal.name}`.slice(0, 256))
+  const embed = new EmbedBuilder().setCustomColor(couleurInt(cal.color)).setTitle(`📅 ${cal.name}`.slice(0, 256))
     .setDescription(`${grille(cal, userId, now)}\n\n✅ ouverte par toi · 🔒 verrouillée · ⌛ expirée`.slice(0, 4000));
   const rows = [];
   if (tranche.length) {
@@ -534,7 +534,7 @@ function messageProgression(cal, userId) {
   for (const r of Object.values(mes)) recompenses += Object.keys(r.rewards || {}).length;
   const barre = '▰'.repeat(Math.round((ouvertes / Math.max(1, total)) * 12)).padEnd(12, '▱');
   return {
-    embeds: [new EmbedBuilder().setColor(couleurInt(cal.color)).setTitle(`📊 Ma progression · ${cal.name}`.slice(0, 256))
+    embeds: [new EmbedBuilder().setCustomColor(couleurInt(cal.color)).setTitle(`📊 Ma progression · ${cal.name}`.slice(0, 256))
       .setDescription(`${barre}  **${ouvertes}/${total}**\n\n📬 Cases ouvertes : **${ouvertes}**\n🔓 Cases déjà disponibles : **${dispo}**\n🎁 Récompenses reçues : **${recompenses}**`)],
     flags: EPH,
   };
@@ -855,7 +855,7 @@ const calendrier = {
     }
     if (sub === 'stats') {
       const s = statistiques(cal);
-      const e = new EmbedBuilder().setColor(couleurInt(cal.color)).setTitle(`📈 ${cal.name}`.slice(0, 256)).addFields(
+      const e = new EmbedBuilder().setCustomColor(couleurInt(cal.color)).setTitle(`📈 ${cal.name}`.slice(0, 256)).addFields(
         { name: 'Participants', value: String(s.participants), inline: true },
         { name: 'Cases ouvertes', value: String(s.ouvertes), inline: true },
         { name: 'Taux d\'ouverture', value: `${s.tauxOuverture} %`, inline: true },

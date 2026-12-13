@@ -347,7 +347,7 @@ const allDefinedCommands = [makeCommand('premium', 'Découvrez les avantages de 
   }
   const meta = normFormMeta(store.formulaires[gid][slug]);
   const fields = store.ticketForms?.[gid]?.[formKey] || [];
-  const embed = new EmbedBuilder().setTitle('📋 Gestion du formulaire').setDescription(`Formulaire **${meta.nom}**\n\n**Questions actuelles :** ${fields.length}/50\n` + `**Image :** ${meta.image ? '✅ Définie' : '❌ Aucune'}\n` + `**Apparence personnalisée :** ${meta.title || meta.description || meta.color !== undefined ? '✅ Configurée' : '❌ Par défaut'}\n\n` + 'Utilise les boutons pour gérer les questions, l\'image et la publication.').setColor(meta.color ?? 0xE8510D);
+  const embed = new EmbedBuilder().setTitle('📋 Gestion du formulaire').setDescription(`Formulaire **${meta.nom}**\n\n**Questions actuelles :** ${fields.length}/50\n` + `**Image :** ${meta.image ? '✅ Définie' : '❌ Aucune'}\n` + `**Apparence personnalisée :** ${meta.title || meta.description || meta.color !== undefined ? '✅ Configurée' : '❌ Par défaut'}\n\n` + 'Utilise les boutons pour gérer les questions, l\'image et la publication.').setCustomColor(meta.color);
   return interaction.reply(toCV2Payload({
     embeds: [embed],
     components: buildFormManagerRows(formKey),

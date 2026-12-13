@@ -1,24 +1,30 @@
 // ────────────────────────────────────────────────
-// Couleur par défaut de CoreLab : orange #E8510D
-// Appliquée automatiquement à tout embed et à tout Container (Components V2)
-// envoyé sans couleur explicite. Les couleurs déjà définies ne changent pas.
+// Aucune barre colorée sur les embeds et les Containers (Components V2).
+// setColor / setAccentColor classiques sont ignorés à l'envoi.
+// Seules les couleurs réglables par l'utilisateur sont conservées :
+// elles passent par setCustomColor().
 // ────────────────────────────────────────────────
 const { EmbedBuilder, ContainerBuilder } = require('discord.js');
 
-const DEFAULT_COLOR = 0xE8510D;
+const CUSTOM = Symbol('corelabCustomColor');
 
-function patch(Builder, key) {
-    if (!Builder || Builder.prototype.__corelabDefaultColor) return;
+function patch(Builder, key, setter) {
+    if (!Builder || Builder.prototype.setCustomColor) return;
     const original = Builder.prototype.toJSON;
+
+    Builder.prototype.setCustomColor = function (color) {
+        const valide = color !== undefined && color !== null;
+        if (valide) this[setter](color);
+        this[CUSTOM] = valide;
+        return this;
+    };
+
     Builder.prototype.toJSON = function (...args) {
-        const json = original.apply(this, args);
-        if (json && (json[key] === undefined || json[key] === null)) json[key] = DEFAULT_COLOR;
+        const json = { ...original.apply(this, args) };
+        if (!this[CUSTOM]) delete json[key];
         return json;
     };
-    Builder.prototype.__corelabDefaultColor = true;
 }
 
-patch(EmbedBuilder, 'color');
-patch(ContainerBuilder, 'accent_color');
-
-module.exports = { DEFAULT_COLOR };
+patch(EmbedBuilder, 'color', 'setColor');
+patch(ContainerBuilder, 'accent_color', 'setAccentColor');

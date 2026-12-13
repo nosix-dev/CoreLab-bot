@@ -197,7 +197,7 @@ async function gererSoumissionModalReglement(interaction) {
     );
 
     const container = new ContainerBuilder()
-        .setAccentColor(config.rules_color ?? 0xE8510D)
+        .setCustomColor(config.rules_color)
         .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(`# ${config.rules_title || '📜 Règlement du serveur'}`)
         )
