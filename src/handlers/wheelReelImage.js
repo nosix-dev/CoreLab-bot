@@ -43,7 +43,10 @@ const TW = 130;        // largeur d'une carte
 const GAP = 10;
 const TOP = 112;
 const TH = 150;
-const BG = '#1c1f26';
+// Palette plate sombre commune à TOUTES les cartes du bot
+const BG = '#0e0f12';
+const CARD = '#16171b';
+const LINE = '#2a2c32';
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -67,9 +70,15 @@ function drawTile(ctx, t, cx, opts = {}) {
     ctx.shadowBlur = 38;
   }
   roundRect(ctx, x, y, w, h, 12);
-  ctx.fillStyle = '#252932';
+  ctx.fillStyle = BG;
   ctx.fill();
   ctx.shadowBlur = 0;
+  if (!opts.glow) {
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = LINE;
+    roundRect(ctx, x, y, w, h, 12);
+    ctx.stroke();
+  }
   // dégradé de rareté
   const g = ctx.createLinearGradient(x, y, x, y + h);
   g.addColorStop(0, `${t.color}55`);
@@ -106,15 +115,17 @@ async function generateReelFrame({ strip, center, title, user, final = false, gu
   void accent;
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#2a2e37';
+  roundRect(ctx, 12, 12, W - 24, H - 24, 24);
+  ctx.fillStyle = CARD;
+  ctx.fill();
+  ctx.strokeStyle = LINE;
   ctx.lineWidth = 2;
-  roundRect(ctx, 1, 1, W - 2, H - 2, 22);
   ctx.stroke();
 
   ctx.textBaseline = 'alphabetic';
-  drawRich(ctx, title, 60, 80, FONT_BOLD, 26, { color: '#f3f4f6' });
+  drawRich(ctx, title, 60, 80, FONT_BOLD, 26, { color: '#f4f5f7' });
   if (user) {
-    drawRich(ctx, truncateRich(user, 22), W - 60, 80, FONT, 19, { color: '#9ca3af', align: 'right' });
+    drawRich(ctx, truncateRich(user, 22), W - 60, 80, FONT, 19, { color: '#80848e', align: 'right' });
   }
 
   // Bande de cartes (dessinée sur un calque à part, puis estompée sur les bords)
@@ -146,7 +157,7 @@ async function generateReelFrame({ strip, center, title, user, final = false, gu
   if (mid) drawTile(ctx, mid, cx, { scale: final ? 1.18 : 1, glow: final });
 
   // Ligne dorée
-  ctx.fillStyle = '#f3f4f6';
+  ctx.fillStyle = '#246eff';
   ctx.fillRect(cx - 2, TOP - 20, 4, TH + 40);
   ctx.beginPath();
   ctx.moveTo(cx - 12, TOP - 22);

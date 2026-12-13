@@ -67,30 +67,46 @@ function plausibleTrail(trail, x) {
 async function welcomeCard(guild, user) {
   try {
     const c = createCanvas(640, 220), g = c.getContext('2d');
-    const grad = g.createLinearGradient(0, 0, 640, 220);
-    grad.addColorStop(0, '#3a1a08');
-    grad.addColorStop(1, '#17161c');
-    g.fillStyle = grad;
+    // Style commun à toutes les cartes du bot : fond #0e0f12, carte #16171b, bordure #2a2c32, accent bleu
+    const rr = (x, y, w, h, r) => {
+      g.beginPath();
+      g.moveTo(x + r, y);
+      g.arcTo(x + w, y, x + w, y + h, r);
+      g.arcTo(x + w, y + h, x, y + h, r);
+      g.arcTo(x, y + h, x, y, r);
+      g.arcTo(x, y, x + w, y, r);
+      g.closePath();
+    };
+    g.fillStyle = '#0e0f12';
     g.fillRect(0, 0, 640, 220);
+    rr(8, 8, 624, 204, 18);
+    g.fillStyle = '#16171b';
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = '#2a2c32';
+    g.stroke();
     const hash = user.avatar ? `avatars/${user.id}/${user.avatar}.png?size=256` : `embed/avatars/${Number((BigInt(user.id) >> 22n) % 6n)}.png`;
     const res = await fetch(`https://cdn.discordapp.com/${hash}`, { signal: AbortSignal.timeout(4000) }).catch(() => null);
     if (res?.ok) {
       const img = await loadImage(Buffer.from(await res.arrayBuffer()));
       g.save();
-      g.beginPath();
-      g.arc(110, 110, 70, 0, Math.PI * 2);
+      rr(40, 40, 140, 140, 28);
       g.clip();
       g.drawImage(img, 40, 40, 140, 140);
       g.restore();
+      rr(40, 40, 140, 140, 28);
+      g.lineWidth = 2;
+      g.strokeStyle = 'rgba(36,110,255,0.45)';
+      g.stroke();
     }
     const text = (s, y, size, color) => {
       g.fillStyle = color;
       g.font = `bold ${size}px Inter, sans-serif`;
       g.fillText(String(s).slice(0, 40), 210, y, 400);
     };
-    text(`BIENVENUE SUR ${guild.name.toUpperCase()}`, 82, 20, '#e8a27d');
-    text(user.global_name || user.username, 128, 38, '#ffffff');
-    text(`Membre n° ${guild.memberCount}`, 164, 20, '#9b97a6');
+    text(`BIENVENUE SUR ${guild.name.toUpperCase()}`, 82, 20, '#bed2ff');
+    text(user.global_name || user.username, 128, 38, '#f4f5f7');
+    text(`Membre n° ${guild.memberCount}`, 164, 20, '#80848e');
     return c.toDataURL('image/png');
   } catch (e) {
     console.error('[Captcha] carte de bienvenue :', e.message);

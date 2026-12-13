@@ -174,4 +174,11 @@ function generateLevelUpCard(o) {
   return canvas.toBuffer('image/png');
 }
 
-module.exports = { generateLevelUpCard };
+/** Version recommandée : télécharge d'abord l'emoji de la tuile (sinon la tuile peut rester vide). */
+async function generateLevelUpCardAsync(o) {
+  const compactCard = require('../core/compactCard');
+  if (compactCard.isCompact(o.guildId)) return compactCard.renderCompact(compactCard.levelUpSpec(o));
+  return generateLevelUpCard(o);
+}
+
+module.exports = { generateLevelUpCard, generateLevelUpCardAsync };

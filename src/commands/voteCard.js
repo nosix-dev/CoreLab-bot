@@ -111,7 +111,7 @@ function dessinerCouronne(ctx, x, y, t) {
 
 // GÃ©nÃ¨re la carte complÃ¨te. Retourne un Buffer PNG.
 async function genererCarteSondage(sondage) {
-  const cc = require('./compactCard');
+  const cc = require('../core/compactCard');
   if (cc.isCompact(sondage.guildId)) {
     const total = sondage.options.reduce((s, o) => s + o.voters.length, 0);
     const max = Math.max(0, ...sondage.options.map(o => o.voters.length));

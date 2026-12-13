@@ -39,18 +39,19 @@ const PX = 48;
 const BAND_H = 112;
 const TILE_S = 72;
 
-// Palette « anthracite » des cartes de logs
+// Palette plate sombre commune à TOUTES les cartes du bot (fond #0e0f12, carte #16171b, accent bleu)
 const P = {
-  bg: '#1c1f26',
-  band: '#22252c',
-  line: '#2a2e37',
-  border: '#2a2e37',
-  box: '#252932',
-  text: '#f3f4f6',
-  muted: '#9ca3af',
-  dim: '#6b7280',
-  accent: '#E8510D',
-  accentLight: '#FBB08A',
+  bg: '#0e0f12',
+  card: '#16171b',
+  band: '#16171b',
+  line: '#2a2c32',
+  border: '#0e0f12',
+  box: '#0e0f12',
+  text: '#f4f5f7',
+  muted: '#80848e',
+  dim: '#646872',
+  accent: '#246eff',
+  accentLight: '#bed2ff',
   violet: '#a78bfa',
   green: '#2ecc71',
   red: '#ff6b7a',
@@ -95,10 +96,8 @@ async function chargerImage(url) {
 
 // ── Morceaux ────────────────────────────────────────────────────────────
 function drawBand(ctx, s, img) {
-  ctx.fillStyle = P.band;
-  ctx.fillRect(0, 0, W, BAND_H);
   ctx.fillStyle = P.line;
-  ctx.fillRect(0, BAND_H - 2, W, 2);
+  ctx.fillRect(PX, BAND_H - 2, W - 2 * PX, 1);
 
   // Tuile : avatar / icône (ou initiale)
   const ty = (BAND_H - TILE_S) / 2;
@@ -243,11 +242,8 @@ function drawChart(ctx, s, x, y, w, h) {
     if (!(v > 0)) return;
     const bh = Math.max(4, ((plot.b - plot.t) * v) / mMax);
     const bx = cx(i) - bw / 2, by = plot.b - bh;
-    const g = ctx.createLinearGradient(0, by, 0, plot.b);
-    g.addColorStop(0, '#F4732F');
-    g.addColorStop(1, '#7C2D07');
     roundRect(ctx, bx, by, bw, bh, Math.min(5, bw / 2));
-    ctx.fillStyle = g;
+    ctx.fillStyle = P.accent;
     ctx.fill();
   });
 
@@ -331,7 +327,7 @@ function drawPanels(ctx, panels, x, y, w, h) {
       const mid = ry + 15;
       ctx.beginPath();
       ctx.arc(x + 36, mid, 13, 0, Math.PI * 2);
-      ctx.fillStyle = '#1c1f26';
+      ctx.fillStyle = P.line;
       ctx.fill();
       drawRich(ctx, String(i + 1), x + 36, mid + 5, FONT_BOLD, 14, { color: rankCol[i] || P.text, align: 'center' });
 
@@ -385,6 +381,12 @@ async function generateStatsCard(spec) {
   ctx.clip();
   ctx.fillStyle = P.bg;
   ctx.fillRect(0, 0, W, H);
+  roundRect(ctx, 12, 12, W - 24, H - 24, 24);
+  ctx.fillStyle = P.card;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = P.line;
+  ctx.stroke();
 
   drawBand(ctx, spec, img);
   drawTiles(ctx, spec.tiles || [], yTiles);

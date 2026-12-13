@@ -11,7 +11,7 @@ const {
   applyRoleRewards
 } = require('./xpEngine');
 const {
-  generateLevelUpCard
+  generateLevelUpCardAsync
 } = require('./levelUpImage');
 const {
   isPremium,
@@ -59,7 +59,7 @@ async function grantXp(member, cfg, gained, source = 'message') {
   const content = `${member} vient d'atteindre le **niveau ${afterLevel}** !`;
   let files = [];
   try {
-    const buffer = generateLevelUpCard({
+    const buffer = await generateLevelUpCardAsync({
       guildId: member.guild?.id,
       username: member.user.username,
       badge,

@@ -35,13 +35,20 @@ async function renderCompact(spec) {
   return lc().generateLogCardAsync(base(spec));
 }
 
-// Pré-charge les emojis d'icône au démarrage (cartes synchrones : niveau, config, classement…)
+// Icônes de tuile de toutes les cartes du bot (pré-chargées au démarrage : les rendus synchrones
+// — niveau, config, classement… — ne peuvent pas attendre le téléchargement d'un emoji).
+const ICON_EMOJIS = ['⏳', '⚙️', '⚠️', '✅', '✏️', '✨', '⬆️', '⭐', '🌊', '🌐', '🍯', '🎁', '🎡', '🎫', '🎭', '🏆', '🏷️', '👋', '👢',
+  '💎', '💬', '💳', '📁', '📈', '📊', '📋', '📍', '📖', '📜', '📤', '📥', '🔀', '🔄', '🔊', '🔖', '🔗', '🔨', '🔴', '🔸', '🖥️', '🗂️',
+  '🗑️', '🗳️', '😀', '🚗', '🚨', '🚩', '🛂', '🛡️', '🟢', '🧩', '🧵', '🧹', '🪙', '🪪', '🌟', '👑'];
+
 function warmEmojis(extra = []) {
   try {
-    require('./cardEmoji').preloadEmojis(['⬆️', '⭐', '⚙️', '🏆', '💎', '🌟', '👑', ...extra]).catch(() => { });
+    require('./cardEmoji').preloadEmojis([...ICON_EMOJIS, ...extra]).catch(() => { });
   } catch { /* les icônes apparaîtront dès qu'elles seront en cache */ }
 }
 warmEmojis();
+// Un téléchargement raté (réseau) est retenté : sinon la tuile resterait vide jusqu'au prochain redémarrage
+setTimeout(() => warmEmojis(), 2 * 60 * 1000).unref?.();
 
 const fmt = n => Math.floor(Number(n) || 0).toLocaleString('fr-FR');
 const cap = s => { const t = String(s ?? '').trim().toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };

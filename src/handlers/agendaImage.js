@@ -34,19 +34,20 @@ const FONT = '"CalFont","JetBrains Mono","DejaVu Sans Mono","Liberation Mono","C
 const ZOOM = 1.2; // texte plus gros par rapport à la largeur de l'image
 const police = (taille, poids = 'normal') => `${poids} ${Math.round(taille * ZOOM)}px ${FONT}`;
 
-// Palette anthracite (identique aux cartes de logs du bot)
+// Palette plate sombre commune à TOUTES les cartes du bot (fond #0e0f12, carte #16171b, accent bleu)
 const PAL = {
-  bg: '#1c1f26',
-  band: '#24272e',
-  box: '#252932',
-  line: '#2a2e37',
-  text: '#f3f4f6',
-  muted: '#9ca3af',
-  dim: '#6b7280',
+  bg: '#0e0f12',
+  card: '#16171b',
+  band: '#16171b',
+  box: '#0e0f12',
+  line: '#2a2c32',
+  text: '#f4f5f7',
+  muted: '#80848e',
+  dim: '#646872',
   ring: '#4b5563'
 };
-const ACCENT = '#3b82f6';
-const ACCENT_LIGHT = '#93c5fd';
+const ACCENT = '#246eff';
+const ACCENT_LIGHT = '#bed2ff';
 const ROUGE = '#ef4444';
 const SELECTION = '#fbbf24';
 
@@ -116,12 +117,18 @@ function debutSemaine(ts) {
 function fondCarte(ctx, H) {
   ctx.fillStyle = PAL.bg;
   ctx.fillRect(0, 0, W, H);
+  cheminArrondi(ctx, 12, 12, W - 24, H - 24, 24);
+  ctx.fillStyle = PAL.card;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = PAL.line;
+  ctx.stroke();
 }
 
 function contourCarte(ctx, H) {
   cheminArrondi(ctx, 1, 1, W - 2, H - 2, 22);
   ctx.lineWidth = 2;
-  ctx.strokeStyle = PAL.line;
+  ctx.strokeStyle = PAL.bg;
   ctx.stroke();
 }
 
@@ -151,10 +158,8 @@ function iconeCalendrier(ctx, cx, cy) {
 
 function dessinerBandeau(ctx, titre, sousTitre, heure) {
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = PAL.band;
-  ctx.fillRect(0, 0, W, BAND_H);
   ctx.fillStyle = PAL.line;
-  ctx.fillRect(0, BAND_H - 2, W, 2);
+  ctx.fillRect(PX, BAND_H - 2, W - 2 * PX, 1);
 
   const ty = (BAND_H - TILE_S) / 2;
   cheminArrondi(ctx, PX, ty, TILE_S, TILE_S, 18);

@@ -361,6 +361,7 @@ async function notifyUpdate(client) {
   }
 
   try {
+    await require('../core/updateBanner').prechargerEmojis(); // icône de la carte (rendu synchrone)
     for (const msg of buildMessages({ ...data, version }, client, hash)) await channel.send(msg);
     saveSentHash(hash, version);
     console.log(`[Update] Annonce de la version ${version} envoyée dans #${channel.name ?? channelId}.`);
