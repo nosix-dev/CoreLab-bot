@@ -13,7 +13,7 @@ try {
   console.error('Impossible de régler le timeout réseau :', e.message);
 }
 require('dotenv').config();
-// Couleur par défaut CoreLab (#E8510D) pour tous les embeds et Containers V2 sans couleur.
+// Aucune barre colorée, sauf les couleurs réglées par l’utilisateur.
 require('./src/core/defaultColor');
 // Cache des cartes image + des avatars Discord (doit être chargé avant les commandes).
 require('./src/core/cardCache');
@@ -145,21 +145,6 @@ const {
   AuditLogEvent
 } = require('discord.js');
 
-// Définit une couleur par défaut pour tous les embeds si aucune couleur n'est fournie.
-// On surcharge `toJSON` afin d'ajouter la couleur au moment où Discord.js sérialise l'embed.
-try {
-  const _origToJSON = EmbedBuilder.prototype.toJSON;
-  EmbedBuilder.prototype.toJSON = function () {
-    const out = _origToJSON.call(this);
-    if (out && (out.color === undefined || out.color === null)) {
-      out.color = 0xE8510D;
-    }
-    return out;
-  };
-} catch (e) {
-  // En cas d'échec (version inattendue de discord.js), continuer sans écraser.
-  console.error('Impossible d\'injecter la couleur d\'embed par défaut :', e.message);
-}
 const {
   createClient
 } = require('./src/core/client');
@@ -1396,7 +1381,6 @@ registerXpHandler(client);
 require('./src/commands/economy').registerEconomyHandler(client);
 registerDiamantHandler(client);
 registerProtectionHandlers(client);
-require('./src/core/nukeRestore').register(client);
 require('./src/commands/quests').registerQuests(client);
 require('./src/commands/roleMenu').registerRoleMenus(client);
 require('./src/commands/rankup').registerRankup(client);
