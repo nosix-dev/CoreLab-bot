@@ -115,20 +115,14 @@ function debutSemaine(ts) {
 // BRIQUES COMMUNES (style « tuile + bandeau »)
 // ───────────────────────────────────────────────
 function fondCarte(ctx, H) {
-  ctx.fillStyle = PAL.bg;
-  ctx.fillRect(0, 0, W, H);
-  cheminArrondi(ctx, 12, 12, W - 24, H - 24, 24);
   ctx.fillStyle = PAL.card;
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = PAL.line;
-  ctx.stroke();
+  ctx.fillRect(0, 0, W, H);
 }
 
 function contourCarte(ctx, H) {
   cheminArrondi(ctx, 1, 1, W - 2, H - 2, 22);
   ctx.lineWidth = 2;
-  ctx.strokeStyle = PAL.bg;
+  ctx.strokeStyle = PAL.line;
   ctx.stroke();
 }
 

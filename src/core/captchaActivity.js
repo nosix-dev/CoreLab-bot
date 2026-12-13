@@ -77,9 +77,7 @@ async function welcomeCard(guild, user) {
       g.arcTo(x, y, x + w, y, r);
       g.closePath();
     };
-    g.fillStyle = '#0e0f12';
-    g.fillRect(0, 0, 640, 220);
-    rr(8, 8, 624, 204, 18);
+    rr(1, 1, 638, 218, 18);
     g.fillStyle = '#16171b';
     g.fill();
     g.lineWidth = 2;

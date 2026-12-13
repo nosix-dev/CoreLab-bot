@@ -858,7 +858,9 @@ function generateTileBandCard(spec) {
   ctx.save();
   roundRect(ctx, 1, 1, W - 2, H - 2, radius);
   ctx.clip();
-  ctx.fillStyle = pal.bg;
+  const flatPlain = FLAT && !spec.bgImage && !cu.bg;
+  // Style plat : la carte va jusqu'au bord de l'image, rien derrière (coins transparents)
+  ctx.fillStyle = flatPlain ? pal.card : pal.bg;
   ctx.fillRect(0, 0, W, H);
   if (spec.bgImage) {
     // Image de fond choisie par le serveur : la carte reste identique, l'image passe simplement derrière
@@ -872,14 +874,6 @@ function generateTileBandCard(spec) {
     ctx.restore();
     const dim = Math.max(0, Math.min(90, Number.isFinite(Number(spec.bgDim)) ? Number(spec.bgDim) : 35));
     if (dim) { ctx.fillStyle = `rgba(0,0,0,${dim / 100})`; ctx.fillRect(0, 0, W, H); }
-  }
-  if (FLAT && !spec.bgImage && !cu.bg) {
-    roundRect(ctx, 12, 12, W - 24, H - 24, 24);
-    ctx.fillStyle = pal.card;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = pal.line;
-    ctx.stroke();
   }
   run(ctx);
   if (hasPhoto) {
@@ -902,7 +896,7 @@ function generateTileBandCard(spec) {
 
   roundRect(ctx, 1, 1, W - 2, H - 2, radius);
   ctx.lineWidth = 2;
-  ctx.strokeStyle = pal.border;
+  ctx.strokeStyle = flatPlain ? pal.line : pal.border;
   ctx.stroke();
   return canvas.toBuffer('image/png');
 }

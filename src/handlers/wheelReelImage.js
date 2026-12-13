@@ -113,9 +113,7 @@ async function generateReelFrame({ strip, center, title, user, final = false, gu
 
   // Fond anthracite + cadre fin (la couleur de rareté ne reste que sur les cartes)
   void accent;
-  ctx.fillStyle = BG;
-  ctx.fillRect(0, 0, W, H);
-  roundRect(ctx, 12, 12, W - 24, H - 24, 24);
+  roundRect(ctx, 1, 1, W - 2, H - 2, 22);
   ctx.fillStyle = CARD;
   ctx.fill();
   ctx.strokeStyle = LINE;

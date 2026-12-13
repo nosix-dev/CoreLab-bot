@@ -379,14 +379,8 @@ async function generateStatsCard(spec) {
   ctx.save();
   roundRect(ctx, 1, 1, W - 2, H - 2, radius);
   ctx.clip();
-  ctx.fillStyle = P.bg;
-  ctx.fillRect(0, 0, W, H);
-  roundRect(ctx, 12, 12, W - 24, H - 24, 24);
   ctx.fillStyle = P.card;
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = P.line;
-  ctx.stroke();
+  ctx.fillRect(0, 0, W, H);
 
   drawBand(ctx, spec, img);
   drawTiles(ctx, spec.tiles || [], yTiles);
@@ -406,7 +400,7 @@ async function generateStatsCard(spec) {
 
   roundRect(ctx, 1, 1, W - 2, H - 2, radius);
   ctx.lineWidth = 2;
-  ctx.strokeStyle = P.border;
+  ctx.strokeStyle = P.line;
   ctx.stroke();
   return canvas.toBuffer('image/png');
 }

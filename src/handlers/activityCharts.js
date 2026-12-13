@@ -83,9 +83,7 @@ const fmtN = n => Math.round(n).toLocaleString('fr-FR');
 function frame(guildId, caption, sub) {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = C.bg;
-  ctx.fillRect(0, 0, W, H);
-  roundRect(ctx, 12, 12, W - 24, H - 24, 24);
+  roundRect(ctx, 1, 1, W - 2, H - 2, 22);
   ctx.fillStyle = C.card;
   ctx.fill();
   ctx.lineWidth = 2;
