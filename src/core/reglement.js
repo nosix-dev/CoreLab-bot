@@ -305,6 +305,7 @@ async function mettreAJourReglementDepuisDashboard(guild, config, { titre, conte
     textes[0].content = `# ${titre || TITRE_REGLEMENT_DEFAUT}`;
     textes[1].content = contenu;
     json.accent_color = couleur;
+    if (json.accent_color === 0xE8510D) delete json.accent_color;
     await message.edit({
         components: [json],
         flags: MessageFlags.IsComponentsV2,
@@ -327,6 +328,7 @@ async function déplacerReglementDepuisDashboard(guild, config, { salonId, titre
     textes[0].content = `# ${titre || TITRE_REGLEMENT_DEFAUT}`;
     textes[1].content = contenu;
     json.accent_color = couleur;
+    if (json.accent_color === 0xE8510D) delete json.accent_color;
 
     const nouveauSalon = guild.channels.cache.get(salonId)
         ?? await guild.channels.fetch(salonId).catch(() => null);
@@ -435,6 +437,7 @@ async function gererSoumissionEditionReglement(interaction) {
     textes[0].content = `# ${titre}`;
     textes[1].content = contenu;
     if (couleurResolue !== undefined) json.accent_color = couleurResolue;
+    if (json.accent_color === 0xE8510D) delete json.accent_color;
 
     try {
         await message.edit({

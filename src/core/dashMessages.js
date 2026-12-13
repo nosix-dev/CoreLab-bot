@@ -75,7 +75,7 @@ function cleanMessage(msgIn, guild) {
     chars += author.length + title.length + description.length + footer.length
       + fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
     if (!Object.keys(out).length) return null;
-    if (Number.isInteger(e.color) && e.color >= 0 && e.color <= 0xFFFFFF) out.color = e.color;
+    if (Number.isInteger(e.color) && e.color >= 0 && e.color <= 0xFFFFFF && e.color !== 0xE8510D) out.color = e.color;
     if (e.timestamp) out.timestamp = new Date().toISOString();
     return out;
   };

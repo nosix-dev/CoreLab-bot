@@ -7,6 +7,8 @@
 const { EmbedBuilder, ContainerBuilder } = require('discord.js');
 
 const CUSTOM = Symbol('corelabCustomColor');
+// Ancien orange par défaut : enregistré automatiquement par le dashboard, donc ignoré.
+const ANCIEN_DEFAUT = 0xE8510D;
 
 function patch(Builder, key, setter) {
     if (!Builder || Builder.prototype.setCustomColor) return;
@@ -21,7 +23,7 @@ function patch(Builder, key, setter) {
 
     Builder.prototype.toJSON = function (...args) {
         const json = { ...original.apply(this, args) };
-        if (!this[CUSTOM]) delete json[key];
+        if (!this[CUSTOM] || json[key] === ANCIEN_DEFAUT) delete json[key];
         return json;
     };
 }
