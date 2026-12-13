@@ -29,17 +29,17 @@ const PLOT = { l: 84, r: W - 44, t: 100, b: H - 72 };
 
 // Palette « anthracite » : exactement celle des cartes de logs (toujours sombre, quel que soit /card-style)
 const C = {
-  bg: '#1c1f26',
-  card: '#1c1f26',
-  border: '#2a2e37',
-  grid: '#2a2e37',
-  area: '#1d2f4f',
-  green: '#3b82f6',      // barres / courbe (accent bleu des logs)
-  greenLight: '#93c5fd',
+  bg: '#0e0f12',
+  card: '#16171b',
+  border: '#2a2c32',
+  grid: '#2a2c32',
+  area: '#16171b',
+  green: '#246eff',      // barres / courbe (accent bleu des logs)
+  greenLight: '#bed2ff',
   gold: '#f5c542',
-  text: '#f3f4f6',
-  muted: '#9ca3af',
-  dim: '#6b7280'
+  text: '#f4f5f7',
+  muted: '#80848e',
+  dim: '#646872'
 };
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -88,7 +88,7 @@ function frame(guildId, caption, sub) {
   roundRect(ctx, 12, 12, W - 24, H - 24, 24);
   ctx.fillStyle = C.card;
   ctx.fill();
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2;
   ctx.strokeStyle = C.border;
   ctx.stroke();
 
@@ -167,14 +167,6 @@ function lineChart({ guildId, caption, sub, labels, values }) {
   }
 
   ctx.beginPath();
-  ctx.moveTo(px(0), PLOT.b);
-  values.forEach((v, i) => ctx.lineTo(px(i), py(v)));
-  ctx.lineTo(px(n - 1), PLOT.b);
-  ctx.closePath();
-  ctx.fillStyle = C.area;
-  ctx.fill();
-
-  ctx.beginPath();
   values.forEach((v, i) => (i ? ctx.lineTo(px(i), py(v)) : ctx.moveTo(px(i), py(v))));
   ctx.lineWidth = 4;
   ctx.lineJoin = 'round';
@@ -185,7 +177,7 @@ function lineChart({ guildId, caption, sub, labels, values }) {
   const showValues = n <= 14;
   values.forEach((v, i) => {
     ctx.beginPath();
-    ctx.arc(px(i), py(v), 5, 0, Math.PI * 2);
+    ctx.arc(px(i), py(v), 7, 0, Math.PI * 2);
     ctx.fillStyle = C.greenLight;
     ctx.fill();
     if (showValues && v > 0) {

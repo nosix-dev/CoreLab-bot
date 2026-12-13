@@ -317,7 +317,11 @@ const PAL = {
 };
 
 // Accent par défaut des cartes anthracite (les types « rouge / orange… » gardent leur couleur)
-const ANTHRACITE_ACCENT = { accent: '#3b82f6', light: '#93c5fd' };
+const ANTHRACITE_ACCENT = { accent: '#246eff', light: '#bed2ff' };
+
+// Style plat sombre (carte unie, bordure fine, accent bleu). false = ancien style anthracite.
+const FLAT = true;
+const PAL_FLAT = { bg: '#0e0f12', card: '#16171b', border: '#0e0f12', text: '#f4f5f7', muted: '#80848e', dim: '#646872', box: '#0e0f12', line: '#2a2c32', ring: '#4b5563', dark: true };
 
 function drawBlockStyled(ctx, pal, b, x, y, maxW) {
   drawRich(ctx, clean(b.label), x, y + 18, FONT, S.label, { color: pal.muted });
@@ -722,7 +726,7 @@ function generateTileBandCard(spec) {
   let th = (!spec.theme || spec.theme === 'green') ? { ...baseTh, ...ANTHRACITE_ACCENT } : baseTh;
   // spec.custom : couleurs choisies par le serveur (carte de bienvenue / au revoir), toutes facultatives
   const cu = spec.custom || {};
-  let pal = PAL.anthracite;
+  let pal = FLAT ? PAL_FLAT : PAL.anthracite;
   if (cu.accent) th = { ...th, accent: cu.accent };
   if (cu.bg) pal = { ...pal, bg: cu.bg, box: mixHex(cu.bg, '#ffffff', 0.06), line: mixHex(cu.bg, '#ffffff', 0.1), border: mixHex(cu.bg, '#ffffff', 0.12) };
   if (cu.textColor) pal = { ...pal, text: cu.textColor, muted: mixHex(cu.textColor, pal.bg, 0.4), dim: mixHex(cu.textColor, pal.bg, 0.55) };
@@ -749,10 +753,12 @@ function generateTileBandCard(spec) {
     ctx.textBaseline = 'alphabetic';
 
     // Bandeau anthracite (légèrement plus clair que le fond) + fine ligne de séparation
-    ctx.fillStyle = spec.bgImage ? rgba(mixHex(pal.bg, '#ffffff', 0.035), 0.82) : mixHex(pal.bg, '#ffffff', 0.035);
-    ctx.fillRect(0, 0, W, BAND_H);
+    if (!FLAT) {
+      ctx.fillStyle = spec.bgImage ? rgba(mixHex(pal.bg, '#ffffff', 0.035), 0.82) : mixHex(pal.bg, '#ffffff', 0.035);
+      ctx.fillRect(0, 0, W, BAND_H);
+    }
     ctx.fillStyle = pal.line;
-    ctx.fillRect(0, BAND_H - 2, W, 2);
+    ctx.fillRect(FLAT ? px : 0, BAND_H - 2, FLAT ? W - 2 * px : W, FLAT ? 1 : 2);
 
     // Tuile d'icône
     const ty = (BAND_H - TILE_S) / 2;
@@ -801,6 +807,7 @@ function generateTileBandCard(spec) {
         roundRect(ctx, cx, cy, colW, RH - 8, 12);
         ctx.fillStyle = pal.box;
         ctx.fill();
+        if (FLAT) { ctx.lineWidth = 1; ctx.strokeStyle = pal.line; ctx.stroke(); }
         const val = cut(String(b.value ?? ''), spec.valueMax || 40);
         const vSize = fitSize(ctx, val, FONT_BOLD, FS, colW * 0.55, 15);
         let edge = cx + colW - PADI;
@@ -865,6 +872,14 @@ function generateTileBandCard(spec) {
     ctx.restore();
     const dim = Math.max(0, Math.min(90, Number.isFinite(Number(spec.bgDim)) ? Number(spec.bgDim) : 35));
     if (dim) { ctx.fillStyle = `rgba(0,0,0,${dim / 100})`; ctx.fillRect(0, 0, W, H); }
+  }
+  if (FLAT && !spec.bgImage && !cu.bg) {
+    roundRect(ctx, 12, 12, W - 24, H - 24, 24);
+    ctx.fillStyle = pal.card;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = pal.line;
+    ctx.stroke();
   }
   run(ctx);
   if (hasPhoto) {
