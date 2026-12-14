@@ -190,7 +190,7 @@ async function findAuditExecutor(guild, auditType, targetId) {
       type: auditType,
       limit: 5
     });
-    const entry = logs.entries.find(e => !targetId || e.target?.id === targetId || e.targetId === targetId) || logs.entries.first();
+    const entry = logs.entries.find(e => !targetId || e.target?.id === targetId || e.targetId === targetId); // jamais l'auteur d'une autre action
     if (!entry) return null;
     if (Date.now() - entry.createdTimestamp > 10000) return null; // entrée trop ancienne, pas fiable
     return entry.executor;
@@ -201,7 +201,7 @@ async function findAuditExecutor(guild, auditType, targetId) {
 }
 async function recordNukeAction(guild, executor, actionLabel) {
   const cfg = getGuildConfig(guild.id);
-  if (!cfg.anti_nuke_enabled || !executor || executor.bot) return;
+  if (!cfg.anti_nuke_enabled || !executor || executor.id === guild.client.user.id) return; // les autres bots comptent aussi
   if (executor.id === guild.ownerId) return; // ne sanctionne jamais le propriétaire du serveur
   const gid = String(guild.id);
   const now = Date.now();
@@ -215,6 +215,8 @@ async function recordNukeAction(guild, executor, actionLabel) {
   if (list.length < threshold) return;
   guildMap.set(executor.id, []); // reset après sanction
   const member = await guild.members.fetch(executor.id).catch(() => null);
+  // Rôles de confiance : jamais sanctionnés (à donner aux bots légitimes).
+  if ((cfg.security_antinuke?.trusted_roles || []).some(id => member?.roles.cache?.has(id))) return;
   let sanction = 'aucune (permissions insuffisantes ou membre introuvable)';
   if (member) {
     try {

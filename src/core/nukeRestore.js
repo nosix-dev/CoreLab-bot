@@ -11,7 +11,7 @@ const RETENTION_MS = 7 * 24 * 3600 * 1000;
 const MAX_SUPPRIMES = 500;
 const MAX_MEMBRES_ROLE = 2000;
 const CALME_MS = 10000;          // attend la fin de la rafale avant de recréer
-const MAX_AUTO_PAR_HEURE = 2;    // évite une boucle suppression / recréation
+const MAX_AUTO_PAR_HEURE = 10;   // évite une boucle suppression / recréation
 const PAUSE_MS = 350;
 const TYPES = new Set([ChannelType.GuildText, ChannelType.GuildVoice, ChannelType.GuildCategory,
     ChannelType.GuildAnnouncement, ChannelType.GuildStageVoice, ChannelType.GuildForum, ChannelType.GuildMedia]);
@@ -134,7 +134,9 @@ async function auteur(guild, type, targetId) {
 }
 
 function deConfiance(guild, userId) {
-    if (userId === guild.ownerId || userId === guild.client.user.id) return true;
+    if (userId === guild.client.user.id) return true;
+    // Propriétaire : restauré comme les autres, sauf si l'option est coupée.
+    if (userId === guild.ownerId) return obtenirConfigGuilde(guild.id).nuke_restore_owner === false;
     const trusted = obtenirConfigGuilde(guild.id).security_antinuke?.trusted_roles || [];
     return trusted.some(id => guild.members.cache.get(userId)?.roles.cache.has(id));
 }

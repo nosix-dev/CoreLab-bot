@@ -557,6 +557,7 @@ const MODULES = [
     fields: [
       B('nuke_restore_enabled', 'Activer la restauration', false, { hint: 'Seules les suppressions faites après l’activation peuvent être restaurées. Les messages ne sont pas récupérables.' }),
       B('nuke_restore_auto', 'Restaurer automatiquement lors d’un nuke', true, { dep: 'nuke_restore_enabled', hint: 'Se déclenche avec le seuil et la fenêtre de l’Anti-nuke.' }),
+      B('nuke_restore_owner', 'Restaurer aussi les suppressions du propriétaire', true, { dep: 'nuke_restore_enabled', hint: 'Désactive-la avant de faire un grand ménage toi-même.' }),
       B('nuke_restore_members', 'Rendre les rôles recréés à leurs membres', true, { dep: 'nuke_restore_enabled' })
     ]
   },
