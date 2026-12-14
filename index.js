@@ -1381,6 +1381,7 @@ registerXpHandler(client);
 require('./src/commands/economy').registerEconomyHandler(client);
 registerDiamantHandler(client);
 registerProtectionHandlers(client);
+require('./src/core/nukeRestore').register(client);
 require('./src/commands/quests').registerQuests(client);
 require('./src/commands/roleMenu').registerRoleMenus(client);
 require('./src/commands/rankup').registerRankup(client);
