@@ -11,6 +11,9 @@
 // Redéployer sans toucher à update.json = aucun message.
 // Modifier update.json + commit + déployer = nouveau message.
 //
+// L'annonce est aussi copiée dans le salon « 🛡️・logs-protection » de chaque serveur
+// (salon créé à l'arrivée du bot) : sans @everyone, et une seule fois par version.
+//
 // Anti-doublon : une empreinte du fichier est cachée dans le message envoyé
 // (lien invisible dans le pied du message) ; au démarrage le bot la cherche dans les derniers
 // messages du salon, donc ça marche même si l'hébergeur efface les fichiers locaux.
@@ -29,7 +32,8 @@ const {
   AttachmentBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
-  MessageFlags
+  MessageFlags,
+  ChannelType
 } = require('discord.js');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
@@ -45,6 +49,7 @@ const NOM_ETAT = 'update_state.json';
 const HISTORY_PAGE = 100;      // messages récupérés par requête (max Discord)
 const HISTORY_PAGES = 5;       // 5 × 100 = 500 derniers messages du salon vérifiés (anti-doublon)
 const MAX_CHARS = 3500;        // Discord : 4000 caractères de texte max par message (Components V2)
+const DELAI_ENTRE_SERVEURS_MS = 1200; // pause entre deux serveurs (limites Discord)
 
 function readJson(file) {
   try {
@@ -55,16 +60,25 @@ function readJson(file) {
   }
 }
 
-function lastSentHash() {
-  return String(kv.lireJson(NOM_ETAT, null)?.hash ?? '');
+// État : { hash, version, sentAt } pour le salon officiel, { logs: { idServeur: version } } pour les serveurs.
+function lireEtat() {
+  return kv.lireJson(NOM_ETAT, null) || {};
 }
 
-function saveSentHash(hash, version) {
+function ecrireEtat(patch) {
   try {
-    kv.ecrireJson(NOM_ETAT, { hash, version, sentAt: new Date().toISOString() });
+    kv.ecrireJson(NOM_ETAT, { ...lireEtat(), ...patch });
   } catch (e) {
     console.error('[Update] Sauvegarde de l\'état impossible :', e.message);
   }
+}
+
+function lastSentHash() {
+  return String(lireEtat().hash ?? '');
+}
+
+function saveSentHash(hash, version) {
+  ecrireEtat({ hash, version, sentAt: new Date().toISOString() });
 }
 
 /** Empreinte du contenu de update.json (indépendante des espaces / retours à la ligne). */
@@ -335,16 +349,8 @@ async function alreadyPosted(channel, botId, hash, version) {
   return false;
 }
 
-async function notifyUpdate(client) {
-  const data = readJson(UPDATE_FILE);
-  if (!data) return;
-
-  const version = data.version !== undefined ? String(data.version).trim() : '';
-  const channelId = String(data.channelId || process.env.UPDATE_CHANNEL_ID || '').trim();
-  if (!version) return console.warn('[Update] update.json : champ "version" manquant, rien envoyé.');
-  if (!channelId) return console.warn('[Update] update.json : champ "channelId" manquant, rien envoyé.');
-  if (channelId === 'ID_DU_SALON_ICI') return console.warn('[Update] update.json : remplace "ID_DU_SALON_ICI" par l\'ID de ton salon.');
-
+/** Annonce dans le salon officiel (`channelId` de update.json). */
+async function annoncerSalonOfficiel(client, data, version, channelId) {
   const hash = hashOf(data);
   if (lastSentHash() === hash) return; // update.json inchangé depuis la dernière annonce
 
@@ -361,13 +367,77 @@ async function notifyUpdate(client) {
   }
 
   try {
-    await require('../core/updateBanner').prechargerEmojis(); // icône de la carte (rendu synchrone)
     for (const msg of buildMessages({ ...data, version }, client, hash)) await channel.send(msg);
     saveSentHash(hash, version);
     console.log(`[Update] Annonce de la version ${version} envoyée dans #${channel.name ?? channelId}.`);
   } catch (e) {
     console.error('[Update] Envoi impossible :', e.message);
   }
+}
+
+/** Salon « 🛡️・logs-protection » du serveur : celui créé à l'arrivée du bot (même renommé), sinon recherche par nom. */
+function salonLogsProtection(guild) {
+  const { getGuildConfig } = require('../core/config');
+  const { LOG_CHANNEL_NAME } = require('./protectionSetup');
+  const id = getGuildConfig(guild.id).protection_setup_channel_id;
+  const channel = (id && guild.channels.cache.get(String(id)))
+    || guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === LOG_CHANNEL_NAME);
+  return channel?.isTextBased?.() && channel.send ? channel : null;
+}
+
+/**
+ * Copie de l'annonce dans le salon de logs de protection de chaque serveur.
+ * Jamais de @everyone, et une seule fois par version et par serveur
+ * (corriger une faute dans update.json sans changer la version ne renvoie rien aux serveurs).
+ */
+async function annoncerLogsProtection(client, data, version, salonOfficielId) {
+  const marqueur = `v${version}-logs`; // marqueur caché anti-doublon, retrouvé même si l'état local est perdu
+  const faits = { ...(lireEtat().logs || {}) };
+  let messages = null; // construits une seule fois (bannière comprise), puis réutilisés
+  let envoyes = 0;
+  let echecs = 0;
+
+  for (const guild of [...client.guilds.cache.values()]) {
+    if (faits[guild.id] === version) continue;
+    try {
+      const channel = salonLogsProtection(guild);
+      if (!channel || channel.id === salonOfficielId) continue;
+
+      const posted = await alreadyPosted(channel, client.user.id, marqueur, version);
+      if (posted === null) { echecs++; continue; }
+      if (!posted) {
+        messages ??= buildMessages({ ...data, version, mention: false }, client, marqueur);
+        for (const msg of messages) await channel.send(msg);
+        envoyes++;
+        await new Promise(resolve => setTimeout(resolve, DELAI_ENTRE_SERVEURS_MS));
+      }
+      faits[guild.id] = version;
+      ecrireEtat({ logs: faits });
+    } catch (e) {
+      // Un serveur en échec (permissions retirées…) ne bloque pas les autres
+      echecs++;
+      console.warn(`[Update] Logs de protection de ${guild.name} : envoi impossible (${e.message}).`);
+    }
+  }
+
+  if (envoyes || echecs) {
+    console.log(`[Update] Version ${version} → logs de protection : ${envoyes} serveur(s) servi(s), ${echecs} échec(s).`);
+  }
+}
+
+async function notifyUpdate(client) {
+  const data = readJson(UPDATE_FILE);
+  if (!data) return;
+
+  const version = data.version !== undefined ? String(data.version).trim() : '';
+  const channelId = String(data.channelId || process.env.UPDATE_CHANNEL_ID || '').trim();
+  if (!version) return console.warn('[Update] update.json : champ "version" manquant, rien envoyé.');
+  if (!channelId) return console.warn('[Update] update.json : champ "channelId" manquant, rien envoyé.');
+  if (channelId === 'ID_DU_SALON_ICI') return console.warn('[Update] update.json : remplace "ID_DU_SALON_ICI" par l\'ID de ton salon.');
+
+  await require('../core/updateBanner').prechargerEmojis().catch(() => { }); // icône de la carte (rendu synchrone)
+  await annoncerSalonOfficiel(client, data, version, channelId);
+  await annoncerLogsProtection(client, data, version, channelId);
 }
 
 module.exports = { notifyUpdate };
