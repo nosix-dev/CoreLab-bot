@@ -131,50 +131,25 @@ function cardModule(kind) {
   const SL = (key, label, options, x) => S(k + key, label, 'defaut', options, { ...P, delValue: 'defaut', ...x });
   const ON = (key, label, min, max, hint, x) => ({ key: k + key, label, type: 'optnumber', min, max, def: '', hint, ...P, ...x });
   const fields = [
-    TX('title', 'Titre (petit texte du haut)', 40, `${HID} Défaut : ${bye ? 'AU REVOIR' : 'BIENVENUE'}.`, { section: 'Textes' }),
-    TX('subtitle', 'Sous-titre', 120, `${VARS} Vide = texte par défaut.`),
-    TX('pillMember', 'Pastille « numéro de membre »', 24, `${HID} Défaut : ${bye ? 'MEMBRES RESTANTS' : 'MEMBRE N°'}.`),
-    TX('pillCreated', 'Pastille « compte créé »', 24, `${HID} Défaut : COMPTE CRÉÉ.`)
-  ];
-  fields.push(
-    TX('pillAge', 'Pastille « âge du compte »', 24, `${HID} Défaut : Âge du compte.`),
-    TX('pillJoined', 'Pastille « arrivé le »', 24, `${HID} Défaut : ${bye ? 'Était arrivé le' : 'Arrivé le'}.`),
-    ...(bye ? [TX('pillStay', 'Pastille « resté sur le serveur »', 24, `${HID} Défaut : Resté sur le serveur.`)] : []),
-    TX('pillBots', 'Pastille « humains / bots »', 24, `${HID} Défaut : Humains / Bots.`)
-  );
-  fields.push(
-    TX('customPillLabel', 'Pastille libre : titre', 24, '« - » = masquer le titre.', { section: 'Pastille libre & pied de carte' }),
-    TX('customPillValue', 'Pastille libre : texte', 40, 'Vide = pas de pastille. Variables autorisées.'),
-    TX('footer', 'Pied de carte (petit texte en bas)', 100, 'Vide = aucun. Variables autorisées.'),
+    TX('title', 'Titre de la carte', 40, `${HID} Défaut : ${bye ? 'AU REVOIR' : 'BIENVENUE'}.`, { section: 'Texte' }),
 
-    SL('style', 'Style', O(['clair', 'Clair'], ['sombre', 'Sombre']), { section: 'Style & couleurs', def: 'clair', delValue: 'clair' }),
-    HX('accent', 'Couleur d’accent', { hint: 'Halo du fond en style sombre. Désactivé = défaut.' }),
-    HX('bg', 'Couleur de fond', { hint: 'Remplace le dégradé. Désactivé = défaut.' }),
-    HX('textColor', 'Couleur du texte'),
-    HX('nameColor', 'Couleur du pseudo', { section: 'Couleurs détaillées' }),
-    HX('titleColor', 'Couleur du titre'),
-    HX('subColor', 'Couleur du sous-titre'),
-    HX('pillBg', 'Fond des pastilles', { hint: 'Fond du cadre du sous-titre (et des pastilles avec une image de fond). Désactivé = défaut.' }),
-    HX('ringColor', 'Contour de l’icône (et de l’avatar)'),
+    HX('accent', 'Couleur d’accent', { section: 'Couleurs', hint: 'Barre à gauche, trait sous le titre, halo et contour de l’avatar. Désactivé = orange CoreLab.' }),
+    HX('bg', 'Couleur de fond', { hint: 'Fond de la carte. Désactivé = anthracite par défaut.' }),
+    HX('titleColor', 'Couleur du titre', { hint: 'Désactivé = blanc.' }),
+    HX('ringColor', 'Contour de l’avatar', { hint: 'Désactivé = même couleur que l’accent.' }),
 
-    B(k + 'hideAvatar', 'Masquer l’avatar du membre', false, { premium: true, delWhen: false, section: 'Avatar' }),
+    B(k + 'hideAvatar', 'Masquer l’avatar du membre', false, { premium: true, delWhen: false, section: 'Avatar (à droite)' }),
     SL('avatarShape', 'Forme', O(['defaut', 'Rond'], ['arrondi', 'Carré arrondi'], ['carre', 'Carré'])),
-    SL('avatarSize', 'Taille', O(['petit', 'Petit'], ['defaut', 'Normal'], ['grand', 'Grand'])),
-    SL('avatarPos', 'Position', O(['defaut', 'À gauche'], ['droite', 'À droite'])),
     B(k + 'avatarRing', 'Afficher le contour de l’avatar', true, { premium: true, delWhen: true }),
 
-    SL('height', 'Hauteur de la carte', O(['compacte', 'Compacte'], ['defaut', 'Normale'], ['haute', 'Haute']), { section: 'Mise en page' }),
-    SL('radius', 'Arrondi des coins', O(['carre', 'Carrés'], ['leger', 'Légèrement arrondis'], ['defaut', 'Normaux'], ['rond', 'Très arrondis'])),
-    SL('nameSize', 'Taille du pseudo', O(['petit', 'Petit'], ['moyen', 'Moyen'], ['defaut', 'Grand'], ['enorme', 'Énorme'])),
-    SL('dateFormat', 'Format des dates', O(['defaut', '12/01/2026'], ['texte', '12 janv. 2026'])),
+    B(k + 'watermark', 'Afficher le logo CoreLab en filigrane', true, { premium: true, delWhen: true, section: 'Logo en filigrane' }),
+    ON('watermarkOpacity', 'Visibilité du logo (0-40)', 0, 40, '0 = invisible, 40 = bien visible. Vide = défaut (10).'),
 
-    ON('bgDim', 'Assombrissement de l’image de fond (0-90)', 0, 90, 'Pour que le texte reste lisible. Vide = défaut.', { section: 'Image de fond' }),
-    ON('bgBlur', 'Flou de l’image de fond (0-30)', 0, 30, '0 = net. Vide = défaut.'),
-    ON('panelOpacity', 'Opacité du panneau (0-100)', 0, 100, '0 = transparent, 100 = opaque. Vide = défaut.')
-  );
+    ON('bgDim', 'Assombrissement de l’image de fond (0-90)', 0, 90, 'Pour que le texte reste lisible. Vide = défaut (55).', { section: 'Image de fond' })
+  ];
   return {
     id: `${kind}card`, name: bye ? '🎨 Carte d’au revoir' : '🎨 Carte de bienvenue', group: 'Membres', toggle: null, preview: kind,
-    desc: `Apparence de l’image envoyée ${bye ? 'quand un membre part' : 'quand un membre arrive'} (personnalisation Premium). Les textes, pastilles, pied de carte et couleurs s’appliquent directement. L’avatar, la mise en page et les réglages du fond ne s’activent qu’avec une image de fond.`,
+    desc: `Apparence de l’image envoyée ${bye ? 'quand un membre part' : 'quand un membre arrive'} (personnalisation Premium) : un titre et l’avatar du membre à droite, sur fond sombre avec le logo en filigrane. Tous les réglages s’appliquent directement ; l’image de fond se choisit plus bas sur cette page.`,
     fields
   };
 }

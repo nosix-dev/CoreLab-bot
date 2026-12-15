@@ -272,6 +272,90 @@ function applyCardPlaceholders(text, o) {
     .replace(/\{(?:server\.member_count|nombre_membres)\}/g, Number.isFinite(o.memberCount) ? String(o.memberCount) : '');
 }
 
+// ── Polices du rendu minimaliste (Inter, fournie dans src/assets) ──
+let MIN_FONT = FONT_BOLD;
+try {
+  const inter = path.join(__dirname, '..', 'assets', 'Inter-ExtraBold.otf');
+  if (fs.existsSync(inter)) { GlobalFonts.registerFromPath(inter, 'WelcomeMinimalBold'); MIN_FONT = 'WelcomeMinimalBold'; }
+} catch { /* police par défaut */ }
+
+/**
+ * Carte « pro » : fond sombre uni, titre en majuscules à gauche, avatar à droite. Rien d'autre.
+ * Réglages encore pris en compte : title (« - » = masquer), accent, bg, titleColor, ringColor,
+ * hideAvatar, avatarShape, image de fond du serveur (bgDim / bgBlur).
+ */
+async function renderMinimalCard(o, kind, card) {
+  const MW = 1000; const MH = 280; const R = 30;
+  const accent = validHex(card.accent) || '#e8510d';
+  const bgHex = validHex(card.bg) || '#121316';
+  const titleCol = validHex(card.titleColor) || validHex(card.textColor) || '#ffffff';
+  const ringCol = validHex(card.ringColor) || accent;
+  const txt = t => (typeof t === 'string' && t.trim() && t.trim() !== '-' ? applyCardPlaceholders(t.trim(), o) : null);
+  const titleHidden = typeof card.title === 'string' && card.title.trim() === '-';
+  const title = (txt(card.title) || (kind === 'goodbye' ? 'AU REVOIR' : 'BIENVENUE')).toUpperCase();
+
+  const canvas = createCanvas(MW, MH);
+  const ctx = canvas.getContext('2d');
+
+  // fond (image du serveur facultative, sinon aplat sombre avec un léger dégradé)
+  rrPath(ctx, 0, 0, MW, MH, R); ctx.clip();
+  const g = ctx.createLinearGradient(0, 0, MW, MH);
+  g.addColorStop(0, shade(bgHex, 0.06)); g.addColorStop(1, shade(bgHex, -0.35));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, MW, MH);
+  const bgFile = findCardBackground(o.guildId, kind);
+  const bgImg = bgFile ? await loadImage(bgFile.filePath).catch(() => null) : null;
+  if (bgImg) {
+    drawCover(ctx, bgImg, 0, 0, MW, MH);
+    const dim = Number.isFinite(Number(card.bgDim)) && card.bgDim !== undefined && card.bgDim !== '' ? Number(card.bgDim) : 55;
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(0.9, dim / 100)})`; ctx.fillRect(0, 0, MW, MH);
+  }
+  // logo CoreLab en filigrane discret (teinté à la couleur d'accent, très transparent)
+  try {
+    const wm = await loadImage(path.join(__dirname, '..', 'assets', 'logo-watermark.png'));
+    const t = createCanvas(wm.width, wm.height); const tc = t.getContext('2d');
+    tc.drawImage(wm, 0, 0); tc.globalCompositeOperation = 'source-in'; tc.fillStyle = accent; tc.fillRect(0, 0, wm.width, wm.height);
+    const wh = MH * 1.45; const ww = wh * wm.width / wm.height;
+    ctx.save(); ctx.globalAlpha = 0.10; ctx.drawImage(t, MW - ww * 0.78, (MH - wh) / 2, ww, wh); ctx.restore();
+  } catch { /* filigrane absent : on l'ignore */ }
+  // fine lueur d'accent derrière l'avatar
+  const showAvatar = !card.hideAvatar;
+  const AR = 92; const acx = MW - 70 - AR; const acy = MH / 2;
+  if (showAvatar) {
+    const glow = ctx.createRadialGradient(acx, acy, AR * 0.6, acx, acy, AR * 2.6);
+    glow.addColorStop(0, hexToRgba(accent, 0.28)); glow.addColorStop(1, hexToRgba(accent, 0));
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, MW, MH);
+  }
+  // barre d'accent à gauche
+  ctx.fillStyle = accent; ctx.fillRect(0, 0, 8, MH);
+
+  // titre
+  const tx = 72;
+  const maxW = (showAvatar ? acx - AR - 50 : MW - 72) - tx;
+  if (!titleHidden) {
+    const draw = (size, spacing, doDraw) => {
+      ctx.font = `${size}px ${MIN_FONT}`;
+      let x = tx;
+      for (const ch of [...title]) { if (doDraw) ctx.fillText(ch, x, acy + size * 0.2); x += ctx.measureText(ch).width + spacing; }
+      return x - tx - spacing;
+    };
+    let size = 76;
+    while (size > 30 && draw(size, size * 0.06, false) > maxW) size -= 2;
+    ctx.fillStyle = titleCol; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    draw(size, size * 0.06, true);
+    // petit trait d'accent sous le titre
+    ctx.fillStyle = accent; rrPath(ctx, tx, acy + size * 0.2 + 26, 64, 5, 2.5); ctx.fill();
+  }
+
+  // avatar à droite
+  if (showAvatar) {
+    const img = await loadRemote(o.avatarUrl).catch(() => null);
+    const shape = card.avatarShape === 'carre' || card.avatarShape === 'arrondi' ? card.avatarShape : undefined;
+    drawAvatarShaped(ctx, img, acx, acy, AR, { light: false }, { shape, ring: card.avatarRing !== false, ringHex: ringCol });
+  }
+
+  return canvas.toBuffer('image/png');
+}
+
 async function renderWelcomeCard(o) {
   const card = o.card || {};
   const H = ({ compacte: 380, haute: 500 })[card.height] || 440;
@@ -283,53 +367,10 @@ async function renderWelcomeCard(o) {
   const kind = o.kind === 'goodbye' ? 'goodbye' : 'welcome';
   // Style unifié (tuile + bandeau) pour les cartes non personnalisées ; une carte personnalisée
   // (couleur, style, fond…) garde son rendu sur mesure (option payante « Personnalisation »).
+  // Rendu « pro » minimaliste : uniquement le titre (BIENVENUE / AU REVOIR) et l'avatar à droite.
+  // (Les anciennes pastilles — numéro de membre, dates, âge du compte, humains/bots… — ne sont plus dessinées.)
   const ccw = require('./compactCard');
-  const PLAIN_KEYS = new Set(['title', 'subtitle', 'pillMember', 'pillCreated', 'pillJoined', 'hideAvatar']);
-  // Anthracite partout : seule une image de fond choisie par le serveur garde le rendu sur mesure
-  // L'image de fond ne change plus le look : la carte reste la même, l'image passe derrière.
-  if (ccw.isCompact(o.guildId)) {
-    const bgFileC = findCardBackground(o.guildId, kind);
-    const bgImage = bgFileC ? await loadImage(bgFileC.filePath).catch(() => null) : null;
-    const avatarPhoto = card.hideAvatar ? null : await loadRemote(o.avatarUrl).catch(() => null); // avatar du membre qui arrive / part
-    const txt = t => (typeof t === 'string' && t.trim() && t.trim() !== '-' ? applyCardPlaceholders(t.trim(), o) : null);
-    const isHidden = t => typeof t === 'string' && t.trim() === '-';
-    const day = ts => new Date(ts).toLocaleDateString('fr-FR', card.dateFormat === 'texte'
-      ? { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', year: 'numeric' }
-      : { timeZone: 'Europe/Paris' });
-    const blocks = [];
-    if (Number.isFinite(o.memberCount) && !isHidden(card.pillMember)) blocks.push({ label: txt(card.pillMember) || (kind === 'goodbye' ? 'Membres restants' : 'Membre n°'), value: String(o.memberCount) });
-    if (o.createdTs && !isHidden(card.pillCreated)) blocks.push({ label: txt(card.pillCreated) || 'Compte créé', value: day(o.createdTs) });
-    const accAge = o.createdTs ? fmtAge(o.createdTs) : null;
-    if (accAge && !isHidden(card.pillAge)) blocks.push({ label: txt(card.pillAge) || 'Âge du compte', value: accAge });
-    if (o.joinedTs && !isHidden(card.pillJoined)) blocks.push({ label: txt(card.pillJoined) || (kind === 'goodbye' ? 'Était arrivé le' : 'Arrivé le'), value: day(o.joinedTs) });
-    if (kind === 'goodbye' && o.joinedTs && !isHidden(card.pillStay)) {
-      const stay = fmtAge(o.joinedTs);
-      if (stay) blocks.push({ label: txt(card.pillStay) || 'Resté sur le serveur', value: stay });
-    }
-    if (Number.isFinite(o.humanCount) && Number.isFinite(o.botCount) && !isHidden(card.pillBots)) {
-      blocks.push({ label: txt(card.pillBots) || 'Humains / Bots', value: `${o.humanCount.toLocaleString('fr-FR')} / ${o.botCount.toLocaleString('fr-FR')}` });
-    }
-    // pastille libre (texte au choix)
-    const extra = txt(card.customPillValue);
-    if (extra) blocks.push({ label: isHidden(card.customPillLabel) ? '' : (txt(card.customPillLabel) || ''), value: extra });
-    const heading = txt(card.title) || (kind === 'goodbye' ? 'AU REVOIR' : 'BIENVENUE');
-    const footerText = isHidden(card.footer) ? undefined : (txt(card.footer) || (o.serverName ? String(o.serverName) : undefined));
-    const custom = {};
-    for (const k of ['accent', 'bg', 'textColor', 'titleColor', 'nameColor', 'subColor', 'pillBg', 'ringColor']) {
-      const v = validHex(card[k]); if (v) custom[k] = v;
-    }
-    return ccw.renderCompact({
-      guildId: o.guildId, theme: kind === 'goodbye' ? 'orange' : 'green',
-      title: `${kind === 'goodbye' ? '👋' : '🎉'} ${heading}`,
-      sub: String(o.username || 'Membre'),
-      blocks,
-      quotes: (txt(card.subtitle) || (o.subtitle && applyCardPlaceholders(o.subtitle, o))) ? [{ label: '', text: txt(card.subtitle) || applyCardPlaceholders(o.subtitle, o), maxLines: 3 }] : [],
-      footerLeft: footerText,
-      custom,
-      ...(avatarPhoto ? { photo: avatarPhoto } : {}),
-      ...(bgImage ? { bgImage, bgDim: Number.isFinite(Number(card.bgDim)) && card.bgDim !== undefined && card.bgDim !== '' ? Number(card.bgDim) : 35, bgBlur: Number(card.bgBlur) || 0 } : {})
-    });
-  }
+  if (ccw.isCompact(o.guildId)) return renderMinimalCard(o, kind, card);
   const baseTheme = getTheme(o.guildId);
   const accent = validHex(card.accent);
   const theme = {
