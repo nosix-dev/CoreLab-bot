@@ -1121,24 +1121,31 @@ client.on('messageCreate', async message => {
       new ButtonBuilder().setCustomId('panel_stats').setLabel('Statistiques').setEmoji('📊').setStyle(active === 'stats' ? ButtonStyle.Primary : ButtonStyle.Secondary).setDisabled(active === 'stats'),
       new ButtonBuilder().setLabel('Liens').setEmoji('🔗').setStyle(ButtonStyle.Link).setURL(require('./src/core/supportJoin').lienInvitationBot(client.user.id))
     );
-    // Animation « analyse en cours » : le message est modifié étape par étape (1 édition / s, sous la
-    // limite de Discord), puis se transforme en panneau de contrôle sans laisser de doublon.
-    const ETAPES_ANALYSE = ['Analyse du serveur', 'Mesure de la latence', 'Chargement des modules', 'Finalisation'];
-    const POURCENTS_ANALYSE = [15, 45, 75, 100];
-    const barreAnalyse = pct => '█'.repeat(Math.round(pct / 10)) + '░'.repeat(10 - Math.round(pct / 10));
+    // Animation de chargement (≈ 2 s) : checklist + barre ▰▱ + spinner, modifiée 3 fois (0,6 s d'écart,
+    // sous la limite de Discord), puis le message se transforme en panneau sans laisser de doublon.
+    const ETAPES = ['Analyse du serveur', 'Mesure de la latence', 'Chargement des modules'];
+    const PCT = [25, 60, 92];
+    const SPIN = ['⠋', '⠹', '⠼'];
+    const barre = pct => { const n = Math.round(pct / 100 * 12); return '▰'.repeat(n) + '▱'.repeat(12 - n); };
     const attendre = ms => new Promise(r => setTimeout(r, ms));
-    const buildLoading = i => baseEmbed()
-      .setDescription(
-        `### ┃ Initialisation du panneau\n> *CoreLab analyse son environnement…*\n` +
-        ansi(`${c('2;33', '◈ ANALYSE EN COURS')}\n${c('2;36', barreAnalyse(POURCENTS_ANALYSE[i]))} ${c('2;35', POURCENTS_ANALYSE[i] + '%')}\n${c('2;30', ETAPES_ANALYSE[i] + '...')}`)
-      )
-      .setFooter({ text: `${client.user.username} • Panneau principal`, iconURL: avatar });
+    const buildLoading = i => {
+      const lignes = ETAPES.map((nom, k) =>
+        k < i ? `${c('2;32', '✔')} ${c('2;37', nom)}`
+          : k === i ? `${c('2;36', SPIN[i])} ${c('1;37', nom + '…')}`
+            : `${c('2;30', '·')} ${c('2;30', nom)}`);
+      return baseEmbed()
+        .setDescription(
+          `### ┃ Démarrage du panneau\n` +
+          ansi(`${c('2;33', '◈ CORELAB')}\n${lignes.join('\n')}\n\n${c('2;33', barre(PCT[i]))} ${c('2;35', PCT[i] + '%')}`)
+        )
+        .setFooter({ text: `${client.user.username} • Panneau principal`, iconURL: avatar });
+    };
     let sent = await message.channel.send({ embeds: [buildLoading(0)] });
-    for (let i = 1; i < ETAPES_ANALYSE.length; i++) {
-      await attendre(1000);
+    for (let i = 1; i < ETAPES.length; i++) {
+      await attendre(600);
       await sent.edit({ embeds: [buildLoading(i)] }).catch(() => { });
     }
-    await attendre(1000);
+    await attendre(600);
     const panneauFinal = { embeds: [buildHome()], components: [buildRow('home')] };
     // Si le message d'animation a disparu entre-temps, on renvoie simplement le panneau
     sent = await sent.edit(panneauFinal).catch(() => message.channel.send(panneauFinal));
