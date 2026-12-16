@@ -1,6 +1,27 @@
 {
   "entries": [
     {
+      "version": "5.5.45",
+      "date": "2026-12-16",
+      "title": "🔥 CoreLab — Flamme",
+      "intro": "La Flamme remplace la mascotte Diamant. Les anciennes mascottes sont converties automatiquement.",
+      "sections": [
+        {
+          "title": "🔥 Jeu Flamme",
+          "items": [
+            {
+              "type": "add",
+              "text": "**/flamme voir** : allume ta flamme, qui grandit sur cinq stades : Étincelle, Flammèche, Flamme, Brasier et Nova."
+            },
+            {
+              "type": "add",
+              "text": "Bûches, humeur, daily avec série, coffre, quêtes, boutique, expéditions, voies, duels et classements."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "5.5.39",
       "date": "2026-11-19",
       "title": "💎 CoreLab — Mascotte Diamant",

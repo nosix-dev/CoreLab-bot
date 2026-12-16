@@ -64,7 +64,8 @@ const constantes = {
         EMBEDS_PERSONNALISES: 'custom_embeds.json',
         ECONOMIE: 'economy.json',
         COMPTAGE: 'counting.json',
-        DIAMANTS: 'diamants.json',
+        DIAMANTS: 'diamants.json', // lu une seule fois pour la conversion
+        FLAMMES: 'flammes.json',
     },
     COMMANDES_PUBLIQUES: new Set([
         'anniversaire', 'invite', 'aide', 'rank', 'leaderboard',

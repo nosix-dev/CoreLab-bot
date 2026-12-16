@@ -222,15 +222,15 @@ function obtenirConfigGuilde(idGuilde) {
     if (config.ia_mention_enabled === undefined) config.ia_mention_enabled = true;
     if (config.ia_category_id === undefined) config.ia_category_id = null;
     if (config.ia_channel_id === undefined) config.ia_channel_id = null;
-    if (config.diamant_gains_enabled === undefined) config.diamant_gains_enabled = true;
-    if (config.diamant_announcement_channel_id === undefined) config.diamant_announcement_channel_id = null;
-    if (config.diamant_excluded_channels === undefined) config.diamant_excluded_channels = [];
-    if (config.diamant_message_gems === undefined) config.diamant_message_gems = 2;
-    if (config.diamant_message_cooldown_ms === undefined) config.diamant_message_cooldown_ms = 60 * 1000;
-    if (config.diamant_message_daily_cap === undefined) config.diamant_message_daily_cap = 40;
-    if (config.diamant_voice_gems === undefined) config.diamant_voice_gems = 5;
-    if (config.diamant_voice_interval_ms === undefined) config.diamant_voice_interval_ms = 5 * 60 * 1000;
-    if (config.diamant_voice_daily_cap === undefined) config.diamant_voice_daily_cap = 50;
+    // Flamme (reprend les anciens réglages Diamant s'ils existent)
+    const flamme = { gains_enabled: ['gains_enabled', true], announcement_channel_id: ['announcement_channel_id', null], excluded_channels: ['excluded_channels', []],
+        message_coins: ['message_gems', 2], message_cooldown_ms: ['message_cooldown_ms', 60 * 1000], message_daily_cap: ['message_daily_cap', 40],
+        voice_coins: ['voice_gems', 5], voice_interval_ms: ['voice_interval_ms', 5 * 60 * 1000], voice_daily_cap: ['voice_daily_cap', 50],
+        sparks_enabled: [null, false], duels_enabled: [null, true] };
+    for (const [cle, [ancienne, defaut]] of Object.entries(flamme)) {
+        if (config[`flamme_${cle}`] === undefined) config[`flamme_${cle}`] = config[`diamant_${ancienne}`] ?? defaut;
+        if (ancienne) delete config[`diamant_${ancienne}`];
+    }
     if (config.ia_message_id === undefined) config.ia_message_id = null;
     if (config.ia_tickets === undefined) config.ia_tickets = {};
     if (config.anti_bot_enabled === undefined) config.anti_bot_enabled = false;

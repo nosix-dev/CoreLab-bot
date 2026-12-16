@@ -73,7 +73,7 @@ const {
 const {
   generateXpLeaderboardImage
 } = require('../handlers/xpLeaderboardImage');
-const { getDiamant, getStage } = require('../core/diamant');
+const flamme = require('../core/flamme');
 const {
   generateGiveawayImage,
   generateGiveawayResultImage,
@@ -358,28 +358,15 @@ const allDefinedCommands = [makeCommand('premium', 'Découvrez les avantages de 
   const userId = String(interaction.user.id);
   const xp = Number(store.xpData?.[guildId]?.[userId] || 0);
   const level = getLevelFromXp(xp);
-  const diamant = getDiamant(userId);
+  const f = flamme.get(userId);
   const embed = new EmbedBuilder()
-    .setTitle('📊 Niveau & Mascotte')
+    .setTitle('📊 Niveau & Flamme')
     .setDescription(`Niveau **${level.level}** · **${xp.toLocaleString('fr-FR')} XP**`)
     .setColor(0xE8510D);
   const sup = require('../core/supporter').info(userId);
   if (sup) embed.addFields({ name: 'Badge', value: `${sup.label} · **${sup.votes}** votes · +10 % d'XP`, inline: false });
-  if (diamant) {
-    const stage = getStage(diamant);
-    embed.addFields(
-      { name: '💎 Mascotte', value: `**${diamant.name}** · ${diamant.temperament}`, inline: true },
-      { name: 'Stade', value: stage.nom, inline: true },
-      { name: 'Humeur', value: `${diamant.mood}/100`, inline: true },
-    ).setThumbnail(`attachment://diamant-stage-${stage.niveau}.svg`);
-  } else {
-    embed.addFields({ name: '💎 Mascotte', value: 'Aucune mascotte. Utilise `/diamant mascotte creer`.', inline: false });
-  }
+  embed.addFields({ name: '🔥 Flamme', value: f ? `**${f.nom}** · ${flamme.stadeDe(f).nom} · niv. ${flamme.niveauDe(f.xp)} · humeur ${f.humeur}/100` : 'Aucune flamme. Utilise `/flamme voir`.', inline: false });
   const payload = toCV2Payload({ embeds: [embed], flags: MessageFlags.Ephemeral });
-  if (diamant) {
-    const stage = getStage(diamant);
-    payload.files = [new AttachmentBuilder(path.join(__dirname, '..', '..', stage.svg), { name: `diamant-stage-${stage.niveau}.svg` })];
-  }
   await interaction.reply(payload);
 }), makeCommand('classement', 'Classement XP du serveur', null, async interaction => {
   await interaction.deferReply();

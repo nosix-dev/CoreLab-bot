@@ -109,7 +109,7 @@ const stockage = {
     embedsPersonnalises: chargerDonnees(FICHIERS.EMBEDS_PERSONNALISES, {}),
     donneesEconomie: chargerDonnees(FICHIERS.ECONOMIE, {}),
     comptage: chargerDonnees(FICHIERS.COMPTAGE, {}),
-    diamants: chargerDonnees(FICHIERS.DIAMANTS, {}),
+    flammes: chargerDonnees(FICHIERS.FLAMMES, {}),
 };
 
 // ────────────────────────────────────────────────
@@ -146,7 +146,6 @@ stockage.scheduled = stockage.planifies;
 stockage.partnerships = stockage.partenariats;
 stockage.broadcastButtons = stockage.boutonsDiffusion;
 stockage.economyData = stockage.donneesEconomie;
-stockage.diamants = stockage.diamants;
 
 function persister(cle) {
     const correspondance = {
@@ -197,7 +196,7 @@ function persister(cle) {
         embedsPersonnalises: FICHIERS.EMBEDS_PERSONNALISES,
         donneesEconomie: FICHIERS.ECONOMIE,
         comptage: FICHIERS.COMPTAGE,
-        diamants: FICHIERS.DIAMANTS,
+        flammes: FICHIERS.FLAMMES,
 
         // alias anglais (mêmes fichiers, clés différentes)
         config: FICHIERS.CONFIGURATION,
@@ -229,7 +228,6 @@ function persister(cle) {
         partnerships: FICHIERS.PARTENARIATS,
         broadcastButtons: FICHIERS.BOUTONS_DIFFUSION,
         economyData: FICHIERS.ECONOMIE,
-        diamonds: FICHIERS.DIAMANTS,
     };
     if (correspondance[cle]) sauvegarderDonnees(correspondance[cle], stockage[cle]);
 }

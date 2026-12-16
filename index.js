@@ -211,7 +211,7 @@ const {
 const {
   registerXpHandler
 } = require('./src/handlers/xpHandler');
-const { registerDiamantHandler } = require('./src/handlers/diamant');
+const { registerFlammeHandler } = require('./src/handlers/flamme');
 const {
   registerHelpHandler
 } = require('./src/handlers/help');
@@ -1403,7 +1403,7 @@ registerProtectionSetupHandler(client);
 registerGoodbyeHandler(client);
 registerXpHandler(client);
 require('./src/commands/economy').registerEconomyHandler(client);
-registerDiamantHandler(client);
+registerFlammeHandler(client);
 registerProtectionHandlers(client);
 require('./src/core/nukeRestore').register(client);
 require('./src/commands/quests').registerQuests(client);

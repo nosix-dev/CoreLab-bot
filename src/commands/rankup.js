@@ -47,7 +47,7 @@ const {
 const { chargerDonnees, sauvegarderDonnees } = require('../core/data');
 const { fichierPersistant } = require('../core/persistentPath');
 const { roleProblem } = require('./roleMenu');
-const { getDiamant, getStage } = require('../core/diamant');
+const flamme = require('../core/flamme');
 
 const FICHIER = 'rankup.json';
 const kv = require('../core/db');
@@ -406,23 +406,10 @@ const rankup = {
         c.addSeparatorComponents(sep(false));
         c.addTextDisplayComponents(txt('-# ⛔ Le module est désactivé : les compteurs sont à l\'arrêt.'));
       }
-      const diamant = getDiamant(user.id);
-      if (diamant) {
-        const stage = getStage(diamant);
+      const f = flamme.get(user.id);
+      if (f) {
         c.addSeparatorComponents(sep(false));
-        c.addTextDisplayComponents(txt(`💎 **Mascotte Diamant** — ${diamant.name} • ${stage.nom} • Niveau ${diamant.level} • Humeur ${diamant.mood}/100`));
-        const svgPath = path.join(__dirname, '..', '..', stage.svg);
-        c.addMediaGalleryComponents(
-          new MediaGalleryBuilder().addItems(
-            new MediaGalleryItemBuilder().setURL(`attachment://diamant-stage-${stage.niveau}.svg`)
-          )
-        );
-        return interaction.reply({
-          components: [c],
-          files: [new AttachmentBuilder(svgPath, { name: `diamant-stage-${stage.niveau}.svg` })],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-          allowedMentions: { parse: [] },
-        });
+        c.addTextDisplayComponents(txt(`🔥 **Flamme** — ${f.nom} • ${flamme.stadeDe(f).nom} • Niveau ${flamme.niveauDe(f.xp)} • Humeur ${f.humeur}/100`));
       }
       return interaction.reply({ components: [c], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }

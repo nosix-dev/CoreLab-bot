@@ -1790,29 +1790,6 @@ async function route(req, res, { client }, url) {
 
   /* ---------- Session ---------- */
   const tok = (req.headers.authorization || '').replace('Bearer ', '');
-  // Classement Flamme : public (page flamme.html)
-  if (p === '/api/flammes' && req.method === 'GET') {
-    try {
-      const flamme = require('./flamme');
-      const tout = flamme.classement('xp', Infinity);
-      const stats = { total: tout.length, level: tout.length ? +(tout.reduce((n, x) => n + flamme.niveauDe(x.f.xp), 0) / tout.length).toFixed(1) : 0, streak: Math.max(0, ...tout.map(x => x.f.meilleureSerie)) };
-      const sess = lireSession(tok, SECRET);
-      const ranking = await Promise.all(flamme.classement(url.searchParams.get('tri') === 'duels' ? 'duelsGagnes' : 'xp', 50).map(async ({ id, f }, index) => {
-        const user = client.users.cache.get(id) || await client.users.fetch(id).catch(() => null);
-        const stade = flamme.stadeDe(f);
-        return {
-          rank: index + 1, userId: id, name: user?.globalName || user?.username || f.nom,
-          avatar: user?.displayAvatarURL({ size: 128 }) || 'https://cdn.discordapp.com/embed/avatars/0.png',
-          flamme: f.nom, temperament: f.temperament, stage: stade.nom, stageNumber: stade.num,
-          level: flamme.niveauDe(f.xp), xp: f.xp, coins: f.pieces, mood: f.humeur, streak: f.serie, duels: f.duelsGagnes,
-        };
-      }));
-      return J(200, { updatedAt: new Date().toISOString(), stats, me: (sess && ranking.find(r => r.userId === sess.user.id)) || null, ranking });
-    } catch (e) {
-      console.error('[WebDashboard] classement flamme :', e.message);
-      return J(500, { error: 'flammes' });
-    }
-  }
   const sess = lireSession(tok, SECRET);
   if (!sess) return J(401, { error: 'unauthorized' });
   /* Actualisation de la liste des serveurs : relit Discord et renvoie un nouveau jeton de session */
@@ -2216,6 +2193,25 @@ async function route(req, res, { client }, url) {
     } catch (e) {
       console.error('[WebDashboard] summary :', e.message);
       return J(500, { error: 'summary' });
+    }
+  }
+  if (p === '/api/flammes' && req.method === 'GET') {
+    try {
+      const flamme = require('./flamme');
+      const ranking = await Promise.all(flamme.classement('xp', 50).map(async ({ id, f }, index) => {
+        const user = client.users.cache.get(id) || await client.users.fetch(id).catch(() => null);
+        const stade = flamme.stadeDe(f);
+        return {
+          rank: index + 1, userId: id, name: user?.globalName || user?.username || f.nom,
+          avatar: user?.displayAvatarURL({ size: 128 }) || 'https://cdn.discordapp.com/embed/avatars/0.png',
+          flamme: f.nom, temperament: f.temperament, stage: stade.nom, stageNumber: stade.num,
+          level: flamme.niveauDe(f.xp), xp: f.xp, coins: f.pieces, mood: f.humeur, streak: f.serie,
+        };
+      }));
+      return J(200, { updatedAt: new Date().toISOString(), me: ranking.find(r => r.userId === sess.user.id) || null, ranking });
+    } catch (e) {
+      console.error('[WebDashboard] classement flamme :', e.message);
+      return J(500, { error: 'flammes' });
     }
   }
   if (p === '/api/logout' && req.method === 'POST') { return J(200, { ok: true }); }
