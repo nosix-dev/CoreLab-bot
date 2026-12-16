@@ -1760,7 +1760,6 @@ async function route(req, res, { client }, url) {
         guilds: guilds.filter(g => hasAccess(g.permissions, g.owner)).slice(0, 100).map(g => ({ id: g.id, name: String(g.name || '').slice(0, 60), icon: g.icon })),
         exp: Date.now() + SESSION_MS
       }, SECRET);
-      const stateInfo = states.get(state);
       const destination = stateInfo?.returnTo === 'flamme'
         ? `${SITE.replace(/\/$/, '')}/flamme.html#token=${token}`
         : `${SITE}#token=${token}`;
@@ -1786,6 +1785,42 @@ async function route(req, res, { client }, url) {
       'Content-Security-Policy': "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
     });
     return res.end(require('fs').readFileSync(f));
+  }
+
+  /* ---------- Classement Flamme : public, « me » seulement si connecté ---------- */
+  if (p === '/api/flammes' && req.method === 'GET') {
+    try {
+      const flamme = require('./flamme');
+      const tri = url.searchParams.get('tri') === 'duels' ? 'duelsGagnes' : 'xp';
+      const visiteur = lireSession((req.headers.authorization || '').replace('Bearer ', ''), SECRET);
+      const toutes = flamme.classement(tri, Infinity);
+      const fiche = async ({ id, f }, index) => {
+        const user = client.users.cache.get(id) || await client.users.fetch(id).catch(() => null);
+        const stade = flamme.stadeDe(f);
+        return {
+          rank: index + 1, name: user?.globalName || user?.username || f.nom,
+          avatar: user?.displayAvatarURL({ size: 128 }) || 'https://cdn.discordapp.com/embed/avatars/0.png',
+          flamme: f.nom, temperament: f.temperament, stage: stade.nom, stageNumber: stade.num,
+          level: flamme.niveauDe(f.xp), xp: f.xp, duels: f.duelsGagnes || 0, streak: f.serie || 0,
+        };
+      };
+      const ranking = await Promise.all(toutes.slice(0, 50).map(fiche));
+      let me = null;
+      if (visiteur) {
+        const i = toutes.findIndex(l => l.id === String(visiteur.user.id));
+        if (i >= 0) me = { ...await fiche(toutes[i], i), coins: toutes[i].f.pieces, mood: toutes[i].f.humeur };
+      }
+      const total = toutes.length;
+      const stats = {
+        total,
+        level: total ? Math.round(toutes.reduce((t, l) => t + flamme.niveauDe(l.f.xp), 0) / total) : 0,
+        streak: toutes.reduce((t, l) => Math.max(t, l.f.meilleureSerie || 0), 0),
+      };
+      return J(200, { updatedAt: new Date().toISOString(), connected: Boolean(visiteur), stats, me, ranking });
+    } catch (e) {
+      console.error('[WebDashboard] classement flamme :', e.message);
+      return J(500, { error: 'flammes' });
+    }
   }
 
   /* ---------- Session ---------- */
@@ -2193,25 +2228,6 @@ async function route(req, res, { client }, url) {
     } catch (e) {
       console.error('[WebDashboard] summary :', e.message);
       return J(500, { error: 'summary' });
-    }
-  }
-  if (p === '/api/flammes' && req.method === 'GET') {
-    try {
-      const flamme = require('./flamme');
-      const ranking = await Promise.all(flamme.classement('xp', 50).map(async ({ id, f }, index) => {
-        const user = client.users.cache.get(id) || await client.users.fetch(id).catch(() => null);
-        const stade = flamme.stadeDe(f);
-        return {
-          rank: index + 1, userId: id, name: user?.globalName || user?.username || f.nom,
-          avatar: user?.displayAvatarURL({ size: 128 }) || 'https://cdn.discordapp.com/embed/avatars/0.png',
-          flamme: f.nom, temperament: f.temperament, stage: stade.nom, stageNumber: stade.num,
-          level: flamme.niveauDe(f.xp), xp: f.xp, coins: f.pieces, mood: f.humeur, streak: f.serie,
-        };
-      }));
-      return J(200, { updatedAt: new Date().toISOString(), me: ranking.find(r => r.userId === sess.user.id) || null, ranking });
-    } catch (e) {
-      console.error('[WebDashboard] classement flamme :', e.message);
-      return J(500, { error: 'flammes' });
     }
   }
   if (p === '/api/logout' && req.method === 'POST') { return J(200, { ok: true }); }
