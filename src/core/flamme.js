@@ -159,15 +159,20 @@ const cueillir = id => action(id, f => {
     return { ok: true, buches, ...ajouterXp(f, C.XP.cueillir) };
 });
 
+// Les 3 quêtes du jour et leur avancement, sans rien payer
+function quetesDuJour(f) {
+    const debut = Math.floor(Date.parse(jour()) / 86_400_000) % C.QUETES.length;
+    return [0, 1, 2].map(i => C.QUETES[(debut + i) % C.QUETES.length])
+        .map(q => ({ ...q, fait: Math.min(q.but, compte(f, q.id)) }));
+}
+
 // Trois quêtes par jour, payées automatiquement à la consultation
 const quetes = id => action(id, f => {
-    const debut = Math.floor(Date.parse(jour()) / 86_400_000) % C.QUETES.length;
     let gain = 0;
-    const liste = [0, 1, 2].map(i => C.QUETES[(debut + i) % C.QUETES.length]).map(q => {
-        const fait = Math.min(q.but, compte(f, q.id));
-        if (fait >= q.but && !f.jour.quetes.includes(q.id)) { f.jour.quetes.push(q.id); gain += gagner(f, q.pieces); }
-        return { ...q, fait };
-    });
+    const liste = quetesDuJour(f);
+    for (const q of liste) {
+        if (q.fait >= q.but && !f.jour.quetes.includes(q.id)) { f.jour.quetes.push(q.id); gain += gagner(f, q.pieces); }
+    }
     return { ok: true, liste, gain };
 });
 
@@ -296,5 +301,5 @@ function classement(tri = 'xp', limite = 10) {
 module.exports = {
     get, creer, nourrir, caresser, daily, coffre, foyer, cueillir, quetes, acheter, utiliserCristal,
     expedition, choisirVoie, renommer, offrir, souffle, duel, gainPassif, etincelle, badges, classement,
-    niveauDe, stadeDe, xpPour,
+    niveauDe, stadeDe, xpPour, quetesDuJour,
 };

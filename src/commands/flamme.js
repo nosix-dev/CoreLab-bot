@@ -16,7 +16,7 @@ const data = new SlashCommandBuilder()
     .setName('flamme')
     .setDescription('Ta flamme, à nourrir et faire grandir')
     .setDMPermission(false)
-    .addSubcommand(s => s.setName('voir').setDescription('Voir ou allumer ta flamme')
+    .addSubcommand(s => s.setName('create').setDescription('Créer ou voir ta flamme')
         .addStringOption(o => o.setName('prenom').setDescription('Prénom (première fois)').setMaxLength(C.NOM_MAX))
         .addStringOption(o => o.setName('temperament').setDescription('Tempérament (première fois)')
             .addChoices(...C.TEMPERAMENTS.map(v => ({ name: v, value: v }))))
@@ -52,7 +52,7 @@ const duree = ms => {
     return h ? `${h} h ${m} min` : m ? `${m} min` : `${s} s`;
 };
 const ERREURS = {
-    missing: 'Il faut une flamme (la tienne et celle du membre visé). Allume la tienne avec `/flamme voir`.',
+    missing: 'Il faut une flamme (la tienne et celle du membre visé). Allume la tienne avec `/flamme create`.',
     limit: 'Limite du jour atteinte.', daily: 'Déjà fait aujourd’hui, reviens demain.',
     buches: 'Pas assez de bûches.', pieces: 'Pas assez de pièces.', cristaux: 'Tu n’as pas de cristal.',
     boost: 'Un cristal est déjà actif.', lieu: 'Choisis une destination.', niveau: `Il faut le niveau ${C.VOIE_NIVEAU}.`,
@@ -102,27 +102,33 @@ function jouer(interaction, nom, option) {
     return { texte, r };
 }
 
-const prive = content => ({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+// La carte accompagne la réponse dès que le membre a une flamme
+const avecCarte = (userId, reponse) => {
+    const f = F.get(userId);
+    return f ? { ...reponse, files: fichiers(f) } : reponse;
+};
+const prive = (content, userId) => avecCarte(userId, { content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 
 async function execute(interaction) {
     const sub = interaction.options.getSubcommand();
     const id = interaction.user.id;
     const cible = interaction.options.getUser('membre');
+    const repondre = content => interaction.reply(prive(content, id));
 
-    if (sub === 'voir') {
+    if (sub === 'create') {
         const vise = cible || interaction.user;
         let f = F.get(vise.id);
         let intro = '';
         if (!f && vise.id === id) {
             const nom = interaction.options.getString('prenom');
             const temperament = interaction.options.getString('temperament');
-            if (!nom || !temperament) return interaction.reply(prive('🔥 Pour allumer ta flamme : `/flamme voir` avec un **prénom** et un **tempérament**.'));
+            if (!nom || !temperament) return repondre('🔥 Pour allumer ta flamme : `/flamme create` avec un **prénom** et un **tempérament**.');
             const r = F.creer(id, nom, temperament);
-            if (!r.ok) return interaction.reply(prive(erreur(r)));
+            if (!r.ok) return repondre(erreur(r));
             f = r.f;
             intro = `🎁 **${f.nom}** s’allume ! Cadeau de départ : ${C.DEPART.pieces} pièces, ${C.DEPART.buches} bûches, ${C.DEPART.cristaux} cristal.`;
         }
-        if (!f) return interaction.reply(prive('Ce membre n’a pas encore de flamme.'));
+        if (!f) return repondre('Ce membre n’a pas encore de flamme.');
         await interaction.deferReply();
         return interaction.editReply({ content: intro, files: fichiers(f), components: vise.id === id ? [boutons(id)] : [] });
     }
@@ -131,83 +137,83 @@ async function execute(interaction) {
         const tri = interaction.options.getString('type') || 'xp';
         const lignes = F.classement(tri).map((l, i) =>
             `**${i + 1}.** <@${l.id}> · ${l.f.nom} · niv. ${F.niveauDe(l.f.xp)}${tri === 'xp' ? '' : ` · ${l.f[tri]}`}`);
-        return interaction.reply({
+        return interaction.reply(avecCarte(id, {
             embeds: [new EmbedBuilder().setTitle('🏆 Classement des flammes').setColor(0xe8510d).setDescription(lignes.join('\n') || '*Aucune flamme.*')],
             allowedMentions: { parse: [] },
-        });
+        }));
     }
 
-    if (!F.get(id)) return interaction.reply(prive(erreur({ reason: 'missing' })));
+    if (!F.get(id)) return repondre(erreur({ reason: 'missing' }));
 
     if (sub === 'quetes') {
         const r = F.quetes(id);
         const lignes = r.liste.map(q => `${q.fait >= q.but ? '✅' : '⬜'} ${q.texte} — ${q.fait}/${q.but} (${q.pieces} pièces)`);
-        return interaction.reply(prive(`**Quêtes du jour**\n${lignes.join('\n')}${r.gain ? `\n🎉 +${r.gain} pièces` : ''}`));
+        return repondre(`**Quêtes du jour**\n${lignes.join('\n')}${r.gain ? `\n🎉 +${r.gain} pièces` : ''}`);
     }
     if (sub === 'boutique') {
         const article = interaction.options.getString('article');
         if (!article) {
             const lignes = Object.values(C.BOUTIQUE).map(a => `• ${a.nom} — **${a.prix}** pièces`);
-            return interaction.reply(prive(`**Boutique** (tu as ${F.get(id).pieces} pièces)\n${lignes.join('\n')}`));
+            return repondre(`**Boutique** (tu as ${F.get(id).pieces} pièces)\n${lignes.join('\n')}`);
         }
         const r = F.acheter(id, article);
-        return interaction.reply(prive(r.ok ? `🛍️ ${r.equipe ? 'Équipé' : 'Acheté'} : ${r.a.nom}.` : erreur(r)));
+        return repondre(r.ok ? `🛍️ ${r.equipe ? 'Équipé' : 'Acheté'} : ${r.a.nom}.` : erreur(r));
     }
     if (sub === 'inventaire') {
         const f = F.get(id);
-        return interaction.reply(prive(`🎒 **${f.pieces}** pièces · **${f.buches}** bûches · **${f.cristaux}** cristaux · **${f.jokers}** jokers\n**Badges :** ${F.badges(f).join(', ') || 'aucun pour l’instant'}`));
+        return repondre(`🎒 **${f.pieces}** pièces · **${f.buches}** bûches · **${f.cristaux}** cristaux · **${f.jokers}** jokers\n**Badges :** ${F.badges(f).join(', ') || 'aucun pour l’instant'}`);
     }
     if (sub === 'voie') {
         const r = F.choisirVoie(id, interaction.options.getString('voie'));
-        return interaction.reply(prive(r.ok ? `Voie choisie : **${C.VOIES[r.f.voie].nom}** (${C.VOIES[r.f.voie].desc}).` : erreur(r)));
+        return repondre(r.ok ? `Voie choisie : **${C.VOIES[r.f.voie].nom}** (${C.VOIES[r.f.voie].desc}).` : erreur(r));
     }
     if (sub === 'renommer') {
         const r = F.renommer(id, interaction.options.getString('prenom'));
-        return interaction.reply(prive(r.ok ? `Ta flamme s’appelle maintenant **${r.f.nom}**.` : erreur(r)));
+        return repondre(r.ok ? `Ta flamme s’appelle maintenant **${r.f.nom}**.` : erreur(r));
     }
-    if (cible && (cible.bot || cible.id === id)) return interaction.reply(prive('❌ Choisis un autre membre.'));
+    if (cible && (cible.bot || cible.id === id)) return repondre('❌ Choisis un autre membre.');
     if (sub === 'offrir') {
         const r = F.offrir(id, cible.id, interaction.options.getInteger('buches'));
-        return interaction.reply(prive(r.ok ? `🎁 Bûches offertes à ${cible}.` : erreur(r)));
+        return repondre(r.ok ? `🎁 Bûches offertes à ${cible}.` : erreur(r));
     }
     if (sub === 'souffle') {
         const r = F.souffle(id, cible.id);
-        return interaction.reply(prive(r.ok ? `💨 Tu as ravivé la flamme de ${cible}.` : erreur(r)));
+        return repondre(r.ok ? `💨 Tu as ravivé la flamme de ${cible}.` : erreur(r));
     }
     if (sub === 'duel') {
-        if (getGuildConfig(interaction.guildId).flamme_duels_enabled === false) return interaction.reply(prive('❌ Les duels sont désactivés ici.'));
-        if (!F.get(cible.id)) return interaction.reply(prive(erreur({ reason: 'missing' })));
+        if (getGuildConfig(interaction.guildId).flamme_duels_enabled === false) return repondre('❌ Les duels sont désactivés ici.');
+        if (!F.get(cible.id)) return repondre(erreur({ reason: 'missing' }));
         const mise = interaction.options.getInteger('mise');
         const fin = Math.floor(Date.now() / 1000) + 300;
         const bouton = (act, label, style) => new ButtonBuilder().setCustomId(`flamme:${act}:${cible.id}:${id}:${mise}:${fin}`).setLabel(label).setStyle(style);
-        return interaction.reply({
+        return interaction.reply(avecCarte(id, {
             content: `⚔️ ${cible}, ${interaction.user} te défie pour **${mise}** pièces (expire <t:${fin}:R>).`,
             components: [new ActionRowBuilder().addComponents(bouton('duelok', 'Accepter', ButtonStyle.Success), bouton('duelnon', 'Refuser', ButtonStyle.Danger))],
             allowedMentions: { users: [cible.id] },
-        });
+        }));
     }
 
     const { texte } = jouer(interaction, sub, interaction.options.getString('lieu'));
-    return interaction.reply(prive(texte));
+    return repondre(texte);
 }
 
 const duelsJoues = new Set(); // évite un double paiement sur double clic
 
 async function bouton(interaction) {
     const [, act, proprio, adversaire, mise, fin] = interaction.customId.split(':');
-    if (interaction.user.id !== proprio) return interaction.reply(prive('❌ Ce bouton n’est pas pour toi.'));
+    if (interaction.user.id !== proprio) return interaction.reply(prive('❌ Ce bouton n’est pas pour toi.', interaction.user.id));
     if (act === 'duelnon') return interaction.update({ content: '🚫 Duel refusé.', components: [] });
     if (act === 'duelok') {
         if (Date.now() / 1000 > Number(fin)) return interaction.update({ content: '⌛ Duel expiré.', components: [] });
-        if (duelsJoues.has(interaction.message.id)) return interaction.reply(prive('Ce duel est déjà joué.'));
+        if (duelsJoues.has(interaction.message.id)) return interaction.reply(prive('Ce duel est déjà joué.', interaction.user.id));
         const r = F.duel(adversaire, proprio, Number(mise));
-        if (!r.ok) return interaction.reply(prive(erreur(r)));
+        if (!r.ok) return interaction.reply(prive(erreur(r), interaction.user.id));
         duelsJoues.add(interaction.message.id);
         return interaction.update({ content: `⚔️ <@${r.gagnant}> remporte le duel et **${mise}** pièces !`, components: [], allowedMentions: { parse: [] } });
     }
     if (!['nourrir', 'caresser', 'daily', 'cueillir'].includes(act)) return;
     const { texte, r } = jouer(interaction, act);
-    if (!r.ok) return interaction.reply(prive(texte));
+    if (!r.ok) return interaction.reply(prive(texte, interaction.user.id));
     await interaction.deferUpdate();
     await interaction.editReply({ content: texte, files: fichiers(r.f), attachments: [] });
 }
