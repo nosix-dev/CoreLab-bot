@@ -26,7 +26,7 @@ function etat(id) {
             meilleureSerie: f.meilleureSerie, humeur: f.humeur, temperament: f.temperament, boost: f.boost,
             voie: f.voie ? C.VOIES[f.voie].nom : null, duels: f.duelsGagnes || 0, badges: F.badges(f),
         },
-        image: `data:image/webp;base64,${carte(f).toString('base64')}`,
+        image: `data:image/png;base64,${carte(f).toString('base64')}`,
         quetes: q.liste,
         lieux: liste(C.LIEUX),
         boutique: liste(C.BOUTIQUE).map(a => ({ ...a, possede: f.decors.includes(a.cle) })),

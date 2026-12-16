@@ -104,10 +104,8 @@ function emplacement(ctx, x, type, actif) {
 }
 
 function carte(f) {
-    // Dessinée en 1200×450 puis réduite à 900 px : image légère, chargée plus vite
-    const canvas = createCanvas(900, 338);
+    const canvas = createCanvas(1200, 450);
     const ctx = canvas.getContext('2d');
-    ctx.scale(0.75, 0.75);
     const stade = stadeDe(f), niveau = niveauDe(f.xp);
     const decor = DECORS[f.decor] || { nom: 'Clair', fond: '#070a14' };
 
@@ -176,7 +174,7 @@ function carte(f) {
     const quetes = quetesDuJour(f);
     ctx.textAlign = 'right';
     texte(ctx, `QUÊTES ${quetes.filter(q => q.fait >= q.but).length}/${quetes.length}`, 1110, 411, 22, CLAIR);
-    return canvas.toBuffer('image/webp', 82);
+    return canvas.toBuffer('image/png');
 }
 
 module.exports = { carte };
