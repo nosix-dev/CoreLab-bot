@@ -176,4 +176,6 @@ async function decrireImages(attachments, { guildId } = {}) {
   return texte;
 }
 
-module.exports = { derniereErreur: () => derniereErreur, transcrireVocal, decrireImages, assainir, MAX_AUDIO_SECS };
+const tester = async () => (await appelGemini([{ text: 'Réponds OK.' }], 'Réponds OK.', 'test')) ? '' : derniereErreur;
+
+module.exports = { tester, derniereErreur: () => derniereErreur, transcrireVocal, decrireImages, assainir, MAX_AUDIO_SECS };

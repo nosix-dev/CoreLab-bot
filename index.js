@@ -1430,6 +1430,7 @@ registerBumpReminderHandler(client);
 require('./src/commands/blacklist').registerBlacklistHandler(client);
 registerAutomodOnJoinHandler(client);
 registerIaMessageHandler(client);
+require('./src/handlers/aiMedia').registerAiMediaHandler(client); // transcription des vocaux, description d'images
 registerHelpHandler(client);
 registerCountingHandler(client);
 registerCommunityHandlers(client);

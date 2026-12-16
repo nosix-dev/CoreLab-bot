@@ -26,11 +26,22 @@ const accessibilite = {
     if (images !== null) { cfg.ai_media.images = images; modifie = true; }
     if (modifie) persist('config');
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const { suivi, peutRepondre } = require('../handlers/aiMedia');
+    const erreur = await require('../core/aiMedia').tester();
+    const vu = t => (t ? `<t:${Math.floor(t / 1000)}:R>` : 'jamais depuis le démarrage');
     const etat = b => (b ? '🟢 activé' : '🔴 désactivé');
     const lignes = [
       '♿ **Accessibilité IA**',
       `🎙️ Messages vocaux transcrits : ${etat(cfg.ai_media.voice)}`,
       `🖼️ Description d'images (réaction 🖼️) : ${etat(cfg.ai_media.images)}`,
+      '',
+      '🔧 **Diagnostic**',
+      `Écoute des vocaux et réactions : ${suivi.actif ? '✅' : '❌ non démarrée (index.js pas à jour)'}`,
+      `Droits dans ce salon (voir, écrire, historique) : ${peutRepondre(interaction.channel) ? '✅' : '❌'}`,
+      `Test de Gemini : ${erreur ? `❌ ${erreur}` : '✅'}`,
+      `Dernier vocal reçu : ${vu(suivi.vocal)}`,
+      `Dernière réaction 🖼️ reçue : ${vu(suivi.reaction)}`,
       ''
     ];
     if (!process.env.GEMINI_API_KEY) lignes.push("⚠️ La clé `GEMINI_API_KEY` n'est pas définie sur le bot : rien ne sera posté.");
@@ -40,7 +51,7 @@ const accessibilite = {
         'Pense à l\'indiquer dans ton règlement. Les vocaux de plus de 2 minutes et les gros fichiers sont ignorés.'
       );
     }
-    return interaction.reply({ content: lignes.join('\n'), flags: MessageFlags.Ephemeral });
+    return interaction.editReply({ content: lignes.join('\n') });
   }
 };
 

@@ -731,6 +731,14 @@ const MODULES = [
     ]
   },
   {
+    id: 'ai_media', name: '♿ Accessibilité IA', group: 'Accessibilité', toggle: null,
+    desc: 'Transcription des messages vocaux et description des images par IA.',
+    fields: [
+      B('ai_media.voice', 'Transcrire les messages vocaux', false),
+      B('ai_media.images', 'Décrire les images (réaction 🖼️)', false)
+    ]
+  },
+  {
     id: 'serverstats', name: '📊 Statistiques du serveur', group: 'Serveur', toggle: 'serverstats_enabled',
     desc: 'Salons vocaux compteurs mis à jour toutes les 10 minutes. Les compteurs se créent avec /bot-stats.',
     fields: [
