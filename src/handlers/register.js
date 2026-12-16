@@ -20,7 +20,7 @@ async function registerCommands(client) {
     const entryPoints = existing.filter(c => c.type === 4);
     await rest.put(Routes.applicationCommands(appId), { body: [...body, ...entryPoints] });
     lastLanguage = language;
-    console.log(`✅  ${body.length} commandes synchronisées (descriptions : ${language === 'en' ? 'English' : 'Français + English'})`);
+    console.log(`✅  ${body.length} commandes synchronisées (langue : ${language === 'en' ? 'English' : 'Français'})`);
     watchCommandLanguage(client);
 }
 

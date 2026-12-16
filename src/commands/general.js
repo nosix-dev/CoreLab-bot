@@ -365,7 +365,7 @@ const allDefinedCommands = [makeCommand('premium', 'Découvrez les avantages de 
     .setColor(0xE8510D);
   const sup = require('../core/supporter').info(userId);
   if (sup) embed.addFields({ name: 'Badge', value: `${sup.label} · **${sup.votes}** votes · +10 % d'XP`, inline: false });
-  embed.addFields({ name: '🔥 Flamme', value: f ? `**${f.nom}** · ${flamme.stadeDe(f).nom} · niv. ${flamme.niveauDe(f.xp)} · humeur ${f.humeur}/100` : 'Aucune flamme. Utilise `/flamme create`.', inline: false });
+  embed.addFields({ name: '🔥 Flamme', value: f ? `**${f.nom}** · ${flamme.stadeDe(f).nom} · niv. ${flamme.niveauDe(f.xp)} · humeur ${f.humeur}/100` : 'Aucune flamme. Utilise `/flamme créer`.', inline: false });
   const payload = toCV2Payload({ embeds: [embed], flags: MessageFlags.Ephemeral });
   await interaction.reply(payload);
 }), makeCommand('classement', 'Classement XP du serveur', null, async interaction => {

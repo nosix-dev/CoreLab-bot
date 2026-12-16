@@ -13,10 +13,8 @@ const { lookupExact, languageOfGuild } = require('./autoLocale');
 // Le changement est détecté automatiquement (register.js) et les commandes sont resynchronisées.
 // ─────────────────────────────────────────────────────────────────────
 function commandLanguage() {
-  const forced = String(process.env.COMMAND_LANGUAGE || '').trim().toLowerCase();
-  if (forced === 'en' || forced === 'fr') return forced;
-  if (process.env.SUPPORT_GUILD_ID && languageOfGuild(process.env.SUPPORT_GUILD_ID) === 'en') return 'en';
-  return 'fr';
+  // Commandes en français, sauf si COMMAND_LANGUAGE=en est forcé dans le .env
+  return String(process.env.COMMAND_LANGUAGE || '').trim().toLowerCase() === 'en' ? 'en' : 'fr';
 }
 
 const NAME_LOCALIZATIONS = {
@@ -446,7 +444,41 @@ const PATH_NAME_OVERRIDES = {
   'absence/annuler': 'annuler'
 };
 
+// Noms français des commandes dont le nom interne est en anglais
+const FRENCH_NAMES = {
+  accessibilite: 'accessibilité', acheter: 'acheter', auto: 'automatique', autorole: 'rôle-auto', backup: 'sauvegarde',
+  banniere: 'bannière', config: 'réglage', 'config-ia': 'réglage-ia', 'config-panel': 'panneau-réglages',
+  definir: 'définir', delai: 'délai', desactiver: 'désactiver', discon: 'bouclier', eco: 'économie', ecrire: 'écrire',
+  embed: 'encart', emojis: 'émojis', enchere: 'enchère', encherir: 'enchérir', expedition: 'expédition',
+  leaderboard: 'palmarès', lfg: 'cherche-joueurs', members: 'membres', modmail: 'courrier-modération',
+  prefix: 'préfixe', premium: 'prémium', quetes: 'quêtes', recompenses: 'récompenses', 'reglement-edit': 'règlement-modifier',
+  reputation: 'réputation', reseau: 'réseau', starboard: 'tableau-étoiles', stats: 'statistiques', stop: 'arrêter',
+  'comptage-reset': 'comptage-réinitialiser', 'mots-reset': 'mots-réinitialiser', top: 'meilleurs', ticket: 'billet',
+  add: 'ajouter', ban: 'bannir', 'ban-temp': 'bannir-temp', block: 'bloquer', unblock: 'débloquer',
+  bot: 'robot', 'bot-stats': 'stats-bot', bump: 'relance', cancel: 'annuler', challenge: 'défi', close: 'fermer',
+  daily: 'quotidien', delete: 'supprimer', disable: 'désactiver', discon: 'discon', event: 'événement',
+  export: 'exporter', give: 'donner', info: 'infos', kick: 'expulser', leaderboard: 'classement',
+  list: 'liste', load: 'charger', mod: 'modération', multiplier: 'multiplicateur', mute: 'muet',
+  'mute-temp': 'muet-temp', unmute: 'rendre-parole', panel: 'panneau', poke: 'poké', progress: 'progression',
+  quests: 'quêtes', 'quests-config': 'config-quêtes', rankup: 'progression-niveau', remove: 'retirer',
+  report: 'signaler', reset: 'réinitialiser', 'avertissements-reset': 'avertissements-effacer',
+  role: 'rôle', 'role-react': 'rôle-réaction', roles: 'rôles', roll: 'lancer', rules: 'règles',
+  'server-stats': 'stats-serveur', settings: 'réglages', setup: 'installer', status: 'état',
+  'tier-add': 'palier-ajouter', 'tier-remove': 'palier-retirer', tiers: 'paliers',
+  timeout: 'exclure', untimeout: 'réintégrer', toggle: 'basculer', 'user-stats': 'stats-membre',
+  view: 'voir', warn: 'avertir', 'warn-infos': 'avertissements', who: 'qui',
+  'wish-add': 'souhait-ajouter', 'wish-list': 'souhaits', 'wish-remove': 'souhait-retirer',
+};
+// Exceptions par chemin complet
+const FRENCH_PATHS = {};
+
+function frenchName(pathParts) {
+  const last = pathParts[pathParts.length - 1];
+  return FRENCH_PATHS[pathParts.join('/')] || FRENCH_NAMES[last] || NAME_LOCALIZATIONS[last]?.[0] || last;
+}
+
 function englishName(pathParts) {
+  if (commandLanguage() !== 'en') return frenchName(pathParts);
   const override = PATH_NAME_OVERRIDES[pathParts.join('/')];
   if (override) return override;
   const last = pathParts[pathParts.length - 1];
@@ -490,13 +522,15 @@ function localizeCommandMetadata(commands, opts = {}) {
   const language = opts.language || commandLanguage();
   const keepFrench = !!opts.keepFrench || language === 'fr';
   untranslatedCount = 0;
+  // En français, les textes d'origine sont envoyés tels quels
+  const translate = language === 'en' || !!opts.keepFrench;
 
   function localize(node, parents, siblings) {
     const internal = node.name;
     const path = [...parents, internal];
-    let english = englishName(path);
+    let english = language === 'en' ? englishName(path) : frenchName(path);
     if (siblings.has(english)) {
-      console.error(`[Commandes] Conflit de nom anglais « ${english} » pour /${path.join(' ')} — nom interne conservé.`);
+      console.error(`[Commandes] Conflit de nom « ${english} » pour /${path.join(' ')} — nom interne conservé.`);
       english = internal;
     }
     const entry = { name: internal, children: new Map() };
@@ -504,11 +538,13 @@ function localizeCommandMetadata(commands, opts = {}) {
 
     node.name = english;
     delete node.name_localizations;
-    applyDescription(node, keepFrench);
+    if (translate) applyDescription(node, keepFrench);
+    else delete node.description_localizations;
 
     for (const option of node.options || []) {
       if (option.type === 1 || option.type === 2) localize(option, path, entry.children);
-      else { applyDescription(option, keepFrench); applyChoices(option, keepFrench); }
+      else if (translate) { applyDescription(option, keepFrench); applyChoices(option, keepFrench); }
+      else delete option.description_localizations;
     }
   }
 

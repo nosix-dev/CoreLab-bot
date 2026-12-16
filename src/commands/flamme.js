@@ -52,7 +52,7 @@ const duree = ms => {
     return h ? `${h} h ${m} min` : m ? `${m} min` : `${s} s`;
 };
 const ERREURS = {
-    missing: 'Il faut une flamme (la tienne et celle du membre visé). Allume la tienne avec `/flamme create`.',
+    missing: 'Il faut une flamme (la tienne et celle du membre visé). Allume la tienne avec `/flamme créer`.',
     limit: 'Limite du jour atteinte.', daily: 'Déjà fait aujourd’hui, reviens demain.',
     buches: 'Pas assez de bûches.', pieces: 'Pas assez de pièces.', cristaux: 'Tu n’as pas de cristal.',
     boost: 'Un cristal est déjà actif.', lieu: 'Choisis une destination.', niveau: `Il faut le niveau ${C.VOIE_NIVEAU}.`,
@@ -61,7 +61,7 @@ const ERREURS = {
 const erreur = r => r.reason === 'cooldown' ? `⏳ Reviens dans **${duree(r.reste)}**.` : `❌ ${ERREURS[r.reason] || ERREURS.invalid}`;
 
 const boutons = userId => new ActionRowBuilder().addComponents(
-    [['nourrir', '🪵 Nourrir'], ['caresser', '🤲 Caresser'], ['daily', '📅 Daily'], ['cueillir', '🌿 Cueillir']]
+    [['nourrir', '🪵 Nourrir'], ['caresser', '🤲 Caresser'], ['daily', '📅 Quotidien'], ['cueillir', '🌿 Cueillir']]
         .map(([id, label]) => new ButtonBuilder().setCustomId(`flamme:${id}:${userId}`).setLabel(label)
             .setStyle(id === 'nourrir' ? ButtonStyle.Primary : ButtonStyle.Secondary)));
 
@@ -122,7 +122,7 @@ async function execute(interaction) {
         if (!f && vise.id === id) {
             const nom = interaction.options.getString('prenom');
             const temperament = interaction.options.getString('temperament');
-            if (!nom || !temperament) return repondre('🔥 Pour allumer ta flamme : `/flamme create` avec un **prénom** et un **tempérament**.');
+            if (!nom || !temperament) return repondre('🔥 Pour allumer ta flamme : `/flamme créer` avec un **prénom** et un **tempérament**.');
             const r = F.creer(id, nom, temperament);
             if (!r.ok) return repondre(erreur(r));
             f = r.f;
