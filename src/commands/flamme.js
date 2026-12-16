@@ -3,6 +3,7 @@
 const {
     SlashCommandBuilder, EmbedBuilder, AttachmentBuilder, ActionRowBuilder,
     ButtonBuilder, ButtonStyle, MessageFlags,
+    ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder,
 } = require('discord.js');
 const F = require('../core/flamme');
 const { carte } = require('../core/flammeImage');
@@ -20,6 +21,8 @@ const data = new SlashCommandBuilder()
         .addStringOption(o => o.setName('prenom').setDescription('Prénom (première fois)').setMaxLength(C.NOM_MAX))
         .addStringOption(o => o.setName('temperament').setDescription('Tempérament (première fois)')
             .addChoices(...C.TEMPERAMENTS.map(v => ({ name: v, value: v }))))
+        .addUserOption(o => o.setName('membre').setDescription('Voir la flamme d’un membre')))
+    .addSubcommand(s => s.setName('voir').setDescription('Voir ta flamme et jouer avec les boutons')
         .addUserOption(o => o.setName('membre').setDescription('Voir la flamme d’un membre')))
     .addSubcommand(s => s.setName('nourrir').setDescription('Donner une bûche à ta flamme'))
     .addSubcommand(s => s.setName('caresser').setDescription('Remonter son humeur'))
@@ -60,11 +63,6 @@ const ERREURS = {
 };
 const erreur = r => r.reason === 'cooldown' ? `⏳ Reviens dans **${duree(r.reste)}**.` : `❌ ${ERREURS[r.reason] || ERREURS.invalid}`;
 
-const boutons = userId => new ActionRowBuilder().addComponents(
-    [['nourrir', '🪵 Nourrir'], ['caresser', '🤲 Caresser'], ['daily', '📅 Quotidien'], ['cueillir', '🌿 Cueillir']]
-        .map(([id, label]) => new ButtonBuilder().setCustomId(`flamme:${id}:${userId}`).setLabel(label)
-            .setStyle(id === 'nourrir' ? ButtonStyle.Primary : ButtonStyle.Secondary)));
-
 const fichiers = f => [new AttachmentBuilder(carte(f), { name: 'flamme.png' })];
 
 function annoncer(interaction, f, stade) {
@@ -73,6 +71,73 @@ function annoncer(interaction, f, stade) {
     if (!stade || !salon?.isTextBased?.()) return;
     salon.send({ content: `🔥 La flamme de ${interaction.user}, **${f.nom}**, devient **${stade.nom}** !`, allowedMentions: { parse: [] } })
         .catch(e => console.error('[Flamme] annonce :', e.message));
+}
+
+const bouton_ = (act, userId, label, style = ButtonStyle.Secondary, arg) => new ButtonBuilder()
+    .setCustomId(`flamme:${act}:${userId}${arg ? `:${arg}` : ''}`).setLabel(label).setStyle(style);
+
+// Discord limite à 5 boutons par ligne : on remplit chaque ligne à l'horizontale
+function lignes(boutons) {
+    const r = [];
+    for (let i = 0; i < boutons.length; i += 5) r.push(new ActionRowBuilder().addComponents(boutons.slice(i, i + 5)));
+    return r;
+}
+
+const PANNEAU = [
+    ['nourrir', 'Nourrir'], ['daily', 'Quotidien'], ['coffre', 'Coffre'], ['caresser', 'Caresser'], ['expedition', 'Expédition'],
+    ['cueillir', 'Cueillir'], ['foyer', 'Foyer'], ['quetes', 'Quêtes'], ['boutique', 'Boutique'], ['inventaire', 'Inventaire'],
+    ['talents', 'Talents'], ['equiper', 'Équiper'],
+];
+
+// Le panneau : titre, message, carte et boutons dans un même bloc
+function panneau(userId, f, message = '', avecBoutons = true) {
+    const bloc = new ContainerBuilder().setAccentColor(0xe8510d)
+        .addTextDisplayComponents(new TextDisplayBuilder()
+            .setContent(`### ${avecBoutons ? 'Ta flamme' : 'Flamme'} — ${f.nom}${message ? `\n${message}` : ''}`))
+        .addMediaGalleryComponents(new MediaGalleryBuilder()
+            .addItems(new MediaGalleryItemBuilder().setURL('attachment://flamme.png')));
+    if (avecBoutons) {
+        bloc.addActionRowComponents(...lignes(PANNEAU.map(([act, label]) =>
+            bouton_(act, userId, label, act === 'nourrir' ? ButtonStyle.Primary : ButtonStyle.Secondary))));
+    }
+    return { components: [bloc], files: fichiers(f), flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
+}
+
+const texteQuetes = id => {
+    const r = F.quetes(id);
+    const l = r.liste.map(q => `${q.fait >= q.but ? '✅' : '⬜'} ${q.texte} — ${q.fait}/${q.but} (${q.pieces} pièces)`);
+    return `**Quêtes du jour**\n${l.join('\n')}${r.gain ? `\n🎉 +${r.gain} pièces` : ''}`;
+};
+const texteBoutique = id => `**Boutique** (tu as ${F.get(id).pieces} pièces)\n${Object.values(C.BOUTIQUE).map(a => `• ${a.nom} — **${a.prix}** pièces`).join('\n')}`;
+const texteInventaire = id => {
+    const f = F.get(id);
+    return `🎒 **${f.pieces}** pièces · **${f.buches}** bûches · **${f.cristaux}** cristaux · **${f.jokers}** jokers\n**Badges :** ${F.badges(f).join(', ') || 'aucun pour l’instant'}`;
+};
+
+// Menus ouverts par les boutons (visibles seulement par le joueur)
+function menu(act, id) {
+    const f = F.get(id);
+    if (act === 'quetes') return { content: texteQuetes(id) };
+    if (act === 'inventaire') return { content: texteInventaire(id) };
+    if (act === 'boutique') {
+        return { content: texteBoutique(id), components: lignes(Object.entries(C.BOUTIQUE)
+            .map(([cle, a]) => bouton_('acheter', id, a.nom.slice(0, 80), ButtonStyle.Secondary, cle))) };
+    }
+    if (act === 'expedition') {
+        return { content: '🧭 Choisis une destination.', components: lignes(Object.entries(C.LIEUX)
+            .map(([cle, l]) => bouton_('partir', id, `${l.nom} (${l.heures} h)`, ButtonStyle.Secondary, cle))) };
+    }
+    if (act === 'talents') {
+        if (f.voie) return { content: `Ta voie : **${C.VOIES[f.voie].nom}** (${C.VOIES[f.voie].desc}).` };
+        if (F.niveauDe(f.xp) < C.VOIE_NIVEAU) return { content: `Les talents se débloquent au niveau ${C.VOIE_NIVEAU}.` };
+        return { content: `Choisis ta voie (choix **définitif**).\n${Object.values(C.VOIES).map(v => `• **${v.nom}** : ${v.desc}`).join('\n')}`,
+            components: lignes(Object.entries(C.VOIES).map(([cle, v]) => bouton_('talent', id, v.nom, ButtonStyle.Secondary, cle))) };
+    }
+    if (act === 'equiper') {
+        if (!f.decors.length) return { content: 'Tu n’as pas encore de décor. Achète-en un dans la boutique.' };
+        return { content: 'Choisis le décor à équiper.', components: lignes(f.decors
+            .map(cle => bouton_('porter', id, C.BOUTIQUE[cle].nom, f.decor === cle ? ButtonStyle.Success : ButtonStyle.Secondary, cle))) };
+    }
 }
 
 // Actions simples : utilisées par les commandes et les boutons de la carte
@@ -115,13 +180,13 @@ async function execute(interaction) {
     const cible = interaction.options.getUser('membre');
     const repondre = content => interaction.reply(prive(content, id));
 
-    if (sub === 'create') {
+    if (sub === 'create' || sub === 'voir') {
         const vise = cible || interaction.user;
         let f = F.get(vise.id);
         let intro = '';
         if (!f && vise.id === id) {
-            const nom = interaction.options.getString('prenom');
-            const temperament = interaction.options.getString('temperament');
+            const nom = sub === 'create' && interaction.options.getString('prenom');
+            const temperament = sub === 'create' && interaction.options.getString('temperament');
             if (!nom || !temperament) return repondre('🔥 Pour allumer ta flamme : `/flamme créer` avec un **prénom** et un **tempérament**.');
             const r = F.creer(id, nom, temperament);
             if (!r.ok) return repondre(erreur(r));
@@ -130,7 +195,7 @@ async function execute(interaction) {
         }
         if (!f) return repondre('Ce membre n’a pas encore de flamme.');
         await interaction.deferReply();
-        return interaction.editReply({ content: intro, files: fichiers(f), components: vise.id === id ? [boutons(id)] : [] });
+        return interaction.editReply(panneau(id, f, intro, vise.id === id));
     }
 
     if (sub === 'top') {
@@ -145,24 +210,14 @@ async function execute(interaction) {
 
     if (!F.get(id)) return repondre(erreur({ reason: 'missing' }));
 
-    if (sub === 'quetes') {
-        const r = F.quetes(id);
-        const lignes = r.liste.map(q => `${q.fait >= q.but ? '✅' : '⬜'} ${q.texte} — ${q.fait}/${q.but} (${q.pieces} pièces)`);
-        return repondre(`**Quêtes du jour**\n${lignes.join('\n')}${r.gain ? `\n🎉 +${r.gain} pièces` : ''}`);
-    }
+    if (sub === 'quetes') return repondre(texteQuetes(id));
     if (sub === 'boutique') {
         const article = interaction.options.getString('article');
-        if (!article) {
-            const lignes = Object.values(C.BOUTIQUE).map(a => `• ${a.nom} — **${a.prix}** pièces`);
-            return repondre(`**Boutique** (tu as ${F.get(id).pieces} pièces)\n${lignes.join('\n')}`);
-        }
+        if (!article) return repondre(texteBoutique(id));
         const r = F.acheter(id, article);
         return repondre(r.ok ? `🛍️ ${r.equipe ? 'Équipé' : 'Acheté'} : ${r.a.nom}.` : erreur(r));
     }
-    if (sub === 'inventaire') {
-        const f = F.get(id);
-        return repondre(`🎒 **${f.pieces}** pièces · **${f.buches}** bûches · **${f.cristaux}** cristaux · **${f.jokers}** jokers\n**Badges :** ${F.badges(f).join(', ') || 'aucun pour l’instant'}`);
-    }
+    if (sub === 'inventaire') return repondre(texteInventaire(id));
     if (sub === 'voie') {
         const r = F.choisirVoie(id, interaction.options.getString('voie'));
         return repondre(r.ok ? `Voie choisie : **${C.VOIES[r.f.voie].nom}** (${C.VOIES[r.f.voie].desc}).` : erreur(r));
@@ -211,11 +266,31 @@ async function bouton(interaction) {
         duelsJoues.add(interaction.message.id);
         return interaction.update({ content: `⚔️ <@${r.gagnant}> remporte le duel et **${mise}** pièces !`, components: [], allowedMentions: { parse: [] } });
     }
-    if (!['nourrir', 'caresser', 'daily', 'cueillir'].includes(act)) return;
+    const id = interaction.user.id;
+    const arg = adversaire; // 3e partie de l'identifiant pour les menus
+    const secret = contenu => ({ ...contenu, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    if (!F.get(id)) return interaction.reply(secret({ content: erreur({ reason: 'missing' }) }));
+
+    // Choix faits dans un menu
+    if (['acheter', 'porter', 'talent'].includes(act)) {
+        const r = act === 'talent' ? F.choisirVoie(id, arg) : F.acheter(id, arg);
+        const content = !r.ok ? erreur(r) : act === 'talent' ? `Voie choisie : **${C.VOIES[r.f.voie].nom}**.`
+            : `🛍️ ${r.equipe ? 'Équipé' : 'Acheté'} : ${r.a.nom}.`;
+        return interaction.update({ content, components: [] });
+    }
+    if (act === 'partir') {
+        const { texte } = jouer(interaction, 'expedition', arg);
+        return interaction.update({ content: texte, components: [] });
+    }
+    // Expédition en cours : le bouton récupère le butin ou indique le temps restant
+    if (['quetes', 'boutique', 'inventaire', 'talents', 'equiper'].includes(act) || (act === 'expedition' && !F.get(id).expedition)) {
+        return interaction.reply(secret(menu(act, id)));
+    }
+    if (!['nourrir', 'caresser', 'daily', 'cueillir', 'coffre', 'foyer', 'expedition'].includes(act)) return;
     const { texte, r } = jouer(interaction, act);
-    if (!r.ok) return interaction.reply(prive(texte, interaction.user.id));
+    if (!r.ok) return interaction.reply(secret({ content: texte }));
     await interaction.deferUpdate();
-    await interaction.editReply({ content: texte, files: fichiers(r.f), attachments: [] });
+    await interaction.editReply({ ...panneau(id, r.f, texte), content: null, embeds: [], attachments: [] });
 }
 
 module.exports = { data, execute, bouton };
