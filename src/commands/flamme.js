@@ -63,7 +63,7 @@ const ERREURS = {
 };
 const erreur = r => r.reason === 'cooldown' ? `⏳ Reviens dans **${duree(r.reste)}**.` : `❌ ${ERREURS[r.reason] || ERREURS.invalid}`;
 
-const fichiers = f => [new AttachmentBuilder(carte(f), { name: 'flamme.png' })];
+const fichiers = f => [new AttachmentBuilder(carte(f), { name: 'flamme.webp' })];
 
 function annoncer(interaction, f, stade) {
     const id = getGuildConfig(interaction.guildId).flamme_announcement_channel_id;
@@ -95,7 +95,7 @@ function panneau(userId, f, message = '', avecBoutons = true) {
         .addTextDisplayComponents(new TextDisplayBuilder()
             .setContent(`### ${avecBoutons ? 'Ta flamme' : 'Flamme'} — ${f.nom}${message ? `\n${message}` : ''}`))
         .addMediaGalleryComponents(new MediaGalleryBuilder()
-            .addItems(new MediaGalleryItemBuilder().setURL('attachment://flamme.png')));
+            .addItems(new MediaGalleryItemBuilder().setURL('attachment://flamme.webp')));
     if (avecBoutons) {
         bloc.addActionRowComponents(...lignes(PANNEAU.map(([act, label]) =>
             bouton_(act, userId, label, act === 'nourrir' ? ButtonStyle.Primary : ButtonStyle.Secondary))));
