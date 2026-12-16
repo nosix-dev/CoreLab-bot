@@ -114,7 +114,7 @@ const caresser = id => action(id, f => {
     if (compte(f, 'caresser') >= K.parJour) return fail('limit');
     f.derniers.caresser = Date.now(); noter(f, 'caresser');
     f.humeur = Math.min(100, f.humeur + K.humeur);
-    return { ok: true, pieces: gagner(f, K.pieces) };
+    return { ok: true, pieces: gagner(f, K.pieces), ...ajouterXp(f, C.XP.caresser) };
 });
 
 const daily = id => action(id, f => {
@@ -129,7 +129,7 @@ const daily = id => action(id, f => {
     if (f.serie % 7 === 0) f.jokers++;
     f.derniers.daily = Date.now();
     f.buches += 5;
-    return { ok: true, jokersUtilises, pieces: gagner(f, 25 + Math.min(50, f.serie * 5)) };
+    return { ok: true, jokersUtilises, pieces: gagner(f, 25 + Math.min(50, f.serie * 5)), ...ajouterXp(f, C.XP.daily) };
 });
 
 const coffre = id => action(id, f => {
@@ -137,7 +137,7 @@ const coffre = id => action(id, f => {
     noter(f, 'coffre');
     const buches = rnd(2, 8), cristaux = Math.random() < 0.15 ? 1 : 0;
     f.buches += buches; f.cristaux += cristaux;
-    return { ok: true, buches, cristaux, pieces: gagner(f, rnd(20, 80)) };
+    return { ok: true, buches, cristaux, pieces: gagner(f, rnd(20, 80)), ...ajouterXp(f, C.XP.coffre) };
 });
 
 const foyer = id => action(id, f => {
@@ -145,9 +145,9 @@ const foyer = id => action(id, f => {
     if (reste) return fail('cooldown', { reste });
     f.derniers.foyer = Date.now(); noter(f, 'foyer');
     const tirage = Math.random();
-    if (tirage < 0.45) return { ok: true, pieces: gagner(f, rnd(10, 30)) };
-    if (tirage < 0.8) { const buches = rnd(1, 4); f.buches += buches; return { ok: true, buches }; }
-    return { ok: true, ...ajouterXp(f, rnd(20, 60)) };
+    if (tirage < 0.45) return { ok: true, pieces: gagner(f, rnd(10, 30)), ...ajouterXp(f, C.XP.foyer) };
+    if (tirage < 0.8) { const buches = rnd(1, 4); f.buches += buches; return { ok: true, buches, ...ajouterXp(f, C.XP.foyer) }; }
+    return { ok: true, ...ajouterXp(f, C.XP.foyer + rnd(20, 60)) };
 });
 
 const cueillir = id => action(id, f => {
@@ -156,7 +156,7 @@ const cueillir = id => action(id, f => {
     f.derniers.cueillir = Date.now(); noter(f, 'cueillir');
     const buches = rnd(3, 7);
     f.buches += buches;
-    return { ok: true, buches };
+    return { ok: true, buches, ...ajouterXp(f, C.XP.cueillir) };
 });
 
 // Trois quêtes par jour, payées automatiquement à la consultation

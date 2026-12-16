@@ -21,6 +21,8 @@ module.exports.FLAMME = {
     DEPART: { pieces: 50, buches: 10, cristaux: 1 },
     NOURRIR: { cooldown: 60_000, parJour: 30, xp: 18, humeur: 4, crepite: 0.10, mult: 4, doree: 0.03, piecesDorees: 10 },
     CARESSER: { cooldown: 2 * 60_000, parJour: 20, humeur: 8, pieces: 1 },
+    // XP gagnée par soin (nourrir : voir NOURRIR.xp)
+    XP: { caresser: 5, daily: 30, coffre: 15, cueillir: 10, foyer: 10 },
     FOYER_MS: 60 * 60_000,
     CUEILLIR_MS: 3 * 60 * 60_000,
     SOUFFLE_HUMEUR: 15,
