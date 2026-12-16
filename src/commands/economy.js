@@ -47,7 +47,6 @@ const {
   formatItem
 } = require('../core/collectionItems');
 const { getCardImage } = require('../core/pokemonCards');
-const { generateReelFrame, generateReelGif } = require('../handlers/wheelReelImage');
 
 // ────────────────────────────────────────────────
 // Économie CoreLab — casino & mini-jeux (💠 Scarabées)
@@ -1018,67 +1017,17 @@ async function runEco(interaction, sub) {
     }
     saveEconomy();
 
-    // Rouleau façon "ouverture de caisse" : la bande défile, ralentit, puis s'arrête sur le meilleur tirage.
+    // Roue animée pré-générée (une par rareté) : elle s'arrête sur la rareté du meilleur tirage.
     const best = results.reduce((a, b) => (getRarity(b.item.rarity).order > getRarity(a.item.rarity).order ? b : a));
     const bestRarity = getRarity(best.item.rarity);
-    // Vraie carte Pokémon : recherchée pendant l'animation de la roue (ne la ralentit pas)
-    const cardPromise = getCardImage(best.item);
-    const STEPS = [4, 4, 3, 3, 2, 2, 1, 1];                       // cases parcourues à chaque image (de plus en plus lent)
-    const DELAYS = [650, 650, 700, 750, 850, 1000, 1200, 1500];   // pause avant chaque image (ms)
-    const winnerIndex = 4 + STEPS.reduce((a, b) => a + b, 0);
-    // Bande sans doublon visible : une même carte ne peut pas apparaître deux fois à moins de 6 cases
-    // (et la carte gagnante n'est jamais répétée autour d'elle), sinon la roue montre des cartes en double.
-    const NEAR = 6;
-    const strip = [];
-    for (let i = 0; i < winnerIndex + 5; i++) {
-      if (i === winnerIndex) { strip.push(best.item); continue; }
-      let it = rollItem();
-      for (let tries = 0; tries < 40; tries++) {
-        const dupNear = strip.slice(-NEAR).some(x => x.id === it.id);
-        const dupWinner = Math.abs(i - winnerIndex) <= NEAR && it.id === best.item.id;
-        if (!dupNear && !dupWinner) break;
-        it = rollItem();
-      }
-      strip.push(it);
-    }
-    // Bande façon « ouverture de caisse » : une image par étape de l'animation
-    const hex = n => `#${n.toString(16).padStart(6, '0')}`;
-    const reelStrip = strip.map(it => ({ name: it.name, emoji: it.emoji, color: hex(getRarity(it.rarity).color) }));
+    const cardPromise = getCardImage(best.item); // vraie carte Pokémon, cherchée pendant l'animation
     const userName = interaction.user.displayName ?? interaction.user.username;
-    // Nom de fichier unique à chaque image : avec toujours « roue.png », Discord pouvait afficher
-    // l'ancienne et la nouvelle image ensemble (carte dupliquée) après la modification du message.
     const startText = `**${userName}** lance la roue${tours > 1 ? ` (${tours} tours)` : ''}...${tourOffert ? '\n💎 Tour offert Supporter !' : ''}`;
-
-    // Réponse publique tout de suite (la génération du GIF peut dépasser les 3 s autorisées par Discord).
     await interaction.deferReply();
-
-    // Toute l'animation est un SEUL GIF envoyé UNE fois (joué une seule fois, il s'arrête sur la carte gagnante).
-    // Plus aucune modification d'image : les anciennes images ne peuvent plus s'empiler dans le message.
-    const spec = (c, title, delay, final = false) => ({
-      opts: { strip: reelStrip, center: c, title, user: userName, final, guildId: interaction.guildId },
-      delay
-    });
-    const specs = [];
-    let center = 4;
-    specs.push(spec(center, '🎡 LA ROUE TOURNE...', DELAYS[0]));
-    for (let k = 0; k < STEPS.length; k++) {
-      center += STEPS[k];
-      const title = k < 4 ? '🎡 LA ROUE TOURNE...' : k < STEPS.length - 1 ? '🎡 LA ROUE RALENTIT...' : "🎡 ELLE S'ARRÊTE...";
-      specs.push(spec(center, title, k < STEPS.length - 1 ? DELAYS[k + 1] : 900));
-    }
-    specs.push(spec(winnerIndex, "🎡 LA ROUE S'ARRÊTE !", 10000, true));
-    const gifBuf = await generateReelGif(specs);
-
-    let finalFrame = null; // utilisé seulement si le GIF n'a pas pu être généré (image finale seule)
-    if (gifBuf) {
-      await interaction.editReply({ content: startText, files: [new AttachmentBuilder(gifBuf, { name: `roue-${interaction.id}.gif` })] });
-      await sleep(specs.slice(0, -1).reduce((t, f) => t + f.delay, 0) + 700); // on attend la fin de l'animation
-    } else {
-      finalFrame = await new AttachmentBuilder(
-        await generateReelFrame({ strip: reelStrip, center: winnerIndex, title: "🎡 LA ROUE S'ARRÊTE !", user: userName, final: true, guildId: interaction.guildId }),
-        { name: `roue-${interaction.id}.png` }
-      );
-    }
+    const roue = require('path').join(__dirname, '..', 'assets', 'wheel', `roue-${bestRarity.id}.gif`);
+    // Nom unique : évite que Discord réaffiche une ancienne image
+    await interaction.editReply({ content: startText, files: [new AttachmentBuilder(roue, { name: `roue-${interaction.id}.gif` })] });
+    await sleep(2800); // durée de l'animation
     const realCard = await cardPromise;
 
     const band = bestRarity.emoji.repeat(bestRarity.order >= 5 ? 10 : 8);
@@ -1124,9 +1073,8 @@ async function runEco(interaction, sub) {
       if (d.fields?.length) parts.push(d.fields.map(f => `**${f.name} :** ${f.value}`).join(' • '));
       if (d.footer?.text) parts.push(`-# ${d.footer.text}`);
       if (realCard?.url) parts.push(realCard.url);
-      // Avec le GIF on ne touche pas aux pièces jointes (on change seulement le texte) ; sans GIF on joint l'image finale.
+      // On ne touche pas au GIF, on change seulement le texte.
       const payload = { content: parts.join('\n').slice(0, 2000), embeds: [] };
-      if (finalFrame) { payload.files = [finalFrame]; payload.attachments = []; }
       return await interaction.editReply(payload);
     } catch (e) {
       console.error('[Eco][Roue] Impossible d\'afficher le résultat :', e.message);

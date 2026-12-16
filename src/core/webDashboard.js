@@ -706,18 +706,20 @@ const MODULES = [
     ]
   },
   {
-    id: 'diamant', name: '💎 Diamant', group: 'Serveur', toggle: 'diamant_gains_enabled',
-    desc: 'Active les gains gratuits de gemmes par messages et vocal pour la mascotte Diamant. Les données du diamant appartiennent aux utilisateurs.',
+    id: 'flamme', name: '🔥 Flamme', group: 'Serveur', toggle: 'flamme_gains_enabled',
+    desc: 'La flamme de chaque membre, à nourrir avec /flamme. Elle le suit sur tous les serveurs.',
     fields: [
-      B('diamant_gains_enabled', 'Activer les gains du diamant', true),
-      CH('diamant_announcement_channel_id', 'Salon des annonces du diamant', { hint: 'Salon optionnel pour annoncer les changements de stade. Les seuils de stade restent communs à tous les serveurs.' }),
-      N('diamant_message_gems', 'Gemmes gagnées par message', 2, 0, 1000, { section: 'Gains par message' }),
-      D('diamant_message_cooldown_ms', 'Délai entre deux gains (minutes)', 'minutes', 60000, 1, 0, 1440),
-      N('diamant_message_daily_cap', 'Plafond quotidien par membre', 40, 0, 100000, { hint: '0 = aucun gain par message.' }),
-      N('diamant_voice_gems', 'Gemmes gagnées par intervalle vocal', 5, 0, 1000, { section: 'Gains en vocal' }),
-      D('diamant_voice_interval_ms', 'Durée de l’intervalle vocal (minutes)', 'minutes', 60000, 5, 1, 1440),
-      N('diamant_voice_daily_cap', 'Plafond quotidien par membre', 50, 0, 100000, { hint: '0 = aucun gain en vocal.' }),
-      CHS('diamant_excluded_channels', 'Salons sans gain', { hint: 'Les messages et le temps vocal dans ces salons ne donnent aucune gemme.' })
+      B('flamme_gains_enabled', 'Activer les gains de pièces', true),
+      B('flamme_sparks_enabled', 'Étincelles sauvages dans les salons', false),
+      B('flamme_duels_enabled', 'Autoriser les duels', true),
+      CH('flamme_announcement_channel_id', 'Salon des annonces d’évolution'),
+      N('flamme_message_coins', 'Pièces gagnées par message', 2, 0, 1000, { section: 'Gains par message' }),
+      D('flamme_message_cooldown_ms', 'Délai entre deux gains (minutes)', 'minutes', 60000, 1, 0, 1440),
+      N('flamme_message_daily_cap', 'Plafond quotidien par membre', 40, 0, 100000),
+      N('flamme_voice_coins', 'Pièces gagnées par intervalle vocal', 5, 0, 1000, { section: 'Gains en vocal' }),
+      D('flamme_voice_interval_ms', 'Durée de l’intervalle vocal (minutes)', 'minutes', 60000, 5, 1, 1440),
+      N('flamme_voice_daily_cap', 'Plafond quotidien par membre', 50, 0, 100000),
+      CHS('flamme_excluded_channels', 'Salons sans gain')
     ]
   },
   {
@@ -1709,7 +1711,7 @@ async function route(req, res, { client }, url) {
   /* ---------- Connexion Discord ---------- */
   if (p === '/auth/login') {
     const state = crypto.randomBytes(16).toString('hex');
-    const returnTo = url.searchParams.get('return') === 'diamant' ? 'diamant' : 'dashboard';
+    const returnTo = url.searchParams.get('return') === 'flamme' ? 'flamme' : 'dashboard';
     states.set(state, { timestamp: Date.now(), returnTo });
     console.log(`[WebDashboard] login : client_id=${CLIENT_ID} secret=${SECRET.length} car. redirect=${REDIRECT}`);
     const q = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', scope: 'identify guilds', redirect_uri: REDIRECT, state });
@@ -1759,8 +1761,8 @@ async function route(req, res, { client }, url) {
         exp: Date.now() + SESSION_MS
       }, SECRET);
       const stateInfo = states.get(state);
-      const destination = stateInfo?.returnTo === 'diamant'
-        ? `${SITE.replace(/\/$/, '')}/diamant.html#token=${token}`
+      const destination = stateInfo?.returnTo === 'flamme'
+        ? `${SITE.replace(/\/$/, '')}/flamme.html#token=${token}`
         : `${SITE}#token=${token}`;
       return go(destination);
     } catch (e) {
@@ -1788,6 +1790,29 @@ async function route(req, res, { client }, url) {
 
   /* ---------- Session ---------- */
   const tok = (req.headers.authorization || '').replace('Bearer ', '');
+  // Classement Flamme : public (page flamme.html)
+  if (p === '/api/flammes' && req.method === 'GET') {
+    try {
+      const flamme = require('./flamme');
+      const tout = flamme.classement('xp', Infinity);
+      const stats = { total: tout.length, level: tout.length ? +(tout.reduce((n, x) => n + flamme.niveauDe(x.f.xp), 0) / tout.length).toFixed(1) : 0, streak: Math.max(0, ...tout.map(x => x.f.meilleureSerie)) };
+      const sess = lireSession(tok, SECRET);
+      const ranking = await Promise.all(flamme.classement(url.searchParams.get('tri') === 'duels' ? 'duelsGagnes' : 'xp', 50).map(async ({ id, f }, index) => {
+        const user = client.users.cache.get(id) || await client.users.fetch(id).catch(() => null);
+        const stade = flamme.stadeDe(f);
+        return {
+          rank: index + 1, userId: id, name: user?.globalName || user?.username || f.nom,
+          avatar: user?.displayAvatarURL({ size: 128 }) || 'https://cdn.discordapp.com/embed/avatars/0.png',
+          flamme: f.nom, temperament: f.temperament, stage: stade.nom, stageNumber: stade.num,
+          level: flamme.niveauDe(f.xp), xp: f.xp, coins: f.pieces, mood: f.humeur, streak: f.serie, duels: f.duelsGagnes,
+        };
+      }));
+      return J(200, { updatedAt: new Date().toISOString(), stats, me: (sess && ranking.find(r => r.userId === sess.user.id)) || null, ranking });
+    } catch (e) {
+      console.error('[WebDashboard] classement flamme :', e.message);
+      return J(500, { error: 'flammes' });
+    }
+  }
   const sess = lireSession(tok, SECRET);
   if (!sess) return J(401, { error: 'unauthorized' });
   /* Actualisation de la liste des serveurs : relit Discord et renvoie un nouveau jeton de session */
@@ -2191,45 +2216,6 @@ async function route(req, res, { client }, url) {
     } catch (e) {
       console.error('[WebDashboard] summary :', e.message);
       return J(500, { error: 'summary' });
-    }
-  }
-  if (p === '/api/diamants' && req.method === 'GET') {
-    try {
-      const { stockage } = require('./data');
-      const { getStage } = require('./diamant');
-      const rows = Object.entries(stockage.diamants || {})
-        .map(([id, d]) => ({ id, d }))
-        .sort((a, b) => (b.d.xp || 0) - (a.d.xp || 0) || (b.d.gems || 0) - (a.d.gems || 0))
-        .slice(0, 50);
-      const ranking = await Promise.all(rows.map(async (row, index) => {
-        const stage = getStage(row.d);
-        const user = client.users.cache.get(row.id) || await client.users.fetch(row.id).catch(() => null);
-        const avatar = user?.avatar
-          ? `https://cdn.discordapp.com/avatars/${row.id}/${user.avatar}.${user.avatar.startsWith('a_') ? 'gif' : 'png'}?size=128`
-          : `https://cdn.discordapp.com/embed/avatars/${(Number(row.id) >> 22) % 6}.png`;
-        return {
-          rank: index + 1,
-          userId: row.id,
-          name: user?.globalName || user?.username || String(row.d.name || 'Diamant'),
-          avatar,
-          diamant: String(row.d.name || 'Diamant'),
-          temperament: String(row.d.temperament || ''),
-          stage: stage.nom,
-          level: Number(row.d.level || 1),
-          xp: Number(row.d.xp || 0),
-          gems: Number(row.d.gems || 0),
-          mood: Math.max(0, Math.min(100, Number(row.d.mood || 0))),
-          stageNumber: stage.niveau,
-        };
-      }));
-      return J(200, {
-        updatedAt: new Date().toISOString(),
-        me: ranking.find(row => row.userId === sess.user.id) || null,
-        ranking,
-      });
-    } catch (e) {
-      console.error('[WebDashboard] classement diamant :', e.message);
-      return J(500, { error: 'diamants' });
     }
   }
   if (p === '/api/logout' && req.method === 'POST') { return J(200, { ok: true }); }
