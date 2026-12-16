@@ -1827,6 +1827,20 @@ async function route(req, res, { client }, url) {
   const tok = (req.headers.authorization || '').replace('Bearer ', '');
   const sess = lireSession(tok, SECRET);
   if (!sess) return J(401, { error: 'unauthorized' });
+
+  /* ---------- Ma Flamme (CoreBoard) ---------- */
+  if (p === '/api/me/flamme') {
+    const web = require('./flammeWeb'), uid = String(sess.user?.id || '');
+    try {
+      if (req.method === 'GET') return J(200, web.etat(uid));
+      if (req.method !== 'POST') return J(405, { error: 'method' });
+      const corps = await readBody(req, 2000);
+      return J(200, web.jouer(uid, typeof corps === 'string' ? JSON.parse(corps) : corps));
+    } catch (e) {
+      console.error('[WebDashboard] ma flamme :', e.message);
+      return J(500, { error: 'flamme' });
+    }
+  }
   /* Actualisation de la liste des serveurs : relit Discord et renvoie un nouveau jeton de session */
   if (p === '/api/me/refresh' && req.method === 'POST') {
     const uid = String(sess.user?.id || '');
