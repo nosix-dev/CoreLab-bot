@@ -7,7 +7,9 @@
 // - Rien n'est stocké : ni l'audio, ni l'image, ni la transcription (cache mémoire 30 min)
 // - Limite par serveur, timeout, concurrence limitée
 // ────────────────────────────────────────────────
-const GEMINI_MODEL = process.env.GEMINI_MEDIA_MODEL || process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const GEMINI_MODEL = process.env.GEMINI_MEDIA_MODEL || 'gemini-3.8-flash';
+let derniereErreur = '';
+const echec = raison => { derniereErreur = raison; console.error('[AiMedia]', raison); return null; };
 const endpoint = () => `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 const TIMEOUT_MS = 30000;
@@ -90,9 +92,10 @@ async function telecharger(url, maxBytes) {
 
 async function appelGemini(parts, systemPrompt, guildId) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-  if (running >= MAX_CONCURRENT) return null;
-  if (!quotaOk(guildId || 'global')) return null;
+  derniereErreur = '';
+  if (!apiKey) return echec('clé GEMINI_API_KEY absente');
+  if (running >= MAX_CONCURRENT) return echec('trop d\'analyses en cours, réessaie');
+  if (!quotaOk(guildId || 'global')) return echec('limite par minute atteinte');
   running++;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -104,17 +107,19 @@ async function appelGemini(parts, systemPrompt, guildId) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts }],
-        generationConfig: { temperature: 0.1, maxOutputTokens: 1200 }
+        generationConfig: { temperature: 0.1, maxOutputTokens: 4000 }
       })
     });
-    if (!res.ok) { console.error('[AiMedia] API Gemini :', res.status); return null; }
+    if (!res.ok) {
+      console.error('[AiMedia] détail :', (await res.text().catch(() => '')).slice(0, 500));
+      return echec(`erreur Gemini ${res.status} (modèle ${GEMINI_MODEL})`);
+    }
     const data = await res.json();
-    if (data?.promptFeedback?.blockReason) return null;
+    if (data?.promptFeedback?.blockReason) return echec('image refusée par Gemini');
     const txt = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-    return txt || null;
+    return txt || echec(`réponse vide (${data?.candidates?.[0]?.finishReason || 'sans motif'})`);
   } catch (e) {
-    console.error('[AiMedia] Échec :', e.name === 'AbortError' ? 'timeout' : e.message);
-    return null;
+    return echec(e.name === 'AbortError' ? 'délai dépassé' : e.message);
   } finally {
     clearTimeout(timer);
     running--;
@@ -147,6 +152,7 @@ async function transcrireVocal(attachment, { guildId } = {}) {
 
 /** Décrit jusqu'à 3 images (pièces jointes). @returns {Promise<string|null>} */
 async function decrireImages(attachments, { guildId } = {}) {
+  derniereErreur = '';
   const liste = (attachments || [])
     .filter(a => a?.url && IMAGE_MIME_OK.includes(String(a.contentType || '').split(';')[0]))
     .slice(0, MAX_IMAGES);
@@ -170,4 +176,4 @@ async function decrireImages(attachments, { guildId } = {}) {
   return texte;
 }
 
-module.exports = { transcrireVocal, decrireImages, assainir, MAX_AUDIO_SECS };
+module.exports = { derniereErreur: () => derniereErreur, transcrireVocal, decrireImages, assainir, MAX_AUDIO_SECS };

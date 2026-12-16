@@ -67,12 +67,12 @@ async function traiterReaction(reaction, user) {
     let message = reaction.message;
     if (message.partial) message = await message.fetch().catch(() => null);
     if (!message?.guild) return;
-    if (!reglages(message.guild.id).images) return;
-    if (!peutRepondre(message.channel)) return;
+    if (!reglages(message.guild.id).images) return console.warn('[AiMedia] réaction 🖼️ ignorée : option images désactivée (/accessibilite images:True)');
+    if (!peutRepondre(message.channel)) return console.warn('[AiMedia] réaction 🖼️ ignorée : permissions manquantes dans le salon');
     if (dejaTraite.has(`img:${message.id}`)) return;
 
     const imgs = [...message.attachments.values()].filter(a => String(a.contentType || '').startsWith('image/'));
-    if (!imgs.length) return;
+    if (!imgs.length) return console.warn('[AiMedia] réaction 🖼️ ignorée : aucune image jointe au message');
 
     const maintenant = Date.now();
     if (maintenant - (dernierParUser.get(user.id) || 0) < USER_COOLDOWN_MS) return;
@@ -81,7 +81,11 @@ async function traiterReaction(reaction, user) {
     marquer(`img:${message.id}`);
 
     const texte = await AM.decrireImages(imgs, { guildId: message.guild.id });
-    if (!texte) { dejaTraite.delete(`img:${message.id}`); return; }
+    if (!texte) {
+      dejaTraite.delete(`img:${message.id}`);
+      await repondre(message, `❌ Impossible de décrire cette image : ${AM.derniereErreur() || 'format ou taille non pris en charge'}.`);
+      return;
+    }
     await repondre(message, `🖼️ **Description de l'image (IA)**\n>>> ${texte}\n-# Générée automatiquement, peut contenir des erreurs.`);
   } catch (e) {
     console.error('[AiMedia] réaction :', e.message);
