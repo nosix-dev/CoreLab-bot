@@ -83,11 +83,12 @@ const MERGES = [
   },
   {
     name: 'role',
-    description: '🎭 Gérer les rôles : ajouter, retirer, supprimer, temporaires',
+    description: '🎭 Gérer les rôles : ajouter, retirer, modifier, supprimer, temporaires',
     subs: [
       { from: 'role-ajouter', as: 'ajouter', en: 'add' },
       { from: 'role-retirer', as: 'retirer', en: 'remove' },
       { from: 'role-delete', as: 'supprimer', en: 'delete' },
+      { from: 'role-modifier', as: 'modifier', en: 'edit' },
       { from: 'role-temporaire', as: 'temporaire', en: 'temp' },
       { from: 'role-temporaire-liste', as: 'temporaire-liste', en: 'temp-list' },
       { from: 'role-temporaire-retirer', as: 'temporaire-retirer', en: 'temp-remove' }

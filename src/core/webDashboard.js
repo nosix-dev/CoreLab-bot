@@ -835,7 +835,7 @@ const hasAccess = (perms, owner) => {
 function dashboardPageList() {
   const pages = [
     { id: 'overview', name: 'Vue d’ensemble' }, { id: 'commands', name: 'Commandes' },
-    { id: 'announcements', name: 'Annonces' }, { id: 'embeds', name: 'Messages' }, { id: 'dm', name: 'Messages privés' }, { id: 'social', name: 'Alertes réseaux' },
+    { id: 'announcements', name: 'Annonces' }, { id: 'embeds', name: 'Messages' }, { id: 'dm', name: 'Messages privés' }, { id: 'roles', name: 'Rôles' }, { id: 'social', name: 'Alertes réseaux' },
     { id: 'giveaways', name: 'Giveaways' },
     { id: 'community', name: 'Hall of Fame & votes' },
     { id: 'invites', name: 'Invitations' },
@@ -900,7 +900,7 @@ function dashboardApiPage(pathname) {
   const aliases = {
     'ticket-settings': 'tickets', transcripts: 'tickets', transcript: 'tickets',
     reports: 'discipline', 'quarantine-setup': 'discipline', mod: 'discipline',
-    announcements: 'announcements', embeds: 'embeds', messages: 'embeds', dm: 'dm', giveaways: 'giveaways',
+    announcements: 'announcements', embeds: 'embeds', messages: 'embeds', dm: 'dm', roles: 'roles', giveaways: 'giveaways',
     community: 'community', notifs: 'social', radar: 'security', 'honeypot-media': 'honeypot', 'welcome-logo': 'welcome',
     audit: 'logs', staff: 'stafftools', absences: 'stafftools', invites: 'invites'
   };
@@ -2704,6 +2704,9 @@ async function route(req, res, { client }, url) {
 
   // ---------- Page « Messages privés » : envoi de MP à des membres / rôles (voir dashDM.js) ----------
   if (await require('./dashDM').handle({ req, p, J, sess, client, readBody })) return;
+
+  // ---------- Page « Rôles » : nom, couleur, permissions, création / suppression (voir dashRoles.js) ----------
+  if (await require('./dashRoles').handle({ req, p, J, sess, client, readBody })) return;
 
   // ---------- Annonces programmées (même stockage que /planifier) ----------
   // ---------- Image d'une annonce (envoyée depuis le PC) ----------
