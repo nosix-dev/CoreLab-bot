@@ -328,9 +328,7 @@ function fictifMark(ctx, W, H, color = '#000', alpha = 0.055) {
 function newCard(W, H, radius = 46, pad = 42) {
   const canvas = createCanvas(W + pad * 2, H + pad * 2);
   const ctx = canvas.getContext('2d');
-  const bg = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, 80, canvas.width / 2, canvas.height / 2, canvas.width * 0.75);
-  bg.addColorStop(0, '#2a2f3a'); bg.addColorStop(1, '#0e1014');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // Fond transparent : seule la carte (avec son ombre) est dessinée
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 38; ctx.shadowOffsetY = 16;
   ctx.fillStyle = '#000'; roundedRect(ctx, pad, pad, W, H, radius); ctx.fill();
@@ -678,9 +676,7 @@ async function generatePasseport(profile, avatarUrl) {
   const r = rng(seed);
 
   // ── Support : couverture bleu nuit visible autour des pages
-  const desk = ctx.createLinearGradient(0, 0, W, H);
-  desk.addColorStop(0, '#0f1c3a'); desk.addColorStop(1, '#17284e');
-  ctx.fillStyle = desk; ctx.fillRect(0, 0, W, H);
+  // Fond transparent (plus de couverture sombre derrière les pages)
 
   const PW = 640, PH = 800, PY = 50, LX = 50, RX = 710;
 

@@ -7,6 +7,10 @@ const {
   EmbedBuilder,
   AttachmentBuilder,
   MessageFlags,
+  ContainerBuilder,
+  TextDisplayBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
 } = require('discord.js');
 const { getGuildBucket, persist } = require('../core/config');
 const { toCV2Payload } = require('../core/componentsV2');
@@ -72,6 +76,22 @@ function errEmbed(text) {
 
 function okEmbed(text) {
   return new EmbedBuilder().setColor(0x57f287).setDescription(`✅ ${text}`);
+}
+
+// Affiche une carte RP (image) dans un Container Components V2
+function cardPayload(title, buffer, fileName) {
+  const file = new AttachmentBuilder(buffer, { name: fileName });
+  const container = new ContainerBuilder()
+    .setAccentColor(0xE8510D)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(title))
+    .addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${fileName}`)),
+    );
+  return { components: [container], files: [file], flags: MessageFlags.IsComponentsV2 };
+}
+
+function fullName(p) {
+  return `${p.prenom || ''} ${String(p.nom || '').toUpperCase()}`.trim();
 }
 
 // ────────────────────────────────────────────────
@@ -287,9 +307,7 @@ async function execute(interaction) {
     try {
       const avatarUrl = target.displayAvatarURL({ extension: 'png', size: 256 });
       const buffer = await generateCarteIdentite(profile, avatarUrl);
-      const file = new AttachmentBuilder(buffer, { name: 'carte-identite.png' });
-
-      return interaction.editReply({ files: [file] });
+      return interaction.editReply(cardPayload(`## 🪪 Carte d'identité — ${fullName(profile)}`, buffer, 'carte-identite.png'));
     } catch (e) {
       console.error('[RP] Erreur génération CI :', e);
       return interaction.editReply({
@@ -318,9 +336,7 @@ async function execute(interaction) {
         dateExpiration: profile.dateExpirationPermis || profile.dateExpiration,
       };
       const buffer = await generatePermis(profileForPermis, avatarUrl);
-      const file = new AttachmentBuilder(buffer, { name: 'permis.png' });
-
-      return interaction.editReply({ files: [file] });
+      return interaction.editReply(cardPayload(`## 🚗 Permis de conduire — ${fullName(profile)}`, buffer, 'permis.png'));
     } catch (e) {
       console.error('[RP] Erreur génération permis :', e);
       return interaction.editReply({
@@ -404,9 +420,7 @@ async function execute(interaction) {
     try {
       const avatarUrl = target.displayAvatarURL({ extension: 'png', size: 256 });
       const buffer = await generatePasseport(profile, avatarUrl);
-      const file = new AttachmentBuilder(buffer, { name: 'passeport.png' });
-
-      return interaction.editReply({ files: [file] });
+      return interaction.editReply(cardPayload(`## 🛂 Passeport — ${fullName(profile)}`, buffer, 'passeport.png'));
     } catch (e) {
       console.error('[RP] Erreur génération passeport :', e);
       return interaction.editReply({
