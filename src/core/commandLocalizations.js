@@ -449,7 +449,7 @@ const FRENCH_NAMES = {
   accessibilite: 'accessibilité', acheter: 'acheter', auto: 'automatique', autorole: 'rôle-auto', backup: 'sauvegarde',
   banniere: 'bannière', config: 'réglage', 'config-ia': 'réglage-ia', 'config-panel': 'panneau-réglages',
   definir: 'définir', delai: 'délai', desactiver: 'désactiver', discon: 'bouclier', eco: 'économie', ecrire: 'écrire',
-  embed: 'encart', emojis: 'émojis', enchere: 'enchère', encherir: 'enchérir', expedition: 'expédition',
+  embed: 'embed', emojis: 'émojis', enchere: 'enchère', encherir: 'enchérir', expedition: 'expédition',
   leaderboard: 'palmarès', lfg: 'cherche-joueurs', members: 'membres', modmail: 'courrier-modération',
   prefix: 'préfixe', premium: 'prémium', quetes: 'quêtes', recompenses: 'récompenses', 'reglement-edit': 'règlement-modifier',
   reputation: 'réputation', reseau: 'réseau', starboard: 'tableau-étoiles', stats: 'statistiques', stop: 'arrêter',
