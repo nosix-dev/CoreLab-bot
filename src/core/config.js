@@ -22,6 +22,8 @@ function obtenirConfigGuilde(idGuilde) {
             send_rules_dm: false,
             rules_dm_text: '',
             welcome_dm_enabled: true,
+            autoresponse_enabled: false,   // modules à interrupteur : désactivés par défaut sur un nouveau serveur
+            flamme_gains_enabled: false,
             welcome_dm_message: 'Bienvenue sur le serveur, profite bien !',
             ticket_reasons: {},
             ticket_panels: {},

@@ -56,7 +56,7 @@ const { getCardImage } = require('../core/pokemonCards');
 // ────────────────────────────────────────────────
 
 const DEFAULT_SETTINGS = {
-  enabled: true,
+  enabled: false,
   currencyName: 'Scarabée',
   currencyEmoji: '💠',
   dailyAmount: 200,

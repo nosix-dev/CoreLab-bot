@@ -307,7 +307,7 @@ const MODULES = [
     id: 'interserveur', name: '🌐 Interserveur', group: 'Réseau', toggle: 'enabled', store: 'interserveur',
     desc: 'Relie un salon au réseau CoreLab et discute avec d’autres communautés.',
     fields: [
-      B('enabled', 'Activer le réseau', true),
+      B('enabled', 'Activer le réseau', false),
       CH('channelId', 'Salon relié', { dep: 'enabled' })
     ]
   },
@@ -315,7 +315,7 @@ const MODULES = [
     id: 'rankup', name: '🏆 Rankup', group: 'Animation', toggle: 'enabled', store: 'rankup',
     desc: 'Des rôles automatiques selon les messages et le temps passé en vocal.',
     fields: [
-      B('enabled', 'Activer le Rankup', true),
+      B('enabled', 'Activer le Rankup', false),
       S('mode', 'Condition quand un palier demande messages et vocal', 'all', O(['all', 'Les deux'], ['any', 'L’un des deux']), { dep: 'enabled' }),
       CH('channelId', 'Salon d’annonce (optionnel)', { dep: 'enabled' }),
       { key: 'ranks', label: 'Paliers', type: 'ranks', def: [], assign: true, dep: 'enabled', hint: '0 = pas de condition sur ce critère. Les rôles dangereux, gérés par un bot ou au-dessus du bot sont refusés.' }
@@ -325,7 +325,7 @@ const MODULES = [
     id: 'economy', name: '💰 Économie', group: 'Économie', toggle: 'enabled', store: 'economy',
     desc: 'Monnaie, gains automatiques, boutique de rôles et paramètres de l’économie du serveur.',
     fields: [
-      B('enabled', 'Activer l’économie', true),
+      B('enabled', 'Activer l’économie', false),
       T('currencyName', 'Nom de la monnaie', 32, { section: 'Monnaie' }),
       T('currencyEmoji', 'Emoji de la monnaie', 32),
       N('dailyAmount', 'Gain quotidien', 200, 0, 1000000000, { section: 'Récompenses existantes' }),
@@ -1051,7 +1051,7 @@ function source(mod, guildId) {
   if (mod.store === 'interserveur') {
     const api = interserveurApi();
     const v = api ? api.cfgOf(guildId, false) : null;
-    return { enabled: v ? v.enabled !== false : true, channelId: v?.channelId || null, blocked: v?.blocked || [] };
+    return { enabled: v ? v.enabled !== false : false, channelId: v?.channelId || null, blocked: v?.blocked || [] };
   }
   if (mod.store === 'rankup') {
     const api = rankupApi();

@@ -68,7 +68,7 @@ function cfgOf(guildId, create = false) {
   const g = String(guildId);
   if (!donnees[g]) {
     if (!create) return null;
-    donnees[g] = { enabled: true, mode: 'all', channelId: null, ranks: [] };
+    donnees[g] = { enabled: false, mode: 'all', channelId: null, ranks: [] };
     sauver();
   }
   const c = donnees[g];
