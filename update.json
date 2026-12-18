@@ -1,0 +1,54 @@
+{
+  "channelId": "1513697900050387045",
+  "version": "5.5.51",
+  "date": "2026-12-18",
+  "mention": true,
+  "titre": "📌 Mise à jour 5.5.51 — Anti-Ghostping, Anti-arnaque & Sélecteur de couleur (5.5.51)",
+  "article": {
+    "label": "Changelog",
+    "emoji": "📜",
+    "url": "https://corelab-4cn.pages.dev/docs#p-changelog"
+  },
+  "intro": "La protection **CoreLab évolue !** **Anti-Ghostping** en temps réel, **Anti-arnaque (OCR)** contre les fausses images crypto, et un nouveau **sélecteur de couleur** pour tout personnaliser.",
+  "banniere": {
+    "titre": "PROTECTION",
+    "sousTitre": "AMÉLIORÉE",
+    "accroche": "Anti-Ghostping en temps réel et détection automatique des fausses images et arnaques crypto.",
+    "commandes": [
+      "/panneau protection"
+    ]
+  },
+  "modifications": {
+    "👻 Anti-Ghostping": [
+      "[~] L'annonce **« GhostPing activé »** arrive dans les logs de protection dès l'envoi : auteur, personnes ou rôles mentionnés, contenu et lien vers le message.",
+      "[~] Si le message est supprimé, **la même annonce est modifiée en « Ghost Ping détecté »**, avec le temps écoulé avant la suppression.",
+      "[i] Si l'annonce n'est plus en mémoire (bot redémarré, message très ancien), l'ancienne alerte « Ghost Ping détecté » est envoyée comme avant.",
+      "[i] Le compteur de menaces, le Radar du CoreBoard et le salon de transparence ne comptent que les vrais ghost pings, pas les simples mentions."
+    ],
+    "🖼️ Anti-arnaque (OCR)": [
+      "[+] Reconnaît les fausses promos **$TRUMP**, « Trump coin », « double your BTC », « send ETH / BTC », « wallet address », codes promo et faux bonus.",
+      "[+] Un nom comme **Trump, Elon Musk ou Binance**, ou un mot comme **bitcoin, wallet ou token**, associé à un mot d'arnaque (airdrop, giveaway, claim…) suffit à supprimer l'image.",
+      "[i] Une capture d'actualité crypto sans mot d'arnaque n'est pas supprimée, et les mots sont lus en entier (« method » ou « together » ne déclenchent rien)."
+    ],
+    "🎨 Sélecteur de couleur": [
+      "[+] Le **sélecteur de couleur natif de Discord** (palette visuelle + code hex) remplace la liste de carrés et le champ hexadécimal dans tous les menus de personnalisation.",
+      "[~] Disponible pour : apparence du panneau de tickets et des formulaires, règlement, embeds et broadcast, bienvenue / au revoir, cartes de bienvenue et d'au revoir (accent, fond, titre, contour de l'avatar), **/role-modifier** et **/crypto-panel**.",
+      "[+] Cartes de bienvenue / au revoir : une liste **« Rétablir par défaut »** remet une couleur à son réglage d'origine. Dans **/role-modifier**, l'option **« Retirer la couleur du rôle »** supprime la couleur.",
+      "[i] Si Discord refuse le sélecteur sur un serveur, le bot repasse automatiquement sur les carrés de couleur et le champ hex.",
+      "[i] Les options de commandes slash (par exemple **/vote**) et la couleur des boutons de raisons de ticket gardent leur saisie actuelle."
+    ],
+    "⚙️ Activation": [
+      "[i] Toutes les fonctionnalités sont configurables dans **/panneau protection**.",
+      "[i] Anti-Ghostping : onglet Protection, « Anti-Ghostping ».",
+      "[i] Anti-arnaque (OCR) : section « Anti-arnaque (OCR) ».",
+      "[i] Les images détectées sont supprimées, le membre reçoit un avertissement et la détection est loguée dans le salon de protection. Les modérateurs sont ignorés.",
+      "[i] Le sélecteur de couleur s'ouvre directement dans les fenêtres de personnalisation existantes, sans réglage à activer."
+    ]
+  },
+  "pied": "Ajoute CoreLab sur tes autres serveurs.",
+  "support": {
+    "label": "Inviter le bot",
+    "emoji": "🚀",
+    "url": "https://discord.com/oauth2/authorize?client_id=1403513450273177772&scope=bot%20applications.commands&permissions=8"
+  }
+}
