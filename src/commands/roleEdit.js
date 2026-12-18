@@ -13,8 +13,11 @@ const {
   StringSelectMenuBuilder,
   ModalBuilder,
   TextInputBuilder,
-  TextInputStyle
+  TextInputStyle,
+  LabelBuilder,
+  StringSelectMenuOptionBuilder
 } = require('discord.js');
+const { buildColorLabel, lireCouleurChamp } = require('../core/colorPalette');
 const rp = require('../core/rolePerms');
 
 const safeName = r => String(r || '').replace(/@/g, '@\u200b');
@@ -247,15 +250,14 @@ const roleEdit = {
 
           case 'roleedit_namecolor': {
             const modal = new ModalBuilder().setCustomId('roleedit_modal').setTitle('Nom et couleur du rôle');
-            modal.addComponents(
-              new ActionRowBuilder().addComponents(
-                new TextInputBuilder().setCustomId('name').setLabel('Nom du rôle').setStyle(TextInputStyle.Short)
-                  .setRequired(true).setMaxLength(100).setValue(pending.name.slice(0, 100))
-              ),
-              new ActionRowBuilder().addComponents(
-                new TextInputBuilder().setCustomId('color').setLabel('Couleur (hex, ex : #E8510D) — vide = aucune').setStyle(TextInputStyle.Short)
-                  .setRequired(false).setMaxLength(9).setValue(rp.hexOf(pending.color))
-              )
+            const nameInput = new TextInputBuilder().setCustomId('name').setStyle(TextInputStyle.Short)
+              .setRequired(true).setMaxLength(100).setValue(pending.name.slice(0, 100));
+            const noneSelect = new StringSelectMenuBuilder().setCustomId('color_none').setRequired(false).setMinValues(0).setMaxValues(1)
+              .addOptions(new StringSelectMenuOptionBuilder().setLabel('Retirer la couleur du rôle').setValue('none'));
+            modal.addLabelComponents(
+              new LabelBuilder().setLabel('Nom du rôle').setTextInputComponent(nameInput),
+              buildColorLabel({ customId: 'color', label: 'Couleur du rôle', current: pending.color || 0 }),
+              new LabelBuilder().setLabel('Sans couleur (optionnel)').setStringSelectMenuComponent(noneSelect)
             );
             await i.showModal(modal);
             const sub = await i.awaitModalSubmit({
@@ -264,10 +266,13 @@ const roleEdit = {
             }).catch(() => null);
             if (!sub) return;
             const name = sub.fields.getTextInputValue('name').trim();
-            const color = rp.parseColor(sub.fields.getTextInputValue('color'));
+            let removeColor = false;
+            try { removeColor = sub.fields.getStringSelectValues('color_none').includes('none'); } catch { /* absent */ }
+            const picked = lireCouleurChamp(sub.fields, 'color');
+            const color = removeColor ? 0 : picked === undefined ? pending.color : picked;
             if (!name) note = '⚠️ Le nom ne peut pas être vide : il n’a pas été changé.';
             else pending.name = name.slice(0, 100);
-            if (color === null) note = `${note ? note + '\n' : ''}⚠️ Couleur invalide (ex : \`#E8510D\`) : elle n’a pas été changée.`;
+            if (color === null) note = `${note ? note + '\n' : ''}⚠️ Couleur invalide : elle n’a pas été changée.`;
             else pending.color = color;
             return sub.update(render());
           }

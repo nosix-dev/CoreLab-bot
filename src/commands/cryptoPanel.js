@@ -13,6 +13,7 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
+  LabelBuilder,
   MessageFlags,
   AttachmentBuilder,
   ContainerBuilder,
@@ -56,6 +57,7 @@ try {
 const MAX_CUSTOM = 14; // 10 presets + 14 custom + "Autre" = 25 options max dans un select
 const PANEL_TIMEOUT = 15 * 60 * 1000;
 const DEFAULT_COLOR = 0xE8510D;
+const { buildColorLabel, lireCouleurChamp } = require('../core/colorPalette');
 const DEFAULT_TITLE = '💰 Adresses crypto';
 const DEFAULT_DESC = "Envoie uniquement sur le **réseau indiqué**. Vérifie toujours l'adresse avant d'envoyer : une transaction crypto est **irréversible**.";
 
@@ -409,6 +411,14 @@ function input(id, label, { style = TextInputStyle.Short, required = false, valu
   return new ActionRowBuilder().addComponents(t);
 }
 
+// Même champ que input(), mais dans un Label (nécessaire pour mélanger avec le color picker)
+function labelInput(id, label, opts = {}) {
+  const t = new TextInputBuilder().setCustomId(id).setStyle(opts.style ?? TextInputStyle.Short).setRequired(false).setMaxLength(opts.max ?? 100);
+  if (opts.placeholder) t.setPlaceholder(opts.placeholder.slice(0, 100));
+  if (opts.value) t.setValue(String(opts.value).slice(0, opts.max ?? 100));
+  return new LabelBuilder().setLabel(label).setTextInputComponent(t);
+}
+
 // ── Commande ──
 
 const data = new SlashCommandBuilder()
@@ -557,18 +567,19 @@ async function execute(interaction) {
       const modal = new ModalBuilder()
         .setCustomId(modalId)
         .setTitle('Apparence du panneau')
-        .addComponents(
-          input('title', 'Titre', { max: 100, value: cfg.title, placeholder: DEFAULT_TITLE }),
-          input('desc', 'Description', { style: TextInputStyle.Paragraph, max: 1000, value: cfg.description, placeholder: 'Vide = description par défaut' }),
-          input('footer', 'Footer', { max: 100, value: cfg.footer }),
-          input('color', 'Couleur (hex, ex : FFFFFF)', { max: 7, value: cfg.color != null ? cfg.color.toString(16).padStart(6, '0') : null })
+        .addLabelComponents(
+          labelInput('title', 'Titre', { max: 100, value: cfg.title, placeholder: DEFAULT_TITLE }),
+          labelInput('desc', 'Description', { style: TextInputStyle.Paragraph, max: 1000, value: cfg.description, placeholder: 'Vide = description par défaut' }),
+          labelInput('footer', 'Footer', { max: 100, value: cfg.footer }),
+          buildColorLabel({ customId: 'color', label: 'Couleur du panneau', current: cfg.color ?? DEFAULT_COLOR })
         );
       const sub = await askModal(i, modal);
       if (!sub) return;
-      const color = parseColor(sub.fields.getTextInputValue('color'));
-      if (color.error) {
-        return say(sub, { content: '❌ Couleur invalide : utilise un code hexadécimal à 6 caractères (ex : `FFFFFF`).', ...ephemeral });
+      const picked = lireCouleurChamp(sub.fields, 'color');
+      if (picked === null) {
+        return say(sub, { content: '❌ Couleur invalide.', ...ephemeral });
       }
+      const color = { value: picked === undefined || picked === (cfg.color ?? DEFAULT_COLOR) ? cfg.color : picked };
       cfg.title = sub.fields.getTextInputValue('title').trim() || null;
       cfg.description = sub.fields.getTextInputValue('desc').trim() || null;
       cfg.footer = sub.fields.getTextInputValue('footer').trim() || null;

@@ -60,27 +60,36 @@ const SPAM_TIMEOUT_MS = 5 * 60 * 1000;
 const { getProtectionLogChannelId } = require('../core/protectionLog');
 async function sendProtectionLog(guild, embed, files = [], opts = {}) {
   // opts.classic = true : vrai embed Discord (champs côte à côte), sans conversion en Components V2
+  // opts.logOnly = true : écrit seulement dans le salon de logs de protection (ni Radar, ni compteur, ni salon public)
+  // opts.edit    = message : met à jour ce message du salon de logs au lieu d'en envoyer un nouveau
+  // Renvoie le message du salon de logs (envoyé ou modifié), ou null.
   const toPayload = opts.classic ? (p) => ({ embeds: p.embeds, files: p.files }) : toCV2Payload;
-  require('../core/radarLog').depuisEmbed(guild, embed); // journal du Radar (dashboard)
-  // Compteur « menaces bloquées » (site + /statut) : uniquement les vrais déclenchements de protection
-  try {
-    const titre = embed?.data?.title || embed?.title || '';
-    if (/Âge minimum non respecté|Anti-bot|Anti-alt|Anti-lien|Anti-Nuke déclenché|Ghost Ping|Auto RaidMode déclenché|saute-salon|Captcha échoué|Anti-spam déclenché|Anti-@everyone|HoneyPot déclenché/.test(titre)) {
-      require('../core/threatCounter').inc('threats_blocked');
-    }
-  } catch { /* ne bloque jamais le log */ }
+  if (!opts.logOnly) {
+    require('../core/radarLog').depuisEmbed(guild, embed); // journal du Radar (dashboard)
+    // Compteur « menaces bloquées » (site + /statut) : uniquement les vrais déclenchements de protection
+    try {
+      const titre = embed?.data?.title || embed?.title || '';
+      if (/Âge minimum non respecté|Anti-bot|Anti-alt|Anti-lien|Anti-Nuke déclenché|Ghost Ping|Auto RaidMode déclenché|saute-salon|Captcha échoué|Anti-spam déclenché|Anti-@everyone|HoneyPot déclenché/.test(titre)) {
+        require('../core/threatCounter').inc('threats_blocked');
+      }
+    } catch { /* ne bloque jamais le log */ }
+  }
   const cfg = getGuildConfig(guild.id);
   const channelId = getProtectionLogChannelId(cfg);
-  if (channelId) {
+  let envoye = null;
+  if (opts.edit) {
+    envoye = await opts.edit.edit(toPayload({ embeds: [embed], files })).catch(() => null);
+  }
+  if (!envoye && channelId) {
     const channel = guild.channels.cache.get(String(channelId));
     if (channel?.isTextBased?.()) {
-      await channel.send(toPayload({
+      envoye = await channel.send(toPayload({
         embeds: [embed],
         files
-      })).catch(() => { });
+      })).catch(() => null);
     }
   }
-  if (cfg.transparence_enabled && cfg.transparence_channel_id) {
+  if (!opts.logOnly && cfg.transparence_enabled && cfg.transparence_channel_id) {
     const publicChannel = guild.channels.cache.get(String(cfg.transparence_channel_id));
     if (publicChannel?.isTextBased?.()) {
       await publicChannel.send(toPayload({
@@ -89,6 +98,7 @@ async function sendProtectionLog(guild, embed, files = [], opts = {}) {
       })).catch(() => { });
     }
   }
+  return envoye;
 }
 
 // ────────────────────────────────────────────────
@@ -249,24 +259,90 @@ async function recordNukeAction(guild, executor, actionLabel) {
 }
 
 // ────────────────────────────────────────────────
-// Anti-Ghostping (signale les messages avec mention supprimés rapidement)
+// Anti-Ghostping
+//  1. Dès qu'un message qui mentionne quelqu'un est ENVOYÉ, une annonce « Mention envoyée » part dans le
+//     salon de logs de protection (contenu, personnes ou rôles mentionnés, lien vers le message).
+//  2. Si le message est supprimé ensuite, la MÊME annonce est modifiée en « Ghost Ping détecté »
+//     (avec le temps écoulé). Compteur, Radar du dashboard et salon de transparence ne sont déclenchés
+//     qu'à ce moment-là : une simple mention n'est pas une menace.
+//  3. Sans annonce en mémoire (bot redémarré, annonce trop ancienne, message supprimé à la main),
+//     l'ancienne alerte « Ghost Ping détecté » est envoyée comme avant.
 // ────────────────────────────────────────────────
+const mentionsSuivies = new Map(); // messageId -> { logMsg, auteurId, pinged, salon, contenu, t }
+const SUIVI_MENTIONS_MAX = 2000;
+const SUIVI_MENTIONS_TTL_MS = 60 * 60 * 1000;
+const nettoyageMentions = setInterval(() => {
+  const limite = Date.now() - SUIVI_MENTIONS_TTL_MS;
+  for (const [id, v] of mentionsSuivies) if (v.t < limite) mentionsSuivies.delete(id);
+}, 10 * 60 * 1000);
+if (nettoyageMentions.unref) nettoyageMentions.unref();
+
+function mentionsDe(message) {
+  const pinged = [...message.mentions.users.map(u => `${u}`), ...message.mentions.roles.map(r => `${r}`)];
+  if (message.mentions.everyone) pinged.push('@everyone/@here');
+  return pinged;
+}
+
+function embedGhostPing({ auteurId, pinged, salon, contenu, delaiSec }) {
+  const embed = new EmbedBuilder().setTitle('👻 Ghost Ping détecté').setDescription(`<@${auteurId}> (\`${auteurId}\`) a supprimé un message qui mentionnait : ${pinged.join(', ') || '—'}`).addFields({
+    name: 'Salon',
+    value: `${salon}`,
+    inline: true
+  }, {
+    name: 'Contenu',
+    value: String(contenu || '').slice(0, 1000) || '—'
+  });
+  if (delaiSec !== undefined) embed.addFields({ name: 'Supprimé après', value: delaiSec < 120 ? `${delaiSec} s` : `${Math.round(delaiSec / 60)} min`, inline: true });
+  return embed.setColor(0xffa500).setTimestamp();
+}
+
+// Annonce envoyée au moment où le message part (appelée par messageCreate)
+async function annoncerMention(message) {
+  const cfg = getGuildConfig(message.guild.id);
+  if (!cfg.anti_ghostping_enabled) return false;
+  if (message.partial || message.author?.bot) return false;
+  const hasMentions = message.mentions.users.size > 0 || message.mentions.roles.size > 0 || message.mentions.everyone;
+  if (!hasMentions) return false;
+  const pinged = mentionsDe(message);
+  const embed = new EmbedBuilder().setTitle('📨 Mention envoyée').setDescription(`${message.author} (\`${message.author.id}\`) a mentionné : ${pinged.join(', ') || '—'}`).addFields({
+    name: 'Salon',
+    value: `${message.channel}`,
+    inline: true
+  }, {
+    name: 'Message',
+    value: message.url,
+    inline: true
+  }, {
+    name: 'Contenu',
+    value: message.content?.slice(0, 1000) || '—'
+  }).setFooter({ text: 'S\'il est supprimé, cette annonce devient un Ghost Ping.' }).setColor(0xffa500).setTimestamp();
+  const logMsg = await sendProtectionLog(message.guild, embed, [], { logOnly: true });
+  if (!logMsg) return false;
+  mentionsSuivies.set(message.id, { logMsg, auteurId: message.author.id, pinged, salon: `${message.channel}`, contenu: message.content, t: Date.now() });
+  while (mentionsSuivies.size > SUIVI_MENTIONS_MAX) mentionsSuivies.delete(mentionsSuivies.keys().next().value);
+  return true;
+}
+
+// Message supprimé : transforme l'annonce « Mention envoyée » en « Ghost Ping détecté ». Renvoie true si une annonce existait.
+async function actualiserMentionSupprimee(message) {
+  const suivi = mentionsSuivies.get(message.id);
+  if (!suivi) return false;
+  mentionsSuivies.delete(message.id);
+  const cfg = getGuildConfig(message.guild.id);
+  if (!cfg.anti_ghostping_enabled) return true;
+  const embed = embedGhostPing({ ...suivi, delaiSec: Math.max(0, Math.round((Date.now() - suivi.t) / 1000)) });
+  await sendProtectionLog(message.guild, embed, [], { edit: suivi.logMsg });
+  return true;
+}
+
+// Alerte classique après suppression (aucune annonce en mémoire pour ce message)
 async function checkGhostPing(message) {
   const cfg = getGuildConfig(message.guild.id);
   if (!cfg.anti_ghostping_enabled) return false;
   if (message.partial || message.author?.bot) return false;
   const hasMentions = message.mentions.users.size > 0 || message.mentions.roles.size > 0 || message.mentions.everyone;
   if (!hasMentions) return false;
-  const pinged = [...message.mentions.users.map(u => `${u}`), ...message.mentions.roles.map(r => `${r}`)];
-  if (message.mentions.everyone) pinged.push('@everyone/@here');
-  const embed = new EmbedBuilder().setTitle('👻 Ghost Ping détecté').setDescription(`${message.author} (\`${message.author.id}\`) a supprimé un message qui mentionnait : ${pinged.join(', ') || '—'}`).addFields({
-    name: 'Salon',
-    value: `${message.channel}`,
-    inline: true
-  }, {
-    name: 'Contenu',
-    value: message.content?.slice(0, 1000) || '—'
-  }).setColor(0xffa500).setTimestamp();
+  const embed = embedGhostPing({ auteurId: message.author.id, pinged: mentionsDe(message), salon: `${message.channel}`, contenu: message.content });
   await sendProtectionLog(message.guild, embed);
   return true;
 }
@@ -1819,6 +1895,7 @@ function registerProtectionHandlers(client) {
       if (await checkAntiEveryone(message)) return;
       if (await checkAntiLink(message)) return;
       await checkAntiSpam(message);
+      await annoncerMention(message);
     } catch (e) {
       console.error('Erreur handler protection (messageCreate) :', e);
     }
@@ -1826,7 +1903,8 @@ function registerProtectionHandlers(client) {
   client.on('messageDelete', async message => {
     try {
       if (!message.guild) return;
-      if (require('../core/silentMessages').isMuted(message.id)) return;
+      if (require('../core/silentMessages').isMuted(message.id)) { mentionsSuivies.delete(message.id); return; }
+      if (await actualiserMentionSupprimee(message)) return;
       await checkGhostPing(message);
     } catch (e) {
       console.error('Erreur handler protection (messageDelete) :', e);

@@ -361,9 +361,9 @@ function buildBasicModal(nom, data) {
     if (data.url) urlInput.setValue(String(data.url));
     const urlLabel = new LabelBuilder().setLabel('URL du titre (optionnel)').setTextInputComponent(urlInput);
 
-    const { couleurLabel, couleurHexLabel } = buildCouleurLabelComponents(data.color);
+    const { couleurLabels } = buildCouleurLabelComponents(data.color);
 
-    modal.addLabelComponents(titreLabel, descLabel, urlLabel, couleurLabel, couleurHexLabel);
+    modal.addLabelComponents(titreLabel, descLabel, urlLabel, ...couleurLabels);
     return modal;
 }
 
@@ -382,8 +382,8 @@ function buildMessageModal(nom, data) {
 
 function buildColorModal(nom, data) {
     const modal = new ModalBuilder().setCustomId(`embedm::modalcolor::${nom}`).setTitle('Couleur de l\'embed');
-    const { couleurLabel, couleurHexLabel } = buildCouleurLabelComponents(data.color);
-    modal.addLabelComponents(couleurLabel, couleurHexLabel);
+    const { couleurLabels } = buildCouleurLabelComponents(data.color);
+    modal.addLabelComponents(...couleurLabels);
     return modal;
 }
 

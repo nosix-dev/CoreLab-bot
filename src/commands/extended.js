@@ -890,16 +890,13 @@ async function executePanneau(interaction) {
         const messageInput = new TextInputBuilder().setCustomId('message').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(1500);
         if (appearance.description) messageInput.setValue(String(appearance.description).slice(0, 1500));
         const messageLabel = new LabelBuilder().setLabel('Message').setDescription('{user.mention} {user.name} {user.id} {user.joined_at} {server.name} {server.member_count}').setTextInputComponent(messageInput);
-        const {
-          couleurLabel,
-          couleurHexLabel
-        } = buildCouleurLabelComponents(appearance.color);
+        const { couleurLabels } = buildCouleurLabelComponents(appearance.color);
         const styleSelect = new StringSelectMenuBuilder().setCustomId('cardstyle').setRequired(false).setMinValues(0).setMaxValues(1).addOptions(
           new StringSelectMenuOptionBuilder().setLabel('Image de bannière').setValue('banniere').setDefault(appearance.cardStyle !== 'classique'),
           new StringSelectMenuOptionBuilder().setLabel('Carte classique').setValue('classique').setDefault(appearance.cardStyle === 'classique')
         );
         const styleLabel = new LabelBuilder().setLabel('Style de la carte').setDescription('Classique = carte générée · Bannière = ton image en bas').setStringSelectMenuComponent(styleSelect);
-        modal.addLabelComponents(titreLabel, messageLabel, couleurLabel, couleurHexLabel, styleLabel);
+        modal.addLabelComponents(titreLabel, messageLabel, ...couleurLabels, styleLabel);
         await i.showModal(modal);
         try {
           const modalSubmit = await i.awaitModalSubmit({

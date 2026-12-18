@@ -170,8 +170,8 @@ function buildBcBasicModal(nom, data) {
   const urlInput = new TextInputBuilder().setCustomId('url').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('https://... (lien au clic sur le titre, optionnel)');
   if (data.url) urlInput.setValue(String(data.url));
   const urlLabel = new LabelBuilder().setLabel('URL du titre (optionnel)').setTextInputComponent(urlInput);
-  const { couleurLabel, couleurHexLabel } = buildCouleurLabelComponents(data.color);
-  modal.addLabelComponents(titreLabel, descLabel, urlLabel, couleurLabel, couleurHexLabel);
+  const { couleurLabels } = buildCouleurLabelComponents(data.color);
+  modal.addLabelComponents(titreLabel, descLabel, urlLabel, ...couleurLabels);
   return modal;
 }
 

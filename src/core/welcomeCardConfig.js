@@ -32,6 +32,7 @@ const { renderWelcomeCard, findCardBackground, CARD_BG_DIR, CARD_BG_EXTS } = req
 
 const MAX_BG_SIZE = 8 * 1024 * 1024; // 8 Mo
 const PANEL_TIMEOUT_MS = 10 * 60 * 1000;
+const { buildColorLabel, lireCouleurChamp, colorToHex } = require('./colorPalette');
 const HEX_RE = /^#?([0-9a-f]{6})$/i;
 
 function keyFor(kind) { return kind === 'goodbye' ? 'goodbye_card' : 'welcome_card'; }
@@ -221,17 +222,37 @@ async function openCardEditor(i, kind) {
       }
 
       if (action === 'colors') {
+        const DEF = { accent: '#e8510d', bg: '#121316', titleColor: '#ffffff', ringColor: card.accent || '#e8510d' };
+        const shown = k => card[k] || DEF[k];
+        const toInt = h => parseInt(String(h).replace('#', ''), 16);
+        const resetSelect = new StringSelectMenuBuilder().setCustomId('reset_colors').setRequired(false).setMinValues(0).setMaxValues(4)
+          .addOptions(
+            new StringSelectMenuOptionBuilder().setLabel('Accent (orange)').setValue('accent'),
+            new StringSelectMenuOptionBuilder().setLabel('Fond').setValue('bg'),
+            new StringSelectMenuOptionBuilder().setLabel('Titre (blanc)').setValue('titleColor'),
+            new StringSelectMenuOptionBuilder().setLabel('Contour de l\'avatar (= accent)').setValue('ringColor')
+          );
         const sub = await askModal('colorsmodal', 'Couleurs', [
-          textInput('accent', 'Couleur d\'accent (hex)', card.accent, { max: 7, placeholder: 'Ex : E8510D', desc: 'Barre, trait, halo · vide = inchangé · auto = défaut (orange)' }),
-          textInput('bg', 'Couleur de fond (hex)', card.bg, { max: 7, placeholder: 'Ex : 121316', desc: 'Vide = inchangé · auto = défaut' }),
-          textInput('titleColor', 'Couleur du titre (hex)', card.titleColor, { max: 7, placeholder: 'Ex : FFFFFF', desc: 'Vide = inchangé · auto = blanc' }),
-          textInput('ringColor', 'Contour de l\'avatar (hex)', card.ringColor, { max: 7, placeholder: 'Ex : E8510D', desc: 'Vide = inchangé · auto = couleur d\'accent' })
+          buildColorLabel({ customId: 'accent', label: 'Couleur d\'accent', description: 'Barre, trait, halo', current: toInt(shown('accent')) }),
+          buildColorLabel({ customId: 'bg', label: 'Couleur de fond', current: toInt(shown('bg')) }),
+          buildColorLabel({ customId: 'titleColor', label: 'Couleur du titre', current: toInt(shown('titleColor')) }),
+          buildColorLabel({ customId: 'ringColor', label: 'Contour de l\'avatar', current: toInt(shown('ringColor')) }),
+          new LabelBuilder().setLabel('Rétablir par défaut (optionnel)').setDescription('Coche les couleurs à remettre par défaut').setStringSelectMenuComponent(resetSelect)
         ]);
         if (!sub) return;
+        let resets = [];
+        try { resets = sub.fields.getStringSelectValues('reset_colors'); } catch { /* absent */ }
         const vals = {};
-        for (const k of ['accent', 'bg', 'titleColor', 'ringColor']) vals[k] = readHex(sub.fields, k);
+        for (const k of ['accent', 'bg', 'titleColor', 'ringColor']) {
+          if (resets.includes(k)) { vals[k] = null; continue; }
+          const c = lireCouleurChamp(sub.fields, k);
+          if (c === undefined) vals[k] = undefined;
+          else if (c === null) vals[k] = false;
+          else if (c === toInt(shown(k))) vals[k] = undefined; // inchangé
+          else vals[k] = '#' + colorToHex(c).toLowerCase();
+        }
         if (Object.values(vals).some(v => v === false)) {
-          return sub.reply({ content: '❌ Couleur invalide. Utilise un code hexadécimal à 6 caractères, ex. : `E8510D`.', flags: MessageFlags.Ephemeral });
+          return sub.reply({ content: '❌ Couleur invalide.', flags: MessageFlags.Ephemeral });
         }
         patchCard(guildId, kind, vals);
         await sub.reply({ content: '✅ Couleurs enregistrées.', flags: MessageFlags.Ephemeral });

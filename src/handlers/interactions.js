@@ -352,11 +352,8 @@ async function handleTicketComponent(interaction) {
     const titreLabel = new LabelBuilder().setLabel('Titre du panneau').setTextInputComponent(titreInput);
     const descriptionInput = new TextInputBuilder().setCustomId('description').setStyle(TextInputStyle.Paragraph).setMaxLength(300).setRequired(false).setValue(current.description || '');
     const descriptionLabel = new LabelBuilder().setLabel('Texte d\'intro (avant la liste)').setTextInputComponent(descriptionInput);
-    const {
-      couleurLabel,
-      couleurHexLabel
-    } = buildCouleurLabelComponents(current.color);
-    modal.addLabelComponents(titreLabel, descriptionLabel, couleurLabel, couleurHexLabel);
+    const { couleurLabels } = buildCouleurLabelComponents(current.color);
+    modal.addLabelComponents(titreLabel, descriptionLabel, ...couleurLabels);
     return interaction.showModal(modal);
   }
 
@@ -1232,11 +1229,8 @@ async function handleFormStyleButton(interaction) {
   const titreLabel = new LabelBuilder().setLabel('Titre affiché').setTextInputComponent(titreInput);
   const descriptionInput = new TextInputBuilder().setCustomId('description').setStyle(TextInputStyle.Paragraph).setMaxLength(500).setRequired(false).setValue(meta.description || '');
   const descriptionLabel = new LabelBuilder().setLabel('Description').setTextInputComponent(descriptionInput);
-  const {
-    couleurLabel,
-    couleurHexLabel
-  } = buildCouleurLabelComponents(meta.color);
-  modal.addLabelComponents(titreLabel, descriptionLabel, couleurLabel, couleurHexLabel);
+  const { couleurLabels } = buildCouleurLabelComponents(meta.color);
+  modal.addLabelComponents(titreLabel, descriptionLabel, ...couleurLabels);
   return interaction.showModal(modal);
 }
 

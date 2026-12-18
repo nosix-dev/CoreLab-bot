@@ -143,9 +143,9 @@ async function gererSelectionRoleReglement(interaction) {
         .setLabel('Délai avant attribution du rôle (secondes)')
         .setTextInputComponent(delaiInput);
 
-    const { couleurLabel, couleurHexLabel } = buildCouleurLabelComponents(config0.rules_color);
+    const { couleurLabels } = buildCouleurLabelComponents(config0.rules_color);
 
-    modal.addLabelComponents(titreLabel, contenuLabel, delaiLabel, couleurLabel, couleurHexLabel);
+    modal.addLabelComponents(titreLabel, contenuLabel, delaiLabel, ...couleurLabels);
     await interaction.showModal(modal);
 }
 
@@ -395,14 +395,13 @@ async function ouvrirEditionReglement(interaction) {
         .setRequired(false)
         .setValue(String(config.rules_accept_delay || 0));
 
-    const { couleurLabel, couleurHexLabel } = buildCouleurLabelComponents(couleurActuelle);
+    const { couleurLabels } = buildCouleurLabelComponents(couleurActuelle);
 
     modal.addLabelComponents(
         new LabelBuilder().setLabel('Titre du règlement').setTextInputComponent(titreInput),
         new LabelBuilder().setLabel('Texte du règlement').setTextInputComponent(contenuInput),
         new LabelBuilder().setLabel('Délai avant attribution du rôle (secondes)').setTextInputComponent(delaiInput),
-        couleurLabel,
-        couleurHexLabel,
+        ...couleurLabels,
     );
     await interaction.showModal(modal);
 }

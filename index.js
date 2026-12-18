@@ -362,6 +362,7 @@ function getStarboardEmoji(cfg) {
   };
 }
 const PANEL_BANNER_PATH = path.join(__dirname, 'assets', 'standard.gif');
+require('./src/core/colorPalette').installColorPickerFallback();
 const client = createClient();
 
 function truncate(text, maxLength = 1000) {
