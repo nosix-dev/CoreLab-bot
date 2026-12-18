@@ -22,8 +22,23 @@ const SCAM_KEYWORDS = [
     'claim', 'claim now', 'connect wallet', 'connect your wallet',
     'steam gift', 'free gift', 'you won', 'you have won',
     'verify your account', 'verify your account', 'limited offer',
+    // Fausses images « Trump / Elon Musk » : jetons et promesses de gain
+    '$trump', 'trump coin', 'trump token', 'official trump', 'melania coin', '$melania', '$elon',
+    'double your', 'send btc', 'send eth', 'send sol', 'send usdt', 'wallet address',
+    'free crypto', 'free bitcoin',
+    'promo code', 'bonus code', 'welcome bonus', 'guaranteed profit',
 ];
 const SCAM_THRESHOLD = 2; // nombre minimum de mots-clés trouvés pour agir
+
+// Noms et vocabulaire crypto qui servent d'appât. Seuls, ils ne déclenchent rien (une capture d'actu crypto
+// reste autorisée) ; avec UN mot-clé d'arnaque ci-dessus, l'image est supprimée (ex. « Trump » + « airdrop »).
+const SCAM_CONTEXTE = [
+    'trump', 'donald trump', 'melania', 'elon', 'musk', 'elon musk', 'tesla', 'spacex', 'mrbeast', 'mr beast',
+    'binance', 'coinbase', 'vitalik', 'bitcoin', 'btc', 'ethereum', 'eth', 'usdt', 'solana', 'dogecoin', 'doge',
+    'crypto', 'wallet', 'token', 'tokens', 'coin', 'coins', 'memecoin', 'meme coin',
+];
+// Mot entier uniquement (« eth » ne doit pas matcher « method », « coin » ne doit pas matcher « coincidence »)
+const CONTEXTE_RE = SCAM_CONTEXTE.map(k => ({ k, re: new RegExp(`(?<![a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`) }));
 
 // Seuils du filtre IA (score 0-100)
 const AI_DELETE_THRESHOLD = 85; // supprime + sanction
@@ -298,20 +313,21 @@ async function handleScamImageCheck(message) {
         if (!text) continue; // analyse ignorée (file saturée) ou image sans texte
 
         const hits = SCAM_KEYWORDS.filter(k => text.includes(k));
+        const contexte = CONTEXTE_RE.filter(c => c.re.test(text)).map(c => c.k);
         const linkInText = scanContentForPhishing(text);
 
-        if (hits.length >= SCAM_THRESHOLD || linkInText) {
+        if (hits.length >= SCAM_THRESHOLD || (hits.length >= 1 && contexte.length >= 1) || linkInText) {
             const me = message.guild.members.me;
             if (message.deletable && me?.permissions.has(PermissionFlagsBits.ManageMessages)) {
                 await message.delete().catch(() => {});
             }
 
-            await alerteScam(message, 'Ton image ressemble à une arnaque (nitro / giveaway) et a été supprimée.');
+            await alerteScam(message, 'Ton image ressemble à une arnaque (nitro / giveaway / crypto) et a été supprimée.');
 
             await logAndStrike(
                 message,
                 'Image d\'arnaque détectée (OCR)',
-                `Mots-clés : ${hits.join(', ') || 'aucun'}${linkInText ? ` | Lien : ${linkInText}` : ''}`
+                `Mots-clés : ${hits.join(', ') || 'aucun'}${contexte.length ? ` | Contexte : ${contexte.join(', ')}` : ''}${linkInText ? ` | Lien : ${linkInText}` : ''}`
             );
             return true;
         }
