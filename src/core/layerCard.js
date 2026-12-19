@@ -91,8 +91,17 @@ function num(v, d, min, max) { v = Number(v); if (!isFinite(v)) v = d; return Ma
 function normalize(raw) {
   if (typeof raw === 'string' && raw) { try { raw = JSON.parse(raw); } catch (e) { return null; } }
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.layers)) return null;
+  const SIZES = ['1024x384', '1200x400', '1000x500', '800x800'];
+  const sz = Array.isArray(raw.size) ? raw.size.join('x') : '';
+  const size = SIZES.indexOf(sz) > -1 ? sz.split('x').map(Number) : [CW, CH];
   return {
     enabled: raw.enabled !== false,
+    size,
+    bgMode: raw.bgMode === 'color' || raw.bgMode === 'image' ? raw.bgMode : 'gradient',
+    angle: num(raw.angle == null ? 135 : raw.angle, 135, 0, 360),
+    bgImage: typeof raw.bgImage === 'string' ? raw.bgImage : '',
+    bgDim: num(raw.bgDim, 0, 0, 100),
+    bgBlur: num(raw.bgBlur, 0, 0, 20),
     bg: (Array.isArray(raw.bg) && raw.bg.length === 2) ? raw.bg : DEFAULT_BG,
     layers: raw.layers.slice(0, MAXL).filter(function (L) { return L && typeof L === 'object'; })
   };
@@ -211,17 +220,36 @@ function tokenize(text) {
 const EMOJI_ADV = 1.25, EMOJI_SIZE = 1.0; // en « em » (proche de ce que fait le navigateur)
 
 /* ─────────── dessin d'un calque (sur un canvas transparent) ─────────── */
-function drawBackground(ctx, bg) {
-  // CSS linear-gradient(135deg, c1, c2) sur 1024×384
-  const a = 135 * Math.PI / 180;
+async function drawBackground(ctx, model) {
+  const W = model.size[0], H = model.size[1], bg = model.bg;
+  const c0 = col(bg[0], DEFAULT_BG[0]), c1 = col(bg[1], DEFAULT_BG[1]);
+  if (model.bgMode === 'color') { ctx.fillStyle = c0; ctx.fillRect(0, 0, W, H); return; }
+  if (model.bgMode === 'image') {
+    ctx.fillStyle = c0; ctx.fillRect(0, 0, W, H);
+    const img = await toImage(model.bgImage);
+    if (img) {
+      const blur = model.bgBlur;
+      if (blur > 0) { // même effet que l'aperçu : flou + léger zoom pour masquer les bords
+        const tmp = createCanvas(W, H), t = tmp.getContext('2d');
+        drawFit(t, img, 0, 0, W, H, 'cover');
+        ctx.save(); ctx.filter = 'blur(' + blur + 'px)';
+        ctx.drawImage(tmp, -W * 0.06, -H * 0.06, W * 1.12, H * 1.12);
+        ctx.restore();
+      } else drawFit(ctx, img, 0, 0, W, H, 'cover');
+      if (model.bgDim > 0) { ctx.fillStyle = 'rgba(0,0,0,' + (model.bgDim / 100) + ')'; ctx.fillRect(0, 0, W, H); }
+    }
+    return;
+  }
+  // CSS linear-gradient(<angle>deg, c1, c2) sur W×H
+  const a = model.angle * Math.PI / 180;
   const dx = Math.sin(a), dy = -Math.cos(a);
-  const len = Math.abs(CW * Math.sin(a)) + Math.abs(CH * Math.cos(a));
-  const cx = CW / 2, cy = CH / 2;
+  const len = Math.abs(W * Math.sin(a)) + Math.abs(H * Math.cos(a));
+  const cx = W / 2, cy = H / 2;
   const g = ctx.createLinearGradient(cx - dx * len / 2, cy - dy * len / 2, cx + dx * len / 2, cy + dy * len / 2);
-  g.addColorStop(0, col(bg[0], DEFAULT_BG[0]));
-  g.addColorStop(1, col(bg[1], DEFAULT_BG[1]));
+  g.addColorStop(0, c0);
+  g.addColorStop(1, c1);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, CW, CH);
+  ctx.fillRect(0, 0, W, H);
 }
 
 async function drawText(ctx, L, vars) {
@@ -348,12 +376,13 @@ async function renderWelcomeCard(rawModel, vars) {
   if (!model) throw new Error('modèle de carte invalide');
   vars = vars || {};
 
-  const canvas = createCanvas(CW, CH);
+  const W = model.size[0], H = model.size[1];
+  const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  drawBackground(ctx, model.bg);
+  await drawBackground(ctx, model);
 
-  const scratch = createCanvas(CW, CH);
+  const scratch = createCanvas(W, H);
   const sctx = scratch.getContext('2d');
   sctx.imageSmoothingEnabled = true; sctx.imageSmoothingQuality = 'high';
 
@@ -361,7 +390,7 @@ async function renderWelcomeCard(rawModel, vars) {
   for (let i = model.layers.length - 1; i >= 0; i--) {
     const L = model.layers[i];
     if (L.vis === false) continue;
-    sctx.clearRect(0, 0, CW, CH);
+    sctx.clearRect(0, 0, W, H);
     sctx.shadowColor = 'rgba(0,0,0,0)'; sctx.shadowBlur = 0; sctx.shadowOffsetY = 0;
     if (L.t === 'text') await drawText(sctx, L, vars);
     else if (L.t === 'avatar') await drawAvatar(sctx, L, vars);

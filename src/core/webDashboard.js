@@ -229,6 +229,7 @@ const MODULES = [
       CH('welcome_rules_channel_id', 'Salon des règles', { hint: 'Cité dans le message par défaut et par la variable {rules}.' }),
       CH('welcome_roles_channel_id', 'Salon des rôles', { hint: 'Cité dans le message par défaut et par la variable {roles}.' }),
       S('welcome_appearance.cardStyle', 'Style de la carte de bienvenue', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
+      B('welcome_appearance.showBanner', 'Afficher la bannière du haut', true, { delWhen: true, hint: 'La bannière du serveur affichée juste sous le titre du message de bienvenue. Décoche pour la masquer.' }),
       { key: 'welcome_appearance.cardLayers', label: 'Image personnalisée (éditeur à calques)', type: 'longtext', max: 1500000, def: '', premium: true, emptyDelete: true,
         validate: v => { if (!v) return null; try { const m = JSON.parse(v); return (m && Array.isArray(m.layers) && m.layers.length <= 20) ? null : 'Image personnalisée invalide.'; } catch { return 'Image personnalisée invalide.'; } } },
       { key: 'welcome_appearance.buttons', label: 'Boutons avec lien (bienvenue)', type: 'linkbuttons', def: [], premium: true, hint: '5 boutons maximum. Avec une description, le bouton s’affiche sur sa propre ligne à droite du texte.' },
@@ -247,6 +248,7 @@ const MODULES = [
       B('goodbye_appearance.showAvatar', 'Afficher l’avatar du membre', true),
       B('goodbye_appearance.showMemberCount', 'Afficher le nombre de membres', true, { hint: 'Dans le message par défaut et sur la carte d’au revoir.' }),
       S('goodbye_appearance.cardStyle', 'Style de la carte d’au revoir', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
+      B('goodbye_appearance.showBanner', 'Afficher la bannière du haut', true, { delWhen: true, hint: 'La bannière du serveur affichée juste sous le titre du message d’au revoir. Décoche pour la masquer.' }),
       { key: 'goodbye_appearance.cardLayers', label: 'Image personnalisée (éditeur à calques)', type: 'longtext', max: 1500000, def: '', premium: true, emptyDelete: true,
         validate: v => { if (!v) return null; try { const m = JSON.parse(v); return (m && Array.isArray(m.layers) && m.layers.length <= 20) ? null : 'Image personnalisée invalide.'; } catch { return 'Image personnalisée invalide.'; } } },
       { key: 'goodbye_appearance.buttons', label: 'Boutons avec lien (au revoir)', type: 'linkbuttons', def: [], premium: true, hint: '5 boutons maximum. Avec une description, le bouton s’affiche sur sa propre ligne à droite du texte.' },
@@ -3846,7 +3848,7 @@ async function route(req, res, { client }, url) {
 
     if (req.method === 'PUT') {
       let body;
-      try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
+      try { body = await readBody(req, 2_000_000); } catch { return J(400, { error: 'invalid' }); }
       const { roleProblem } = require('../commands/roleMenu');
       const executor = await guild.members.fetch(sess.user.id).catch(() => null);
       const vctx = {

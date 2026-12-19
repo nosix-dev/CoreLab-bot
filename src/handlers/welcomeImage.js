@@ -94,7 +94,7 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
     const cfg = getGuildConfig(member.guild.id);
     const appearance = cfg.welcome_appearance || {};
     // Style « classique » (Premium) : on ignore l'image de bannière et on garde la carte générée
-    const found = includeImage && appearance.cardStyle !== 'classique' ? findWelcomeImageFile(member.guild.id) : null;
+    const found = includeImage && appearance.cardStyle !== 'classique' && appearance.showBanner !== false ? findWelcomeImageFile(member.guild.id) : null;
     const logo = includeImage ? findWelcomeLogoFile(member.guild.id) : null;
 
     const title = applyPlaceholders(appearance.title, member, { mentionAsName: true }) || `Bienvenue sur ${member.guild.name} !`;
