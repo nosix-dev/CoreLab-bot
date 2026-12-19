@@ -36,6 +36,7 @@ const TEXT_CHANNEL_TYPES = [0, 5];
 const ANN_SEND_LAST = new Map(); // anti-spam de l'envoi immédiat d'annonces (utilisateur + serveur)
 const CATEGORY_TYPE = 4;
 const MAX_LIST = 25;
+const welcomeTestBusy = new Map(); // userId → horodatage du dernier message de bienvenue de test
 const previewBusy = new Map(); // userId → horodatage du dernier rendu d'aperçu (-1 = rendu en cours)
 const GIVEAWAY_ACTION_LAST = new Map();
 const TICKET_IMAGE_DIR = dossierPersistant('src/data/ticket_images', 'ticket_images');
@@ -3481,12 +3482,29 @@ async function route(req, res, { client }, url) {
     }
   }
 
-  const m = p.match(/^\/api\/guilds\/(\d+)(?:\/(meta)|\/modules\/(\w+)|\/preview\/(welcome|goodbye)|\/card-bg\/(welcome|goodbye)|\/card-banner\/(welcome|goodbye)|\/(activity)|\/honeypot\/(generate|regenerate|refresh)|\/honeypot-media\/(banner|thumbnail)|\/(welcome-logo))?$/);
+  const m = p.match(/^\/api\/guilds\/(\d+)(?:\/(meta)|\/modules\/(\w+)|\/preview\/(welcome|goodbye)|\/card-bg\/(welcome|goodbye)|\/card-banner\/(welcome|goodbye)|\/(activity)|\/honeypot\/(generate|regenerate|refresh)|\/honeypot-media\/(banner|thumbnail)|\/(welcome-logo)|\/(welcome-test))?$/);
   if (!m) return J(404, { error: 'not_found' });
-  const [, guildId, isMeta, modId, previewKind, bgKind, bannerKind, isActivity, hpAction, hpMediaKind, isWelcomeLogo] = m;
+  const [, guildId, isMeta, modId, previewKind, bgKind, bannerKind, isActivity, hpAction, hpMediaKind, isWelcomeLogo, isWelcomeTest] = m;
   if (!sess.guilds.some(g => g.id === guildId)) return J(403, { error: 'forbidden' });
   const guild = client.guilds.cache.get(guildId);
   if (!guild) return J(404, { error: 'bot_absent' });
+
+  /* ---------- Message de bienvenue de TEST : envoyé dans le salon de bienvenue, au nom de l'utilisateur connecté ---------- */
+  if (isWelcomeTest) {
+    if (req.method !== 'POST') return J(405, { error: 'method' });
+    const now = Date.now(), last = welcomeTestBusy.get(sess.user.id) || 0;
+    if (now - last < 5000) return J(429, { error: 'busy' });
+    welcomeTestBusy.set(sess.user.id, now);
+    try {
+      const member = await guild.members.fetch(sess.user.id).catch(() => null);
+      if (!member) return J(404, { error: 'member_absent' });
+      const r = await require('../handlers/welcomeImage').envoyerBienvenueTest(member);
+      return r.ok ? J(200, { ok: true, channel: r.channel }) : J(400, { error: r.error, channel: r.channel || null });
+    } catch (e) {
+      console.error('[WebDashboard] bienvenue de test :', e.message);
+      return J(500, { error: 'welcome_test' });
+    }
+  }
 
   if (isWelcomeLogo) {
     const fs = require('fs'), path = require('path');

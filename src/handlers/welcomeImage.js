@@ -16,6 +16,7 @@ const {
     ButtonStyle,
     SectionBuilder,
     ThumbnailBuilder,
+    PermissionFlagsBits,
 } = require('discord.js');
 const { getGuildConfig } = require('../core/config');
 const { buildLinkButtonsSections } = require('../core/linkButtons');
@@ -284,4 +285,44 @@ function registerWelcomeImageHandler(client) {
     console.log('✅ Système d\'embed de bienvenue personnalisé initialisé.');
 }
 
-module.exports = { registerWelcomeImageHandler, buildWelcomeContainer, getWelcomeImagePath, findWelcomeImageFile, applyPlaceholders };
+// Envoie un message de bienvenue de TEST (réglages enregistrés) pour le membre donné, dans le salon de bienvenue.
+// Utilisé par le bouton « Envoyer un message de test » du dashboard. Ignore l'interrupteur « bienvenue activée ».
+async function envoyerBienvenueTest(member) {
+    const cfg = getGuildConfig(member.guild.id);
+    const channelId = cfg.welcome_channel_id;
+    if (!channelId) return { ok: false, error: 'no_channel' };
+    const channel = member.guild.channels.cache.get(String(channelId));
+    if (!channel?.isTextBased?.()) return { ok: false, error: 'bad_channel' };
+    const me = member.guild.members.me;
+    if (!me || !channel.permissionsFor(me)?.has(PermissionFlagsBits.SendMessages)) return { ok: false, error: 'no_permission', channel: channel.name };
+
+    let cardBuffer = null;
+    if (cfg.welcome_appearance?.showCard !== false) {
+        const hasBanner = !!findWelcomeImageFile(member.guild.id) && cfg.welcome_appearance?.cardStyle !== 'classique';
+        const hb = await guildHumanBotCount(member.guild);
+        cardBuffer = await renderWelcomeCard({
+            guildId: member.guild.id,
+            kind: 'welcome',
+            username: member.displayName || member.user.username,
+            avatarUrl: member.displayAvatarURL({ extension: 'png', size: 256 }),
+            serverName: member.guild.name,
+            memberCount: cfg.welcome_appearance?.showMemberCount === false ? undefined : member.guild.memberCount,
+            card: hasBanner ? { ...(cfg.welcome_card || {}), hideAvatar: true } : cfg.welcome_card,
+            createdTs: member.user.createdTimestamp,
+            joinedTs: member.joinedTimestamp || Date.now(),
+            humanCount: hb?.humans,
+            botCount: hb?.bots
+        }).catch(e => { console.error('Carte de bienvenue (test) impossible :', e.message); return null; });
+    }
+    const { container, attachments } = buildWelcomeContainer(member, { cardBuffer });
+    try {
+        await channel.send({ components: [container], files: attachments, flags: MessageFlags.IsComponentsV2 });
+    } catch (sendError) {
+        if (!attachments.length) throw sendError;
+        const { container: fallback } = buildWelcomeContainer(member, { includeImage: false });
+        await channel.send({ components: [fallback], flags: MessageFlags.IsComponentsV2 });
+    }
+    return { ok: true, channel: channel.name };
+}
+
+module.exports = { registerWelcomeImageHandler, buildWelcomeContainer, getWelcomeImagePath, findWelcomeImageFile, applyPlaceholders, envoyerBienvenueTest };
