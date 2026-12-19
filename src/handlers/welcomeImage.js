@@ -111,11 +111,7 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
     const container = new ContainerBuilder().setCustomColor(appearance.color);
     const separator = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 
-    // Titre
-    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
-    container.addSeparatorComponents(separator());
-
-    // Bannière personnalisée du serveur : juste sous le titre
+    // Bannière personnalisée du serveur : tout en haut du message, au-dessus du titre
     const attachments = [];
     if (logo) {
         attachments.push(new AttachmentBuilder(logo.filePath, { name: `welcome-logo.${logo.ext}` }));
@@ -130,6 +126,10 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
         );
         container.addSeparatorComponents(separator());
     }
+
+    // Titre
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
+    container.addSeparatorComponents(separator());
 
     // Message + logo personnalisé (ou avatar du membre) à droite
     if (logo || appearance.showAvatar !== false) {

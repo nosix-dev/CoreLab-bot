@@ -74,11 +74,7 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
     const container = new ContainerBuilder().setCustomColor(appearance.color);
     const separator = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 
-    // Titre
-    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
-    container.addSeparatorComponents(separator());
-
-    // Bannière personnalisée du serveur : juste sous le titre
+    // Bannière personnalisée du serveur : tout en haut du message, au-dessus du titre
     let attachment = null;
     if (found) {
         const bannerName = `goodbye.${found.ext}`;
@@ -90,6 +86,10 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
         );
         container.addSeparatorComponents(separator());
     }
+
+    // Titre
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
+    container.addSeparatorComponents(separator());
 
     // Message + avatar du membre à droite
     if (appearance.showAvatar === false) {
