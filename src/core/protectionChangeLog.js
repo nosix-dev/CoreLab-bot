@@ -33,6 +33,8 @@ const TRACKED = {
   anti_link_enabled: { kind: 'bool', p: 'la protection **Anti-lien**' },
   anti_nuke_enabled: { kind: 'bool', p: 'la protection **Anti-Nuke**' },
   anti_ghostping_enabled: { kind: 'bool', p: 'la protection **Anti-Ghostping**' },
+  anti_ghostping_action: { kind: 'text', p: 'la **sanction Anti-Ghostping**' },
+  anti_ghostping_duration_minutes: { kind: 'text', p: 'la **durée du timeout Anti-Ghostping** (min)' },
   anti_phishing: { kind: 'bool', p: 'la protection **Anti-phishing**' },
   anti_scam_image: { kind: 'bool', p: 'la protection **Anti-arnaque (OCR)**' },
   anti_scam_ai: { kind: 'bool', p: 'la protection **Anti-arnaque IA**' },

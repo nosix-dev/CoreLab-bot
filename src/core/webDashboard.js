@@ -108,6 +108,13 @@ function readLogEvents(cfg) {
 }
 
 const ACTIONS = O(['kick', 'Expulser'], ['ban', 'Bannir'], ['timeout', 'Mettre en sourdine (timeout)']);
+const GHOSTPING_ACTIONS = O(
+  ['none', 'Aucune (journaliser seulement)'],
+  ['warn', 'Avertissement'],
+  ['timeout', 'Timeout temporaire'],
+  ['kick', 'Expulser'],
+  ['ban', 'Bannir']
+);
 const HONEYPOT_ACTIONS = O(
   ['ban', 'Bannir'],
   ['kick', 'Expulser'],
@@ -440,6 +447,8 @@ const MODULES = [
       B('dangerous_files_enabled', 'Filtre de fichiers dangereux (.exe, .bat, macros…)', false),
       B('compromised_account_enabled', 'Détection de compte piraté (spam multi-salons)', false),
       B('anti_ghostping_enabled', 'Détection des ghost pings', false),
+      S('anti_ghostping_action', 'Sanction des ghost pings', 'none', GHOSTPING_ACTIONS, { dep: 'anti_ghostping_enabled', hint: 'Appliquée à l’auteur d’un message mentionnant quelqu’un puis supprimé par lui-même. Les administrateurs et modérateurs sont ignorés (sauf option « Appliquer l’automodération aussi aux administrateurs »).' }),
+      N('anti_ghostping_duration_minutes', 'Durée du timeout ghost ping (minutes)', 10, 1, 40320, { dep: 'anti_ghostping_enabled', hint: 'Utilisée uniquement si la sanction est « Timeout temporaire ».' }),
       B('anti_bot_enabled', 'Anti-bot (refuser les bots non autorisés)', false, { section: 'Comptes' }),
       B('anti_alt_enabled', 'Anti-alt (comptes trop récents)', false),
       N('anti_alt_min_days', 'Âge minimum anti-alt (jours)', 7, 1, 365, { dep: 'anti_alt_enabled' }),
@@ -464,6 +473,8 @@ const MODULES = [
       B('antieveryone', 'Anti @everyone / @here', false),
       B('anti_link_enabled', 'Anti-liens', false),
       B('anti_ghostping_enabled', 'Détection des ghost pings', false),
+      S('anti_ghostping_action', 'Sanction des ghost pings', 'none', GHOSTPING_ACTIONS, { dep: 'anti_ghostping_enabled', hint: 'Appliquée à l’auteur d’un message mentionnant quelqu’un puis supprimé par lui-même. Les administrateurs et modérateurs sont ignorés (sauf option « Appliquer l’automodération aussi aux administrateurs »).' }),
+      N('anti_ghostping_duration_minutes', 'Durée du timeout ghost ping (minutes)', 10, 1, 40320, { dep: 'anti_ghostping_enabled', hint: 'Utilisée uniquement si la sanction est « Timeout temporaire ».' }),
       B('anti_phishing', 'Anti-phishing (faux Nitro, faux Steam, domaines imitant Discord)', false, { section: 'Arnaques' }),
       B('anti_scam_image', 'Anti-scam par image (OCR)', false),
       B('anti_scam_ai', 'Anti-scam et modération par IA', false),

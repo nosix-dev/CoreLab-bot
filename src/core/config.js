@@ -45,6 +45,8 @@ function obtenirConfigGuilde(idGuilde) {
             anti_nuke_threshold: 3,
             anti_nuke_window_seconds: 10,
             anti_ghostping_enabled: false,
+            anti_ghostping_action: 'none',
+            anti_ghostping_duration_minutes: 10,
             anti_ddos_enabled: false,
             anti_ddos_threshold: 30,
             anti_ddos_window_seconds: 10,
@@ -248,6 +250,8 @@ function obtenirConfigGuilde(idGuilde) {
     if (config.anti_nuke_threshold === undefined) config.anti_nuke_threshold = 3;
     if (config.anti_nuke_window_seconds === undefined) config.anti_nuke_window_seconds = 10;
     if (config.anti_ghostping_enabled === undefined) config.anti_ghostping_enabled = false;
+    if (config.anti_ghostping_action === undefined) config.anti_ghostping_action = 'none';
+    if (config.anti_ghostping_duration_minutes === undefined) config.anti_ghostping_duration_minutes = 10;
     if (config.anti_ddos_enabled === undefined) config.anti_ddos_enabled = false;
     if (config.anti_ddos_threshold === undefined) config.anti_ddos_threshold = 30;
     if (config.anti_ddos_window_seconds === undefined) config.anti_ddos_window_seconds = 10;

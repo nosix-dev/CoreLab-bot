@@ -296,6 +296,69 @@ function embedGhostPing({ auteurId, pinged, salon, contenu, delaiSec }) {
   return embed.setColor(0xffa500).setTimestamp();
 }
 
+// Vrai si le message mentionne quelqu'un d'autre que son auteur (une mention de soi-même ou d'un bot n'est pas un ghost ping)
+function mentionneAutrui(message) {
+  const auteur = message.author?.id;
+  return message.mentions.users.some(u => u.id !== auteur && !u.bot) || message.mentions.roles.size > 0 || message.mentions.everyone;
+}
+
+// Sanction choisie dans /protect ou sur le dashboard (anti_ghostping_action : none | warn | timeout | kick | ban).
+// Jamais appliquée : si l'action est « none », aux bots et au propriétaire, aux administrateurs / modérateurs (sauf
+// « Appliquer l'automodération aussi au staff »), ni si le message a été supprimé par quelqu'un d'autre que son auteur.
+async function appliquerSanctionGhostPing(guild, { auteurId, salon, contenu, delaiSec }) {
+  const cfg = getGuildConfig(guild.id);
+  const action = cfg.anti_ghostping_action || 'none';
+  if (!['warn', 'timeout', 'kick', 'ban'].includes(action)) return null;
+  const member = await guild.members.fetch(auteurId).catch(() => null);
+  if (!member || member.user.bot || member.id === guild.ownerId) return null;
+  const staff = member.permissions.has(PermissionFlagsBits.Administrator) || member.permissions.has(PermissionFlagsBits.ManageMessages);
+  if (staff && cfg.automod_apply_staff !== true) return null;
+  const executor = await findAuditExecutor(guild, AuditLogEvent.MessageDelete, auteurId);
+  if (executor && executor.id !== auteurId) return null; // supprimé par un modérateur ou par un bot : pas un ghost ping volontaire
+
+  const minutes = Math.min(40320, Math.max(1, Number(cfg.anti_ghostping_duration_minutes) || 10));
+  const reason = 'Anti-Ghostping — message mentionnant des membres supprimé par son auteur';
+  let fait = false, erreur = null, libelle = '';
+  try {
+    if (action === 'ban') {
+      libelle = 'Bannissement';
+      if (member.bannable) { await member.ban({ reason }); fait = true; } else erreur = 'permissions insuffisantes pour bannir ce membre';
+    } else if (action === 'kick') {
+      libelle = 'Expulsion';
+      if (member.kickable) { await member.kick(reason); fait = true; } else erreur = 'permissions insuffisantes pour expulser ce membre';
+    } else if (action === 'timeout') {
+      libelle = `Timeout (${minutes} min)`;
+      if (member.moderatable) { await member.timeout(minutes * 60 * 1000, reason); fait = true; } else erreur = 'permissions insuffisantes pour mettre ce membre en timeout';
+    } else {
+      libelle = 'Avertissement';
+      const { store, persist } = require('../core/data');
+      const uid = String(auteurId);
+      if (!store.warns[uid]) store.warns[uid] = [];
+      store.warns[uid].push({ reason, moderator: guild.client.user.id, date: new Date().toISOString(), guild_id: guild.id });
+      persist('warns');
+      require('../core/discipline').apresStrike(guild, uid, { reason }).catch(() => { });
+      fait = true;
+    }
+  } catch (e) {
+    erreur = e.message;
+    console.error('Erreur sanction anti-ghostping :', e.message);
+  }
+  if (fait) {
+    try {
+      await logInfraction(guild, { type: action, target: member.user, moderator: guild.client.user, reason, duration: action === 'timeout' ? `${minutes} minute(s)` : null });
+    } catch (e) {
+      console.error('Erreur journalisation sanction anti-ghostping :', e.message);
+    }
+  }
+  const embed = new EmbedBuilder().setTitle(fait ? '👻 Sanction Ghost Ping appliquée' : '👻 Sanction Ghost Ping impossible')
+    .setDescription(`<@${auteurId}> (\`${auteurId}\`) : **${libelle}**${erreur ? `\n⚠️ ${erreur}` : ''}`)
+    .addFields({ name: 'Salon', value: `${salon}`, inline: true });
+  if (delaiSec !== undefined) embed.addFields({ name: 'Supprimé après', value: delaiSec < 120 ? `${delaiSec} s` : `${Math.round(delaiSec / 60)} min`, inline: true });
+  embed.addFields({ name: 'Contenu', value: String(contenu || '').slice(0, 1000) || '—' }).setColor(fait ? 0xe8510d : 0xff0000).setTimestamp();
+  await sendProtectionLog(guild, embed).catch(() => { });
+  return fait;
+}
+
 // Annonce envoyée au moment où le message part (appelée par messageCreate)
 async function annoncerMention(message) {
   const cfg = getGuildConfig(message.guild.id);
@@ -318,7 +381,7 @@ async function annoncerMention(message) {
   }).setFooter({ text: 'S\'il est supprimé, cette annonce devient un Ghost Ping.' }).setColor(0xffa500).setTimestamp();
   const logMsg = await sendProtectionLog(message.guild, embed, [], { logOnly: true });
   if (!logMsg) return false;
-  mentionsSuivies.set(message.id, { logMsg, auteurId: message.author.id, pinged, salon: `${message.channel}`, contenu: message.content, t: Date.now() });
+  mentionsSuivies.set(message.id, { logMsg, auteurId: message.author.id, pinged, salon: `${message.channel}`, contenu: message.content, autrui: mentionneAutrui(message), t: Date.now() });
   while (mentionsSuivies.size > SUIVI_MENTIONS_MAX) mentionsSuivies.delete(mentionsSuivies.keys().next().value);
   return true;
 }
@@ -332,6 +395,7 @@ async function actualiserMentionSupprimee(message) {
   if (!cfg.anti_ghostping_enabled) return true;
   const embed = embedGhostPing({ ...suivi, delaiSec: Math.max(0, Math.round((Date.now() - suivi.t) / 1000)) });
   await sendProtectionLog(message.guild, embed, [], { edit: suivi.logMsg });
+  if (suivi.autrui) await appliquerSanctionGhostPing(message.guild, { auteurId: suivi.auteurId, salon: suivi.salon, contenu: suivi.contenu, delaiSec: Math.max(0, Math.round((Date.now() - suivi.t) / 1000)) });
   return true;
 }
 
@@ -344,6 +408,7 @@ async function checkGhostPing(message) {
   if (!hasMentions) return false;
   const embed = embedGhostPing({ auteurId: message.author.id, pinged: mentionsDe(message), salon: `${message.channel}`, contenu: message.content });
   await sendProtectionLog(message.guild, embed);
+  if (mentionneAutrui(message)) await appliquerSanctionGhostPing(message.guild, { auteurId: message.author.id, salon: `${message.channel}`, contenu: message.content });
   return true;
 }
 
@@ -3458,6 +3523,7 @@ async function routeProtectionInteraction(interaction) {
       if (id === 'protect_antilink_btn') return toggleAndRefresh(interaction, 'anti_link_enabled');
       if (id === 'protect_antinuke_btn') return toggleAndRefresh(interaction, 'anti_nuke_enabled');
       if (id === 'protect_antighostping_btn') return toggleAndRefresh(interaction, 'anti_ghostping_enabled');
+      if (id === 'protect_ghostping_toggle') return toggleGhostpingDetection(interaction);
       if (id === 'protect_honeypot_disable') {
         const cfg = getGuildConfig(interaction.guild.id);
         cfg.honeypot_enabled = false;
@@ -3552,12 +3618,15 @@ async function routeProtectionInteraction(interaction) {
           transparence: openTransparenceConfig,
           tagrole: openTagRoleConfig,
           auth: openAuthConfig,
-          honeypot: openHoneypotConfig
+          honeypot: openHoneypotConfig,
+          ghostping_sanction: openGhostpingPanel
         };
         const open = openers[interaction.values[0]];
         return open ? open(interaction) : interaction.deferUpdate();
       }
       if (id === 'protect_sanctions_action_select') return saveSanctionsAction(interaction);
+      if (id === 'protect_ghostping_action_select') return saveGhostpingAction(interaction);
+      if (id === 'protect_ghostping_duration_select') return saveGhostpingDuration(interaction);
       if (id === 'protect_honeypot_action_select') return saveHoneypotAction(interaction);
       if (id === 'protect_honeypot_duration_select') return saveHoneypotDuration(interaction);
     }
@@ -3581,7 +3650,71 @@ async function routeProtectionInteraction(interaction) {
   }
 }
 // Panneaux de réglage détaillés, réutilisés par l'assistant d'installation (protectionSetup.js)
+// ── Anti-Ghostping : choix de la sanction (même réglage que le dashboard : anti_ghostping_action / anti_ghostping_duration_minutes) ──
+const GHOSTPING_ACTION_CHOICES = [
+  { value: 'none', label: 'Aucune (journaliser seulement)', emoji: '📝' },
+  { value: 'warn', label: 'Avertissement', emoji: '⚠️' },
+  { value: 'timeout', label: 'Timeout temporaire', emoji: '⏳' },
+  { value: 'kick', label: 'Expulsion', emoji: '👢' },
+  { value: 'ban', label: 'Bannissement', emoji: '🔨' }
+];
+function buildGhostpingPanel(guild, cfg, notice = null) {
+  const action = GHOSTPING_ACTION_CHOICES.some(c => c.value === cfg.anti_ghostping_action) ? cfg.anti_ghostping_action : 'none';
+  const isTimeout = action === 'timeout';
+  const minutes = Number(cfg.anti_ghostping_duration_minutes) || 10;
+  const choix = GHOSTPING_ACTION_CHOICES.find(c => c.value === action);
+  const card = buildConfigImage({
+    guildId: guild?.id,
+    title: 'Sanction Ghost Ping', subtitle: `Anti-Ghostping — ${guild.name}`, icon: 'bolt', enabled: !!cfg.anti_ghostping_enabled,
+    tiles: [
+      { label: 'Détection', value: cfg.anti_ghostping_enabled ? 'Activée' : 'Désactivée', set: !!cfg.anti_ghostping_enabled },
+      { label: 'Sanction', value: choix.label, set: action !== 'none' },
+      { label: 'Durée du timeout', value: isTimeout ? `${minutes} min` : '—', set: isTimeout, optional: true }
+    ]
+  });
+  const toggleBtn = new ButtonBuilder().setCustomId('protect_ghostping_toggle').setLabel(cfg.anti_ghostping_enabled ? 'Désactiver la détection' : 'Activer la détection').setEmoji(cfg.anti_ghostping_enabled ? '🔴' : '🟢').setStyle(cfg.anti_ghostping_enabled ? ButtonStyle.Danger : ButtonStyle.Success);
+  const actionSelect = new StringSelectMenuBuilder().setCustomId('protect_ghostping_action_select').setPlaceholder('Sanction appliquée').setMinValues(1).setMaxValues(1)
+    .addOptions(GHOSTPING_ACTION_CHOICES.map(c => new StringSelectMenuOptionBuilder().setLabel(c.label).setEmoji(c.emoji).setValue(c.value).setDefault(c.value === action)));
+  const durationSelect = new StringSelectMenuBuilder().setCustomId('protect_ghostping_duration_select').setPlaceholder(isTimeout ? `${minutes} minute(s)` : 'Durée (timeout uniquement)').setMinValues(1).setMaxValues(1).setDisabled(!isTimeout)
+    .addOptions(HONEYPOT_DURATION_PRESETS.map(p => new StringSelectMenuOptionBuilder().setLabel(p.label).setValue(p.value).setDefault(isTimeout && String(minutes) === p.value)));
+  return cfgPanel({
+    title: '👻 Sanction des ghost pings',
+    intro: 'Un **ghost ping** : un message qui mentionne quelqu\'un puis est **supprimé par son auteur**. Choisis ce que CoreLab applique à l\'auteur.\n-# Les administrateurs, les modérateurs et le propriétaire sont ignorés, tout comme les messages supprimés par un modérateur. Ce réglage est aussi disponible sur le dashboard.',
+    notice: notice || (cfg.anti_ghostping_enabled ? null : '⚠️ La détection est désactivée : aucune sanction ne sera appliquée tant qu\'elle ne l\'est pas.'),
+    card,
+    rows: [rowOf(toggleBtn), rowOf(actionSelect), rowOf(durationSelect)]
+  });
+}
+async function openGhostpingPanel(interaction) {
+  return sendPanel(interaction, buildGhostpingPanel(interaction.guild, getGuildConfig(interaction.guild.id)));
+}
+async function toggleGhostpingDetection(interaction) {
+  const cfg = getGuildConfig(interaction.guild.id);
+  cfg.anti_ghostping_enabled = !cfg.anti_ghostping_enabled;
+  persist('configuration');
+  return interaction.update(buildGhostpingPanel(interaction.guild, cfg));
+}
+async function saveGhostpingAction(interaction) {
+  const cfg = getGuildConfig(interaction.guild.id);
+  const action = interaction.values[0];
+  if (!GHOSTPING_ACTION_CHOICES.some(c => c.value === action)) return interaction.deferUpdate();
+  cfg.anti_ghostping_action = action;
+  if (!cfg.anti_ghostping_duration_minutes) cfg.anti_ghostping_duration_minutes = 10;
+  persist('configuration');
+  return interaction.update(buildGhostpingPanel(interaction.guild, cfg));
+}
+async function saveGhostpingDuration(interaction) {
+  const cfg = getGuildConfig(interaction.guild.id);
+  const minutes = parseInt(interaction.values[0], 10);
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 40320) return interaction.deferUpdate();
+  cfg.anti_ghostping_action = 'timeout';
+  cfg.anti_ghostping_duration_minutes = minutes;
+  persist('configuration');
+  return interaction.update(buildGhostpingPanel(interaction.guild, cfg));
+}
+
 const PANEL_OPENERS = {
+  ghostping_sanction: openGhostpingPanel,
   raidmode: openRaidmodePanel,
   antiddos: openDdosPanel,
   antiddosvoice: openDdosVoicePanel,

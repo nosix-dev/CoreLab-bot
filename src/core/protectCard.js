@@ -57,6 +57,7 @@ const MODULES = [
   { key: 'anti_nuke_enabled',  kind: 'toggle', label: 'Anti-Nuke',  on: c => c.anti_nuke_enabled,  sub: () => 'actions destructrices' },
   { key: 'anti_perm_escalation_enabled', kind: 'toggle', label: 'Anti-escalade', on: c => c.anti_perm_escalation_enabled, sub: () => 'permissions dangereuses' },
   { key: 'anti_ghostping_enabled', kind: 'toggle', label: 'Anti-Ghostping', on: c => c.anti_ghostping_enabled, sub: () => 'mentions supprimées' },
+  { key: 'ghostping_sanction', kind: 'config', label: 'Sanction Ghost Ping', on: c => !!c.anti_ghostping_enabled && (c.anti_ghostping_action || 'none') !== 'none', sub: c => ({ none: 'journal seulement', warn: 'avertissement', timeout: `timeout ${c.anti_ghostping_duration_minutes || 10} min`, kick: 'expulsion', ban: 'bannissement' }[c.anti_ghostping_action || 'none'] || 'journal seulement') },
   { key: 'anti_phishing', kind: 'toggle', label: 'Anti-phishing', on: c => c.anti_phishing,         sub: () => 'liens frauduleux' },
   { key: 'anti_scam_image', kind: 'toggle', label: 'Anti-arnaque (OCR)', on: c => c.anti_scam_image, sub: () => 'images suspectes' },
   { key: 'anti_scam_ai', kind: 'toggle', label: 'Anti-arnaque IA', on: c => c.anti_scam_ai, sub: () => 'analyse intelligente' },
@@ -505,7 +506,7 @@ const PAGE_SIZE = 5; // limite Discord : 40 composants par message
 
 const TABS = [
   { key: 'arrivees',   label: 'Arrivées',   mods: ['raidmode', 'captcha', 'minage', 'anti_bot_enabled', 'anti_alt_enabled', 'auth', 'auth_double_detection_enabled'] },
-  { key: 'protection', label: 'Protection', mods: ['antispam', 'antieveryone', 'anti_link_enabled', 'anti_ghostping_enabled', 'anti_phishing', 'anti_scam_image', 'anti_scam_ai', 'anti_token_enabled', 'dangerous_files_enabled', 'compromised_account_enabled', 'dm_lock_enabled'] },
+  { key: 'protection', label: 'Protection', mods: ['antispam', 'antieveryone', 'anti_link_enabled', 'anti_ghostping_enabled', 'ghostping_sanction', 'anti_phishing', 'anti_scam_image', 'anti_scam_ai', 'anti_token_enabled', 'dangerous_files_enabled', 'compromised_account_enabled', 'dm_lock_enabled'] },
   { key: 'attaques',   label: 'Attaques',   mods: ['anti_nuke_enabled', 'anti_perm_escalation_enabled', 'antiddos', 'antiddosvoice', 'honeypot'] },
   { key: 'moderation', label: 'Modération', mods: ['logs', 'sanctions', 'signalement', 'transparence', 'tagrole'] }
 ];
@@ -513,7 +514,7 @@ const TABS = [
 const MODULE_ICONS = {
   raidmode: '🚨', captcha: '🔐', minage: '⏳', anti_bot_enabled: '🤖', anti_alt_enabled: '👤', auth: '🪪',
   auth_double_detection_enabled: '👥', antispam: '🚫', antieveryone: '🔕', anti_link_enabled: '🔗',
-  anti_ghostping_enabled: '👻', anti_phishing: '🎣', anti_scam_image: '🖼️', anti_scam_ai: '🧠', anti_token_enabled: '🔐', dangerous_files_enabled: '🚫', compromised_account_enabled: '🚨',
+  anti_ghostping_enabled: '👻', ghostping_sanction: '⚖️', anti_phishing: '🎣', anti_scam_image: '🖼️', anti_scam_ai: '🧠', anti_token_enabled: '🔐', dangerous_files_enabled: '🚫', compromised_account_enabled: '🚨',
   dm_lock_enabled: '📪', anti_nuke_enabled: '💣', anti_perm_escalation_enabled: '🔑', antiddos: '🌊',
   antiddosvoice: '🔊', honeypot: '🍯', logs: '📜', sanctions: '⚖️', signalement: '🚩', transparence: '📖', tagrole: '🏷️'
 };
