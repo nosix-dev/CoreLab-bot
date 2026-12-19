@@ -260,15 +260,15 @@ async function recordNukeAction(guild, executor, actionLabel) {
 
 // ────────────────────────────────────────────────
 // Anti-Ghostping
-//  1. Dès qu'un message qui mentionne quelqu'un est ENVOYÉ, une annonce « Mention envoyée » part dans le
-//     salon de logs de protection (contenu, personnes ou rôles mentionnés, lien vers le message).
-//  2. Si le message est supprimé ensuite, la MÊME annonce est modifiée en « Ghost Ping détecté »
-//     (avec le temps écoulé). Compteur, Radar du dashboard et salon de transparence ne sont déclenchés
-//     qu'à ce moment-là : une simple mention n'est pas une menace.
-//  3. Sans annonce en mémoire (bot redémarré, annonce trop ancienne, message supprimé à la main),
-//     l'ancienne alerte « Ghost Ping détecté » est envoyée comme avant.
+//  Dès qu'un message qui mentionne quelqu'un est ENVOYÉ, le bot le garde en mémoire (rien n'est affiché).
+//  S'il est supprimé ensuite par son auteur = ghost ping :
+//   1. la sanction choisie (anti_ghostping_action) est appliquée tout de suite ;
+//   2. un message est envoyé dans le salon où la mention a été faite (si une sanction a été appliquée) ;
+//   3. le salon de logs de protection reçoit « Ghost Ping détecté » (avec la sanction), le Radar du dashboard
+//      et le compteur de menaces sont alimentés.
+//  Sans suivi en mémoire (bot redémarré, message trop ancien), le message supprimé encore en cache est traité de la même façon.
 // ────────────────────────────────────────────────
-const mentionsSuivies = new Map(); // messageId -> { logMsg, auteurId, pinged, salon, contenu, t }
+const mentionsSuivies = new Map(); // messageId -> { auteurId, pinged, salon, channelId, contenu, autrui, t }
 const SUIVI_MENTIONS_MAX = 2000;
 const SUIVI_MENTIONS_TTL_MS = 60 * 60 * 1000;
 const nettoyageMentions = setInterval(() => {
@@ -283,7 +283,13 @@ function mentionsDe(message) {
   return pinged;
 }
 
-function embedGhostPing({ auteurId, pinged, salon, contenu, delaiSec }) {
+// Vrai si le message mentionne quelqu'un d'autre que son auteur (une mention de soi-même ou d'un bot n'est pas un ghost ping)
+function mentionneAutrui(message) {
+  const auteur = message.author?.id;
+  return message.mentions.users.some(u => u.id !== auteur && !u.bot) || message.mentions.roles.size > 0 || message.mentions.everyone;
+}
+
+function embedGhostPing({ auteurId, pinged, salon, contenu, delaiSec, sanction }) {
   const embed = new EmbedBuilder().setTitle('👻 Ghost Ping détecté').setDescription(`<@${auteurId}> (\`${auteurId}\`) a supprimé un message qui mentionnait : ${pinged.join(', ') || '—'}`).addFields({
     name: 'Salon',
     value: `${salon}`,
@@ -293,19 +299,14 @@ function embedGhostPing({ auteurId, pinged, salon, contenu, delaiSec }) {
     value: String(contenu || '').slice(0, 1000) || '—'
   });
   if (delaiSec !== undefined) embed.addFields({ name: 'Supprimé après', value: delaiSec < 120 ? `${delaiSec} s` : `${Math.round(delaiSec / 60)} min`, inline: true });
+  if (sanction) embed.addFields({ name: 'Sanction', value: sanction, inline: true });
   return embed.setColor(0xffa500).setTimestamp();
 }
 
-// Vrai si le message mentionne quelqu'un d'autre que son auteur (une mention de soi-même ou d'un bot n'est pas un ghost ping)
-function mentionneAutrui(message) {
-  const auteur = message.author?.id;
-  return message.mentions.users.some(u => u.id !== auteur && !u.bot) || message.mentions.roles.size > 0 || message.mentions.everyone;
-}
-
 // Sanction choisie dans /protect ou sur le dashboard (anti_ghostping_action : none | warn | timeout | kick | ban).
-// Jamais appliquée : si l'action est « none », aux bots et au propriétaire, aux administrateurs / modérateurs (sauf
-// « Appliquer l'automodération aussi au staff »), ni si le message a été supprimé par quelqu'un d'autre que son auteur.
-async function appliquerSanctionGhostPing(guild, { auteurId, salon, contenu, delaiSec }) {
+// Renvoie { fait, libelle, erreur } ou null si aucune sanction ne doit être appliquée : action « none », bot, propriétaire,
+// administrateur / modérateur (sauf « Appliquer l'automodération aussi au staff »), ou message supprimé par quelqu'un d'autre que son auteur.
+async function appliquerSanctionGhostPing(guild, auteurId) {
   const cfg = getGuildConfig(guild.id);
   const action = cfg.anti_ghostping_action || 'none';
   if (!['warn', 'timeout', 'kick', 'ban'].includes(action)) return null;
@@ -350,65 +351,64 @@ async function appliquerSanctionGhostPing(guild, { auteurId, salon, contenu, del
       console.error('Erreur journalisation sanction anti-ghostping :', e.message);
     }
   }
-  const embed = new EmbedBuilder().setTitle(fait ? '👻 Sanction Ghost Ping appliquée' : '👻 Sanction Ghost Ping impossible')
-    .setDescription(`<@${auteurId}> (\`${auteurId}\`) : **${libelle}**${erreur ? `\n⚠️ ${erreur}` : ''}`)
-    .addFields({ name: 'Salon', value: `${salon}`, inline: true });
-  if (delaiSec !== undefined) embed.addFields({ name: 'Supprimé après', value: delaiSec < 120 ? `${delaiSec} s` : `${Math.round(delaiSec / 60)} min`, inline: true });
-  embed.addFields({ name: 'Contenu', value: String(contenu || '').slice(0, 1000) || '—' }).setColor(fait ? 0xe8510d : 0xff0000).setTimestamp();
-  await sendProtectionLog(guild, embed).catch(() => { });
-  return fait;
+  return { fait, libelle, erreur };
 }
 
-// Annonce envoyée au moment où le message part (appelée par messageCreate)
+// Traitement complet d'un ghost ping : sanction → message dans le salon → log « Ghost Ping détecté »
+async function traiterGhostPing(guild, { auteurId, pinged, salon, channelId, contenu, delaiSec, autrui }) {
+  const resultat = autrui ? await appliquerSanctionGhostPing(guild, auteurId) : null;
+  if (resultat?.fait) {
+    const salonMessage = channelId ? guild.channels.cache.get(String(channelId)) : null;
+    if (salonMessage?.isTextBased?.() && salonMessage.send) {
+      const phrases = {
+        warn: 'a reçu un **avertissement**',
+        timeout: `a été mis en **timeout** (${resultat.libelle.replace(/^Timeout \(|\)$/g, '')})`,
+        kick: 'a été **expulsé**',
+        ban: 'a été **banni**'
+      };
+      const action = getGuildConfig(guild.id).anti_ghostping_action;
+      await salonMessage.send({
+        content: `👻 <@${auteurId}> ${phrases[action] || 'a été **sanctionné**'} pour **ghost ping** : il a mentionné quelqu'un puis supprimé son message.`,
+        allowedMentions: { parse: [] }
+      }).catch(() => { });
+    }
+  }
+  const sanction = resultat ? (resultat.fait ? `✅ ${resultat.libelle}` : `⚠️ ${resultat.libelle} impossible : ${resultat.erreur || 'erreur'}`) : null;
+  await sendProtectionLog(guild, embedGhostPing({ auteurId, pinged, salon, contenu, delaiSec, sanction }));
+  return true;
+}
+
+// Message envoyé (appelée par messageCreate) : on le garde en mémoire, sans rien afficher
 async function annoncerMention(message) {
   const cfg = getGuildConfig(message.guild.id);
   if (!cfg.anti_ghostping_enabled) return false;
   if (message.partial || message.author?.bot) return false;
   const hasMentions = message.mentions.users.size > 0 || message.mentions.roles.size > 0 || message.mentions.everyone;
   if (!hasMentions) return false;
-  const pinged = mentionsDe(message);
-  const embed = new EmbedBuilder().setTitle('📨 Mention envoyée').setDescription(`${message.author} (\`${message.author.id}\`) a mentionné : ${pinged.join(', ') || '—'}`).addFields({
-    name: 'Salon',
-    value: `${message.channel}`,
-    inline: true
-  }, {
-    name: 'Message',
-    value: message.url,
-    inline: true
-  }, {
-    name: 'Contenu',
-    value: message.content?.slice(0, 1000) || '—'
-  }).setFooter({ text: 'S\'il est supprimé, cette annonce devient un Ghost Ping.' }).setColor(0xffa500).setTimestamp();
-  const logMsg = await sendProtectionLog(message.guild, embed, [], { logOnly: true });
-  if (!logMsg) return false;
-  mentionsSuivies.set(message.id, { logMsg, auteurId: message.author.id, pinged, salon: `${message.channel}`, contenu: message.content, autrui: mentionneAutrui(message), t: Date.now() });
+  mentionsSuivies.set(message.id, { auteurId: message.author.id, pinged: mentionsDe(message), salon: `${message.channel}`, channelId: message.channelId, contenu: message.content, autrui: mentionneAutrui(message), t: Date.now() });
   while (mentionsSuivies.size > SUIVI_MENTIONS_MAX) mentionsSuivies.delete(mentionsSuivies.keys().next().value);
   return true;
 }
 
-// Message supprimé : transforme l'annonce « Mention envoyée » en « Ghost Ping détecté ». Renvoie true si une annonce existait.
+// Message supprimé et suivi en mémoire : c'est un ghost ping. Renvoie true s'il était suivi.
 async function actualiserMentionSupprimee(message) {
   const suivi = mentionsSuivies.get(message.id);
   if (!suivi) return false;
   mentionsSuivies.delete(message.id);
   const cfg = getGuildConfig(message.guild.id);
   if (!cfg.anti_ghostping_enabled) return true;
-  const embed = embedGhostPing({ ...suivi, delaiSec: Math.max(0, Math.round((Date.now() - suivi.t) / 1000)) });
-  await sendProtectionLog(message.guild, embed, [], { edit: suivi.logMsg });
-  if (suivi.autrui) await appliquerSanctionGhostPing(message.guild, { auteurId: suivi.auteurId, salon: suivi.salon, contenu: suivi.contenu, delaiSec: Math.max(0, Math.round((Date.now() - suivi.t) / 1000)) });
+  await traiterGhostPing(message.guild, { ...suivi, delaiSec: Math.max(0, Math.round((Date.now() - suivi.t) / 1000)) });
   return true;
 }
 
-// Alerte classique après suppression (aucune annonce en mémoire pour ce message)
+// Message supprimé encore en cache mais pas suivi (bot redémarré entre-temps…)
 async function checkGhostPing(message) {
   const cfg = getGuildConfig(message.guild.id);
   if (!cfg.anti_ghostping_enabled) return false;
   if (message.partial || message.author?.bot) return false;
   const hasMentions = message.mentions.users.size > 0 || message.mentions.roles.size > 0 || message.mentions.everyone;
   if (!hasMentions) return false;
-  const embed = embedGhostPing({ auteurId: message.author.id, pinged: mentionsDe(message), salon: `${message.channel}`, contenu: message.content });
-  await sendProtectionLog(message.guild, embed);
-  if (mentionneAutrui(message)) await appliquerSanctionGhostPing(message.guild, { auteurId: message.author.id, salon: `${message.channel}`, contenu: message.content });
+  await traiterGhostPing(message.guild, { auteurId: message.author.id, pinged: mentionsDe(message), salon: `${message.channel}`, channelId: message.channelId, contenu: message.content, autrui: mentionneAutrui(message) });
   return true;
 }
 
@@ -3679,7 +3679,7 @@ function buildGhostpingPanel(guild, cfg, notice = null) {
     .addOptions(HONEYPOT_DURATION_PRESETS.map(p => new StringSelectMenuOptionBuilder().setLabel(p.label).setValue(p.value).setDefault(isTimeout && String(minutes) === p.value)));
   return cfgPanel({
     title: '👻 Sanction des ghost pings',
-    intro: 'Un **ghost ping** : un message qui mentionne quelqu\'un puis est **supprimé par son auteur**. Choisis ce que CoreLab applique à l\'auteur.\n-# Les administrateurs, les modérateurs et le propriétaire sont ignorés, tout comme les messages supprimés par un modérateur. Ce réglage est aussi disponible sur le dashboard.',
+    intro: 'Un **ghost ping** : un message qui mentionne quelqu\'un puis est **supprimé par son auteur**. Choisis ce que CoreLab applique à l\'auteur : la sanction tombe tout de suite, un message est envoyé dans le salon de la mention, et « Ghost Ping détecté » est écrit dans les logs.\n-# Les administrateurs, les modérateurs et le propriétaire sont ignorés, tout comme les messages supprimés par un modérateur. Ce réglage est aussi disponible sur le dashboard.',
     notice: notice || (cfg.anti_ghostping_enabled ? null : '⚠️ La détection est désactivée : aucune sanction ne sera appliquée tant qu\'elle ne l\'est pas.'),
     card,
     rows: [rowOf(toggleBtn), rowOf(actionSelect), rowOf(durationSelect)]
