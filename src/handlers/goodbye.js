@@ -16,6 +16,7 @@ const {
 const { getGuildConfig } = require('../core/config');
 const { buildLinkButtonsSections } = require('../core/linkButtons');
 const { renderWelcomeCard, guildHumanBotCount } = require('../core/welcomeCard');
+const { renderLayersForMember } = require('../core/layerCard');
 
 const SUPPORTED_IMAGE_EXTENSIONS = ['gif', 'png', 'jpg', 'jpeg', 'webp'];
 
@@ -62,7 +63,7 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
     const cfg = getGuildConfig(member.guild.id);
     const appearance = cfg.goodbye_appearance || {};
     // Style « classique » (Premium) : on ignore l'image de bannière et on garde la carte générée
-    const found = includeImage && appearance.cardStyle !== 'classique' ? findGoodbyeImageFile(member.guild.id) : null;
+    const found = includeImage && !cardBuffer && appearance.cardStyle !== 'classique' ? findGoodbyeImageFile(member.guild.id) : null;
 
     const title = applyPlaceholders(appearance.title, member) || `Au revoir, ${member.user.username}...`;
     const description = applyPlaceholders(appearance.description, member) ||
@@ -144,8 +145,9 @@ function registerGoodbyeHandler(client) {
             const channel = member.guild.channels.cache.get(String(channelId));
             if (!channel?.isTextBased?.()) return;
 
-            let cardBuffer = null;
-            if (cfg.goodbye_appearance?.cardStyle === 'classique' || !findGoodbyeImageFile(member.guild.id)) {
+            // Image personnalisée créée dans l'éditeur à calques du dashboard (prioritaire)
+            let cardBuffer = await renderLayersForMember(cfg, 'goodbye', member);
+            if (!cardBuffer && (cfg.goodbye_appearance?.cardStyle === 'classique' || !findGoodbyeImageFile(member.guild.id))) {
                 const hb = await guildHumanBotCount(member.guild);
                 cardBuffer = await renderWelcomeCard({
                     guildId: member.guild.id,

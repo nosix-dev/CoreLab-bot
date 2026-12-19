@@ -229,6 +229,8 @@ const MODULES = [
       CH('welcome_rules_channel_id', 'Salon des règles', { hint: 'Cité dans le message par défaut et par la variable {rules}.' }),
       CH('welcome_roles_channel_id', 'Salon des rôles', { hint: 'Cité dans le message par défaut et par la variable {roles}.' }),
       S('welcome_appearance.cardStyle', 'Style de la carte de bienvenue', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
+      { key: 'welcome_appearance.cardLayers', label: 'Image personnalisée (éditeur à calques)', type: 'longtext', max: 1500000, def: '', premium: true, emptyDelete: true,
+        validate: v => { if (!v) return null; try { const m = JSON.parse(v); return (m && Array.isArray(m.layers) && m.layers.length <= 20) ? null : 'Image personnalisée invalide.'; } catch { return 'Image personnalisée invalide.'; } } },
       { key: 'welcome_appearance.buttons', label: 'Boutons avec lien (bienvenue)', type: 'linkbuttons', def: [], premium: true, hint: '5 boutons maximum. Avec une description, le bouton s’affiche sur sa propre ligne à droite du texte.' },
       B('welcome_dm_enabled', 'Envoyer aussi un message privé', true, { section: 'Message privé' }),
       L('welcome_dm_message', 'Message privé', 1000, { dep: 'welcome_dm_enabled', hint: 'Variables : {user.mention} {user.name} {server.name} {server.member_count}' }),
@@ -245,6 +247,8 @@ const MODULES = [
       B('goodbye_appearance.showAvatar', 'Afficher l’avatar du membre', true),
       B('goodbye_appearance.showMemberCount', 'Afficher le nombre de membres', true, { hint: 'Dans le message par défaut et sur la carte d’au revoir.' }),
       S('goodbye_appearance.cardStyle', 'Style de la carte d’au revoir', 'banniere', O(['banniere', 'Image de bannière'], ['classique', 'Carte classique']), { premium: true, emptyDelete: true, delValue: 'banniere', hint: 'Classique = carte image générée par le bot. Bannière = ton image personnalisée en grand en bas du message (sans image, la carte classique est utilisée).' }),
+      { key: 'goodbye_appearance.cardLayers', label: 'Image personnalisée (éditeur à calques)', type: 'longtext', max: 1500000, def: '', premium: true, emptyDelete: true,
+        validate: v => { if (!v) return null; try { const m = JSON.parse(v); return (m && Array.isArray(m.layers) && m.layers.length <= 20) ? null : 'Image personnalisée invalide.'; } catch { return 'Image personnalisée invalide.'; } } },
       { key: 'goodbye_appearance.buttons', label: 'Boutons avec lien (au revoir)', type: 'linkbuttons', def: [], premium: true, hint: '5 boutons maximum. Avec une description, le bouton s’affiche sur sa propre ligne à droite du texte.' },
 
       /* ----- Boosts ----- */

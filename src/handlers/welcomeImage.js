@@ -21,6 +21,7 @@ const {
 const { getGuildConfig } = require('../core/config');
 const { buildLinkButtonsSections } = require('../core/linkButtons');
 const { renderWelcomeCard, guildHumanBotCount } = require('../core/welcomeCard');
+const { renderLayersForMember } = require('../core/layerCard');
 
 const SUPPORTED_IMAGE_EXTENSIONS = ['gif', 'png', 'jpg', 'jpeg', 'webp'];
 
@@ -243,8 +244,9 @@ function registerWelcomeImageHandler(client) {
             if (!channel?.isTextBased?.()) return;
 
             // Génère la carte détaillée du bas uniquement si elle est activée.
-            let cardBuffer = null;
-            if (cfg.welcome_appearance?.showCard !== false) {
+            // Image personnalisée créée dans l'éditeur à calques du dashboard (prioritaire)
+            let cardBuffer = await renderLayersForMember(cfg, 'welcome', member);
+            if (!cardBuffer && cfg.welcome_appearance?.showCard !== false) {
                 const hasBanner = !!findWelcomeImageFile(member.guild.id) && cfg.welcome_appearance?.cardStyle !== 'classique';
                 const hb = await guildHumanBotCount(member.guild);
                 cardBuffer = await renderWelcomeCard({
@@ -296,8 +298,9 @@ async function envoyerBienvenueTest(member) {
     const me = member.guild.members.me;
     if (!me || !channel.permissionsFor(me)?.has(PermissionFlagsBits.SendMessages)) return { ok: false, error: 'no_permission', channel: channel.name };
 
-    let cardBuffer = null;
-    if (cfg.welcome_appearance?.showCard !== false) {
+    // Image personnalisée créée dans l'éditeur à calques du dashboard (prioritaire)
+    let cardBuffer = await renderLayersForMember(cfg, 'welcome', member);
+    if (!cardBuffer && cfg.welcome_appearance?.showCard !== false) {
         const hasBanner = !!findWelcomeImageFile(member.guild.id) && cfg.welcome_appearance?.cardStyle !== 'classique';
         const hb = await guildHumanBotCount(member.guild);
         cardBuffer = await renderWelcomeCard({
