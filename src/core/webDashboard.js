@@ -1565,7 +1565,9 @@ function checkField(f, v, cur, ctx) {
       return { value: out };
     }
     case 'roleshop': {
-      if (!Array.isArray(v) || v.length > MAX_LIST) return bad(`${MAX_LIST} rôles maximum`);
+      if (v === '' || v == null) return { value: Array.isArray(cur) ? cur : [] };
+      if (!Array.isArray(v)) return bad('liste invalide');
+      if (v.length > MAX_LIST) return bad(`${MAX_LIST} rôles maximum`);
       const seen = new Set(), out = [];
       for (const r of v) {
         const roleId = String(r?.roleId || '');
@@ -1579,7 +1581,9 @@ function checkField(f, v, cur, ctx) {
       return { value: out };
     }
     case 'channelmultipliers': case 'rolemultipliers': {
-      if (!Array.isArray(v) || v.length > MAX_LIST) return bad(`${MAX_LIST} multiplicateurs maximum`);
+      if (v === '' || v == null) return { value: Array.isArray(cur) ? cur : [] };
+      if (!Array.isArray(v)) return bad('liste invalide');
+      if (v.length > MAX_LIST) return bad(`${MAX_LIST} multiplicateurs maximum`);
       const channelType = f.type === 'channelmultipliers', idKey = channelType ? 'channelId' : 'roleId';
       const old = new Set((cur || []).map(r => String(r[idKey]))), seen = new Set(), out = [];
       for (const r of v) {
