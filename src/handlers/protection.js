@@ -3169,6 +3169,7 @@ const HONEYPOT_TEXT_FR = 'Ce salon sert à piéger les comptes hackés / arnaque
 function buildHoneypotWarningPayload(cfg, description = buildHoneypotText(cfg), row = buildHoneypotWarningRow(cfg), guildId) {
   const banner = findHoneypotMedia('banner', guildId);
   const thumb = findHoneypotMedia('thumbnail', guildId);
+  console.log(`[HoneyPot] médias utilisés (serveur ${guildId}) — bannière : ${banner ? banner.path : 'aucune'} | miniature : ${thumb ? thumb.path : 'aucune'}`);
   const files = [];
   const accentColor = Number.isInteger(cfg.honeypot_color) && cfg.honeypot_color >= 0 && cfg.honeypot_color <= 0xFFFFFF
     ? cfg.honeypot_color
