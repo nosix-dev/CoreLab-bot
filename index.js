@@ -1435,6 +1435,7 @@ require('./src/handlers/aiMedia').registerAiMediaHandler(client); // transcripti
 registerHelpHandler(client);
 registerCountingHandler(client);
 registerCommunityHandlers(client);
+require('./src/handlers/greetingReaction').registerGreetingReaction(client);
 require('./src/core/activityStats').registerActivityStatsHandler(client);
 require('./src/handlers/inviteTracker').registerInviteTracker(client); // suivi des invitations (/invites)
 
