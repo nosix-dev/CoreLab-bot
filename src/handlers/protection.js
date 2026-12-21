@@ -3099,19 +3099,25 @@ const HONEYPOT_MEDIA_RE = /\.(png|jpe?g|gif|webp|mp4)$/i;
 // Renvoie { path, name, ext, isVideo } ou null si aucun fichier n'est présent
 function findHoneypotMedia(kind, guildId) {
   try {
-    const files = fs.readdirSync(HONEYPOT_MEDIA_DIR);
+    const repoDir = path.join(__dirname, '..', 'data', 'protect_images');
     const guildPrefix = guildId ? `${guildId}_honeypot_${kind}`.toLowerCase() : null;
     const legacyPrefix = `honeypot_${kind}`.toLowerCase();
-    const eligible = prefix => files.filter(f => {
-      const lower = f.toLowerCase();
-      return lower.startsWith(prefix + '.') && HONEYPOT_MEDIA_RE.test(lower);
-    });
-    const guildFiles = guildPrefix ? eligible(guildPrefix) : [];
-    const matching = guildFiles.length ? guildFiles : eligible(legacyPrefix);
-    const candidates = matching.map(f => {
-      const full = path.join(HONEYPOT_MEDIA_DIR, f);
-      return { file: f, full, mtime: fs.statSync(full).mtimeMs };
-    }).sort((a, b) => b.mtime - a.mtime);
+    const candidates = [];
+    // Le fichier le PLUS RÉCENT gagne : média du serveur (dashboard), média par défaut du disque
+    // persistant, ou média par défaut du dépôt (lu directement). Ainsi remplacer les images dans le dépôt
+    // prend toujours le dessus sur un vieux upload, et un nouvel upload dashboard prend le dessus ensuite.
+    for (const dir of new Set([HONEYPOT_MEDIA_DIR, repoDir])) {
+      if (!fs.existsSync(dir)) continue;
+      for (const f of fs.readdirSync(dir)) {
+        const lower = f.toLowerCase();
+        if (!HONEYPOT_MEDIA_RE.test(lower)) continue;
+        const ok = lower.startsWith(legacyPrefix + '.') || (guildPrefix && lower.startsWith(guildPrefix + '.'));
+        if (!ok) continue;
+        const full = path.join(dir, f);
+        candidates.push({ file: f, full, mtime: fs.statSync(full).mtimeMs });
+      }
+    }
+    candidates.sort((x, y) => y.mtime - x.mtime);
     if (!candidates.length) return null;
     const ext = path.extname(candidates[0].file).slice(1).toLowerCase();
     return {
