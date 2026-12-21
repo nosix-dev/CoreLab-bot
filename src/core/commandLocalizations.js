@@ -446,12 +446,12 @@ const PATH_NAME_OVERRIDES = {
 
 // Noms français des commandes dont le nom interne est en anglais
 const FRENCH_NAMES = {
-  accessibilite: 'accessibilité', acheter: 'acheter', auto: 'automatique', autorole: 'rôle-auto', backup: 'sauvegarde',
-  banniere: 'bannière', config: 'réglage', 'config-ia': 'réglage-ia', 'config-panel': 'panneau-réglages',
+  accessibilite: 'accessibilité', acheter: 'acheter', auto: 'automatique', autorole: 'rôle-auto', backup: 'backup',
+  banniere: 'bannière', config: 'settings', 'config-ia': 'settings-ia', 'config-panel': 'panneau-réglages',
   definir: 'définir', delai: 'délai', desactiver: 'désactiver', discon: 'bouclier', eco: 'économie', ecrire: 'écrire',
   embed: 'embed', emojis: 'émojis', enchere: 'enchère', encherir: 'enchérir', expedition: 'expédition',
-  leaderboard: 'palmarès', lfg: 'cherche-joueurs', members: 'membres', modmail: 'courrier-modération',
-  prefix: 'préfixe', premium: 'prémium', quetes: 'quêtes', recompenses: 'récompenses', 'reglement-edit': 'règlement-modifier',
+  leaderboard: 'palmarès', lfg: 'cherche-joueurs', members: 'membres', modmail: 'modmail',
+  prefix: 'préfixe', premium: 'premium', quetes: 'quêtes', recompenses: 'récompenses', 'reglement-edit': 'règlement-modifier',
   reputation: 'réputation', reseau: 'réseau', starboard: 'tableau-étoiles', stats: 'statistiques', stop: 'arrêter',
   'comptage-reset': 'comptage-réinitialiser', 'mots-reset': 'mots-réinitialiser', top: 'meilleurs', ticket: 'ticket',
   add: 'ajouter', ban: 'bannir', 'ban-temp': 'bannir-temp', block: 'bloquer', unblock: 'débloquer',
