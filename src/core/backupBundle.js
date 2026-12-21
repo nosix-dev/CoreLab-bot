@@ -123,6 +123,8 @@ function appliquer(files) {
             const racineCle = key.slice(0, i);
             const rel = key.slice(i + 1);
             if (!rel || rel.split('/').some(s => s === '..' || s === '' || s === '.') || !EXT_OK.test(rel)) continue;
+            // Médias HoneyPot par défaut : le dépôt fait foi (sinon une vieille sauvegarde écrase les nouvelles images à chaque démarrage)
+            if (racineCle === 'protect_images' && /^honeypot_(banner|thumbnail)\.[a-z0-9]+$/i.test(rel)) continue;
             const base = racineCle === 'root' ? RACINE : dossier(racineCle);
             if (!base) continue;
             if (racineCle === 'root' && (rel.includes('/') || !rel.endsWith('.json') || EXCLUS_RACINE.has(rel))) continue;
