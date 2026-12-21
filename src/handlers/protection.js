@@ -3070,6 +3070,32 @@ async function saveHoneypotIgnoredRole(interaction) {
 const HONEYPOT_MEDIA_DIR = dossierPersistant('src/data/protect_images', 'protect_images');
 const HONEYPOT_MEDIA_RE = /\.(png|jpe?g|gif|webp|mp4)$/i;
 
+// Synchronise les médias HoneyPot par défaut du dépôt vers le dossier persistant.
+// Avec DATA_DIR (Render Disk), le dossier n'est copié qu'une seule fois (.seeded) : sans cette
+// synchro, remplacer honeypot_banner.png / honeypot_thumbnail.png dans le dépôt n'avait aucun effet.
+// Les médias propres à un serveur (<guildId>_honeypot_*) uploadés via le dashboard ne sont pas touchés.
+(function syncHoneypotDefaultMedia() {
+  try {
+    const repoDir = path.join(__dirname, '..', 'data', 'protect_images');
+    if (!fs.existsSync(repoDir) || path.resolve(repoDir) === path.resolve(HONEYPOT_MEDIA_DIR)) return;
+    for (const kind of ['banner', 'thumbnail']) {
+      const src = fs.readdirSync(repoDir).find(f => new RegExp(`^honeypot_${kind}\\.(png|jpe?g|gif|webp|mp4)$`, 'i').test(f));
+      if (!src) continue;
+      const srcBuf = fs.readFileSync(path.join(repoDir, src));
+      const dstPath = path.join(HONEYPOT_MEDIA_DIR, src);
+      if (fs.existsSync(dstPath) && fs.readFileSync(dstPath).equals(srcBuf)) continue;
+      // supprime les anciennes versions par défaut (autres extensions) puis copie la nouvelle
+      for (const f of fs.readdirSync(HONEYPOT_MEDIA_DIR)) {
+        if (new RegExp(`^honeypot_${kind}\\.`, 'i').test(f)) fs.unlinkSync(path.join(HONEYPOT_MEDIA_DIR, f));
+      }
+      fs.writeFileSync(dstPath, srcBuf);
+      console.log(`[HoneyPot] média par défaut mis à jour depuis le dépôt : ${src}`);
+    }
+  } catch (e) {
+    console.error('Erreur synchro médias HoneyPot :', e.message);
+  }
+})();
+
 // Renvoie { path, name, ext, isVideo } ou null si aucun fichier n'est présent
 function findHoneypotMedia(kind, guildId) {
   try {
