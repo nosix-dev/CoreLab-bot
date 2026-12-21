@@ -453,7 +453,7 @@ const FRENCH_NAMES = {
   leaderboard: 'palmarès', lfg: 'cherche-joueurs', members: 'membres', modmail: 'courrier-modération',
   prefix: 'préfixe', premium: 'prémium', quetes: 'quêtes', recompenses: 'récompenses', 'reglement-edit': 'règlement-modifier',
   reputation: 'réputation', reseau: 'réseau', starboard: 'tableau-étoiles', stats: 'statistiques', stop: 'arrêter',
-  'comptage-reset': 'comptage-réinitialiser', 'mots-reset': 'mots-réinitialiser', top: 'meilleurs', ticket: 'billet',
+  'comptage-reset': 'comptage-réinitialiser', 'mots-reset': 'mots-réinitialiser', top: 'meilleurs', ticket: 'ticket',
   add: 'ajouter', ban: 'bannir', 'ban-temp': 'bannir-temp', block: 'bloquer', unblock: 'débloquer',
   bot: 'robot', 'bot-stats': 'stats-bot', bump: 'relance', cancel: 'annuler', challenge: 'défi', close: 'fermer',
   daily: 'quotidien', delete: 'supprimer', disable: 'désactiver', discon: 'discon', event: 'événement',
