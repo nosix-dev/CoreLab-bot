@@ -145,7 +145,15 @@ function isPrefixAllowed(message, name) {
   return rule.enabled && restrictionsAllow(message.member, message.channelId, rule);
 }
 
+// Même règle que pour les commandes slash, pour une action désignée par son chemin (clic droit).
+function isPathAllowed(interaction, path) {
+  const settings = settingsOf(interaction.guildId);
+  return isEnabledIn(settings, path) && path.split("/").every((_, i, parts) =>
+    restrictionsAllow(interaction.member, interaction.channelId, ruleOf(settings[parts.slice(0, i + 1).join("/")])));
+}
+
 module.exports = {
+  isPathAllowed,
   listCommands,
   validateSettings,
   saveSettings,

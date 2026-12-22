@@ -600,6 +600,11 @@ client.once('clientReady', async () => {
   console.log('══════════════════════════════════════════════');
 });
 client.on('interactionCreate', async interaction => {
+  try {
+    if (await require('./src/handlers/contextMenus').router(interaction)) return;
+  } catch (e) {
+    return console.error('❌ Menu contextuel :', e.message);
+  }
   // Les commandes sont enregistrées sous leur nom anglais : on remet ici les noms internes
   // (commande / groupe / sous-commande) avant tout dispatch, pour que les handlers restent inchangés.
   if (interaction.isChatInputCommand() || interaction.isAutocomplete()) normalizeCommandInteraction(interaction);

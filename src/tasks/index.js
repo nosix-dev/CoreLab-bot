@@ -20,6 +20,9 @@ function startTasks(client) {
   // ── Stats serveur (renommage salons) — toutes les 10 min ──
   startServerStatsUpdater(client);
 
+  // ── Fin des bans et mutes temporaires — toutes les 30s ──
+  require('../core/tempSanctions').demarrer(client);
+
   // ── Notifications YouTube — toutes les 60s ──
   startYoutubeChecker(client);
 

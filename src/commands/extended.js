@@ -1533,24 +1533,12 @@ const tempban = {
     const gid = String(interaction.guild.id);
     const uid = String(member.id);
     if (!store.tempBans[gid]) store.tempBans[gid] = {};
-    const endTime = new Date(Date.now() + days * 86400000).toISOString();
     store.tempBans[gid][uid] = {
       guild_id: interaction.guild.id,
-      end_time: endTime,
+      end_time: new Date(Date.now() + days * 86400000).toISOString(),
       reason: reason
     };
     persist('tempBans');
-    setTimeout(async () => {
-      // Ban levé à la main ou remplacé entre-temps : ce minuteur ne doit plus rien faire
-      if (store.tempBans[gid]?.[uid]?.end_time !== endTime) return;
-      try {
-        await interaction.guild.members.unban(member.id);
-      } catch { }
-      if (store.tempBans[gid]?.[uid]) {
-        delete store.tempBans[gid][uid];
-        persist('tempBans');
-      }
-    }, days * 86400000);
     await interaction.editReply(t(interaction.guild.id, 'tempban_success', {
       member: member.toString(),
       days
@@ -1582,15 +1570,6 @@ const tempmute = {
       reason: reason
     };
     persist('tempMutes');
-    setTimeout(async () => {
-      try {
-        await member.roles.remove(role);
-      } catch { }
-      if (store.tempMutes[gid]?.[uid]) {
-        delete store.tempMutes[gid][uid];
-        persist('tempMutes');
-      }
-    }, minutes * 60000);
     await interaction.editReply(t(interaction.guild.id, 'tempmute_success', {
       member: member.toString(),
       minutes
@@ -1752,8 +1731,12 @@ const resetwarn = {
   async execute(interaction) {
     const member = interaction.options.getMember('membre');
     const uid = String(member.id);
-    if (store.warns[uid]) {
-      delete store.warns[uid];
+    // Seuls les avertissements de ce serveur sont effacés
+    const tous = store.warns[uid] || [];
+    const autres = tous.filter(w => w.guild_id !== interaction.guild.id);
+    if (autres.length < tous.length) {
+      if (autres.length) store.warns[uid] = autres;
+      else delete store.warns[uid];
       persist('warns');
       await interaction.reply({
         content: t(interaction.guild.id, 'resetwarn_success', {

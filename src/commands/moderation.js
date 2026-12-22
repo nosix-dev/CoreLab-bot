@@ -125,31 +125,32 @@ const ban = {
     await member.ban({
       reason
     });
+    require('../core/tempSanctions').oublier('tempBans', interaction.guild.id, member.id);
     await sendInfraction(interaction.guild, 'Ban', member, interaction.user, reason);
     await interaction.editReply(`✅ ${member} a été banni.`);
   }
 };
 
 // ─── WARN ───
+async function appliquerWarn(guild, member, moderator, reason) {
+  const uid = String(member.id);
+  if (!store.warns[uid]) store.warns[uid] = [];
+  store.warns[uid].push({ reason, moderator: moderator.id, date: new Date().toISOString(), guild_id: guild.id });
+  persist('warns');
+  require('../core/discipline').apresStrike(guild, uid, { reason }).catch(() => {});
+  await sendInfraction(guild, 'Warn', member, moderator, reason);
+  require('../handlers/logs').logWarn(guild, { target: member.user, moderator, reason }).catch(() => {});
+  return store.warns[uid].filter(w => w.guild_id === guild.id).length;
+}
+
 const warn = {
   data: new SlashCommandBuilder().setName('warn').setDescription('Avertir un membre').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addUserOption(o => o.setName('membre').setDescription('Membre').setRequired(true)).addStringOption(o => o.setName('raison').setDescription('Raison').setRequired(true)),
   async execute(interaction) {
     const member = interaction.options.getMember('membre');
     const reason = interaction.options.getString('raison');
-    const uid = String(member.id);
-    if (!store.warns[uid]) store.warns[uid] = [];
-    store.warns[uid].push({
-      reason: reason,
-      moderator: interaction.user.id,
-      date: new Date().toISOString(),
-      guild_id: interaction.guild.id
-    });
-    persist('warns');
-    require('../core/discipline').apresStrike(interaction.guild, uid, { reason }).catch(() => {});
-    await sendInfraction(interaction.guild, 'Warn', member, interaction.user, reason);
-    require('../handlers/logs').logWarn(interaction.guild, { target: member.user, moderator: interaction.user, reason }).catch(() => {});
+    const total = await appliquerWarn(interaction.guild, member, interaction.user, reason);
     await interaction.reply({
-      content: `✅ ${member} averti (${store.warns[uid].length} avertissement(s)).`,
+      content: `✅ ${member} averti (${total} avertissement(s)).`,
       flags: MessageFlags.Ephemeral
     });
   }
@@ -341,6 +342,7 @@ const mute = {
     } catch {
       return interaction.editReply('❌ Impossible de rendre muet ce membre. Vérifiez les permissions du bot.');
     }
+    require('../core/tempSanctions').oublier('tempMutes', interaction.guild.id, member.id);
     await sendInfraction(interaction.guild, 'Mute', member, interaction.user, reason);
     await interaction.editReply(`🔇 ${member} a été rendu muet.`);
   }
@@ -668,3 +670,4 @@ const unwarn = {
 };
 
 module.exports = [kick, ban, warn, warninfos, purge, purgeuser, mute, deletechannels, unban, slowmode, unwarn];
+module.exports.appliquerWarn = appliquerWarn;

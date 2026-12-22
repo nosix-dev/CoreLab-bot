@@ -28,7 +28,10 @@ const protectSettings = makeCommand('protect-settings', '🛡️ Panneau de conf
     flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
   });
 }, PermissionFlagsBits.ManageGuild);
-const report = makeCommand('report', '🚩 Signaler un membre au staff', data => data.addUserOption(o => o.setName('membre').setDescription('Membre à signaler').setRequired(true)).addStringOption(o => o.setName('raison').setDescription('Raison du signalement').setRequired(true)), async interaction => {
+const report = makeCommand('report', '🚩 Signaler un membre au staff', data => data.addUserOption(o => o.setName('membre').setDescription('Membre à signaler').setRequired(true)).addStringOption(o => o.setName('raison').setDescription('Raison du signalement').setRequired(true)), interaction => signaler(interaction, interaction.options.getUser('membre'), interaction.options.getString('raison').trim()));
+
+// Partagé entre /report et le clic droit « Signaler le message »
+async function signaler(interaction, membre, raison) {
   const cfg = getGuildConfig(interaction.guild.id);
   if (!cfg.signalement_enabled || !cfg.signalement_channel_id) {
     return interaction.reply({
@@ -43,8 +46,6 @@ const report = makeCommand('report', '🚩 Signaler un membre au staff', data =>
       flags: MessageFlags.Ephemeral
     });
   }
-  const membre = interaction.options.getUser('membre');
-  const raison = interaction.options.getString('raison').trim();
   if (membre.id === interaction.user.id) {
     return interaction.reply({
       content: '❌ Tu ne peux pas te signaler toi-même.',
@@ -95,7 +96,7 @@ const report = makeCommand('report', '🚩 Signaler un membre au staff', data =>
     content: '✅ Signalement envoyé au staff. Merci !',
     flags: MessageFlags.Ephemeral
   });
-});
+}
 // protectSettings est de nouveau une commande top-level : /protect-settings.
 // report reste une commande indépendante (utilisée par les membres, pas un réglage admin).
-module.exports = { commands: [protectSettings, report], protectSettingsCmd: protectSettings };
+module.exports = { commands: [protectSettings, report], protectSettingsCmd: protectSettings, signaler };
