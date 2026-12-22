@@ -69,7 +69,7 @@ function startScheduledMessagesTask(client) {
   console.log('Tâches de fond : démarrage (Messages planifiés)');
   setInterval(() => {
     if (!client.isReady()) return;
-    checkScheduledMessages(client).catch(e => console.error('[Planifier] Erreur boucle:', e.message));
+    checkScheduledMessages(client).then(require('../core/health').beat).catch(e => console.error('[Planifier] Erreur boucle:', e.message));
   }, SCHEDULED_CHECK_INTERVAL_MS);
 }
 

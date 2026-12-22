@@ -31,13 +31,15 @@ try {
 } catch {}
 
 let storageOk = true;
+let dbMs = null;
+const health = require('./health');
 
 // up = { bot, service, storage } (storage : undefined = non mesuré)
 const record = (ms, up) => {
   const k = new Date(ms).toISOString().slice(0, 10);
   const d = hist.days[k] || (hist.days[k] = { u: 0, t: 0 });
   d.t++; if (up.bot) d.u++;
-  for (const [key, f] of [['service', 's'], ['storage', 'd']]) {
+  for (const [key, f] of [['service', 's'], ['storage', 'd'], ['api', 'a'], ['tasks', 'k'], ['social', 'n']]) {
     if (up[key] === undefined) continue;
     const c = d[f] || (d[f] = [0, 0]);
     c[1]++; if (up[key]) c[0]++;
@@ -86,8 +88,14 @@ function start(client) {
 
   setInterval(() => {
     const t = Date.now();
-    const up = { bot: client.isReady() && client.ws.status === 0, service: true, storage: storageOk };
+    const up = { bot: client.isReady() && client.ws.status === 0, service: true, storage: storageOk, ...health.snapshot() };
     record(t, up); track(t, up);
+    // Pics du jour : latence Discord (p) et base de données (q)
+    const d = hist.days[new Date(t).toISOString().slice(0, 10)];
+    const ping = Math.round(client.ws.ping);
+    if (client.isReady() && ping >= 0) d.p = Math.max(d.p || 0, ping);
+    dbMs = health.dbLatency();
+    if (dbMs !== null) d.q = Math.max(d.q || 0, dbMs);
     hist.last = t; save();
   }, TICK).unref();
 
@@ -103,12 +111,15 @@ const getHistory = () => keys().map((k) => ({ d: k, u: hist.days[k].u, t: hist.d
 
 // Composants : { bot:[{d,u,t}], service:[...], storage:[...] }
 const getComponents = () => {
-  const out = { bot: [], service: [], storage: [] };
+  const out = { bot: [], service: [], storage: [], api: [], tasks: [], social: [] };
   keys().forEach((k) => {
     const d = hist.days[k];
-    out.bot.push({ d: k, u: d.u, t: d.t });
-    if (d.s) out.service.push({ d: k, u: d.s[0], t: d.s[1] });
-    if (d.d) out.storage.push({ d: k, u: d.d[0], t: d.d[1] });
+    out.bot.push({ d: k, u: d.u, t: d.t, p: d.p });
+    for (const [key, f] of [['api', 'a'], ['tasks', 'k'], ['social', 'n']]) {
+      if (d[f]) out[key].push({ d: k, u: d[f][0], t: d[f][1], p: key === 'api' ? d.p : undefined });
+    }
+    if (d.s) out.service.push({ d: k, u: d.s[0], t: d.s[1], p: d.p });
+    if (d.d) out.storage.push({ d: k, u: d.d[0], t: d.d[1], p: d.q });
   });
   return out;
 };
@@ -128,5 +139,6 @@ const getIncidents = () => {
 
 const getLatency = () => hist.lat.slice();
 const getSince = () => hist.since || 0;
+const getDbLatency = () => dbMs;
 
-module.exports = { start, getHistory, getComponents, getIncidents, getLatency, getSince };
+module.exports = { start, getHistory, getComponents, getIncidents, getLatency, getSince, getDbLatency };

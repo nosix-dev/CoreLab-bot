@@ -79,6 +79,7 @@ try {
       latency: require('./src/core/uptimeHistory').getLatency(),
       incidents: require('./src/core/uptimeHistory').getIncidents(),
       since: require('./src/core/uptimeHistory').getSince(),
+      db_latency_ms: require('./src/core/uptimeHistory').getDbLatency(),
       counters: require('./src/core/threatCounter').all(),
     };
   };

@@ -597,6 +597,7 @@ async function traiterItems(entry, guild, cache) {
   const cle = `${type}:${entry.target}`;
   if (!cache.has(cle)) cache.set(cle, FETCHERS[type](entry).catch(() => null));
   const items = await cache.get(cle);
+  require('../core/health').reportSocial(items !== null);
   if (!items || !items.length) return false;
 
   const vus = new Set(entry.seen || []);
