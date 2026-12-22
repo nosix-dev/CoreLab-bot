@@ -168,4 +168,6 @@ function registerBlacklistHandler(client) {
   });
 }
 
-module.exports = { commands: [cmd], registerBlacklistHandler };
+const estBlacklist = (guildId, userId) => !!data[guildId]?.[userId];
+
+module.exports = { commands: [cmd], registerBlacklistHandler, estBlacklist };

@@ -175,6 +175,13 @@ const NAME_LOCALIZATIONS = {
 };
 
 const ENGLISH_DESCRIPTIONS = {
+  'Débannir un utilisateur avec son ID': 'Unban a user by ID',
+  'ID Discord de l\'utilisateur': 'User’s Discord ID',
+  'Régler le mode lent d\'un salon': 'Set a channel’s slowmode',
+  'Délai en secondes (0 pour désactiver, max 21600)': 'Delay in seconds (0 to disable, max 21600)',
+  'Salon (celui-ci par défaut)': 'Channel (this one by default)',
+  'Retirer un seul avertissement': 'Remove a single warning',
+  'Numéro affiché dans warn-infos (le dernier par défaut)': 'Number shown in warn-info (latest by default)',
   '💾 Sauvegarder ou restaurer la structure du serveur (rôles, catégories, salons)': '💾 Back up or restore the server structure (roles, categories, channels)',
   '⭐ Premium • Créer une backup du serveur (rôles, salons, permissions)': '⭐ Premium • Back up server roles, channels, and permissions',
   '⭐ Premium • Charger une backup et l’appliquer à ce serveur': '⭐ Premium • Load a backup and apply it to this server',

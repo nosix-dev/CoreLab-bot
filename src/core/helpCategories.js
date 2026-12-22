@@ -42,7 +42,7 @@ const HELP_CATEGORIES = [
     commands: [
       'kick', 'ban', 'warn', 'warninfos', 'purge', 'purgeuser', 'mute', 'deletechannels',
       'bannissement-temporaire', 'muet-temporaire', 'muet-retirer', 'timeout', 'untimeout', 'jarvis',
-      'role-ajouter', 'role-retirer', 'avertissement-reinitialiser',
+      'role-ajouter', 'role-retirer', 'avertissement-reinitialiser', 'unban', 'unwarn', 'slowmode',
       'infractions', 'infraction-ajouter', 'infractions-reinitialiser',
       'note', 'absence',
       'audit', 'journal', 'discon',

@@ -580,4 +580,91 @@ const deletechannels = {
     });
   }
 };
-module.exports = [kick, ban, warn, warninfos, purge, purgeuser, mute, deletechannels];
+// ─── UNBAN ───
+const unban = {
+  data: new SlashCommandBuilder().setName('unban').setDescription('Débannir un utilisateur avec son ID').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addStringOption(o => o.setName('id').setDescription('ID Discord de l\'utilisateur').setRequired(true)).addStringOption(o => o.setName('raison').setDescription('Raison').setRequired(false)),
+  async execute(interaction) {
+    const { guild } = interaction;
+    const id = interaction.options.getString('id').trim();
+    const reason = interaction.options.getString('raison') || 'Aucune';
+    const eph = { flags: MessageFlags.Ephemeral };
+    if (!/^\d{15,22}$/.test(id)) return interaction.reply({ content: '❌ ID Discord invalide.', ...eph });
+    if (!guild.members.me.permissions.has(PermissionFlagsBits.BanMembers)) {
+      return interaction.reply({ content: '❌ Je n’ai pas la permission « Bannir des membres ».', ...eph });
+    }
+    // Un membre blacklisté serait re-banni dès son retour : il faut passer par la blacklist
+    if (require('./blacklist').estBlacklist(guild.id, id)) {
+      return interaction.reply({ content: `⛔ Cet utilisateur est blacklisté. Utilise la commande de retrait de la blacklist avec l’ID \`${id}\` : elle le débannit aussi.`, ...eph });
+    }
+    await interaction.deferReply(eph);
+    let user;
+    try {
+      user = await guild.bans.remove(id, `${reason} (par ${interaction.user.tag})`);
+    } catch (e) {
+      if (e.code === 10026) return interaction.editReply('ℹ️ Cet utilisateur n’est pas banni.');
+      console.error('[unban]', e.message);
+      return interaction.editReply('❌ Impossible de débannir cet utilisateur.');
+    }
+
+    // Annule les bannissements temporaires encore en attente
+    const gid = String(guild.id);
+    if (store.tempBans[gid]?.[id]) {
+      delete store.tempBans[gid][id];
+      persist('tempBans');
+    }
+    require('../core/discipline').oublierBan(gid, id);
+
+    // Marque les bans comme levés sur la page Infractions du dashboard
+    const sanctions = require('../core/sanctionsLog');
+    for (const e of sanctions.lister(gid)) {
+      if (e.type === 'ban' && e.member?.id === id && !e.revoked) sanctions.marquerLevee(gid, e.ts, id, interaction.user.username);
+    }
+
+    await interaction.editReply(`✅ ${user?.tag ? `**${user.tag}**` : `\`${id}\``} a été débanni.`);
+  }
+};
+
+// ─── SLOWMODE ───
+const slowmode = {
+  data: new SlashCommandBuilder().setName('slowmode').setDescription('Régler le mode lent d\'un salon').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addIntegerOption(o => o.setName('secondes').setDescription('Délai en secondes (0 pour désactiver, max 21600)').setRequired(true).setMinValue(0).setMaxValue(21600)).addChannelOption(o => o.setName('salon').setDescription('Salon (celui-ci par défaut)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildVoice, ChannelType.GuildStageVoice, ChannelType.GuildForum, ChannelType.PublicThread, ChannelType.PrivateThread).setRequired(false)),
+  async execute(interaction) {
+    const seconds = interaction.options.getInteger('secondes');
+    const channel = interaction.options.getChannel('salon') || interaction.channel;
+    const eph = { flags: MessageFlags.Ephemeral };
+    if (typeof channel?.setRateLimitPerUser !== 'function') {
+      return interaction.reply({ content: '❌ Ce salon ne permet pas le mode lent.', ...eph });
+    }
+    await interaction.deferReply(eph);
+    try {
+      await channel.setRateLimitPerUser(seconds, `Mode lent réglé par ${interaction.user.tag}`);
+    } catch (e) {
+      console.error('[slowmode]', e.message);
+      return interaction.editReply('❌ Impossible de modifier ce salon. Vérifiez les permissions du bot.');
+    }
+    await interaction.editReply(seconds ? `🐢 Mode lent réglé sur ${seconds} s dans ${channel}.` : `✅ Mode lent désactivé dans ${channel}.`);
+  }
+};
+
+// ─── UNWARN ───
+const unwarn = {
+  data: new SlashCommandBuilder().setName('unwarn').setDescription('Retirer un seul avertissement').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addUserOption(o => o.setName('membre').setDescription('Membre').setRequired(true)).addIntegerOption(o => o.setName('numero').setDescription('Numéro affiché dans warn-infos (le dernier par défaut)').setRequired(false).setMinValue(1)),
+  async execute(interaction) {
+    const user = interaction.options.getUser('membre');
+    const list = store.warns[user.id] || [];
+    // Même filtre et même ordre que warninfos, pour que les numéros correspondent
+    const warns = list.filter(w => w.guild_id === interaction.guild.id);
+    const eph = { flags: MessageFlags.Ephemeral };
+    if (!warns.length) return interaction.reply({ content: 'Aucun avertissement.', ...eph });
+    const n = interaction.options.getInteger('numero') ?? warns.length;
+    const target = warns[n - 1];
+    if (!target) return interaction.reply({ content: `❌ Numéro invalide : ${user} a ${warns.length} avertissement(s).`, ...eph });
+    list.splice(list.indexOf(target), 1);
+    persist('warns');
+    await interaction.reply({
+      content: `✅ Avertissement n°${n} de ${user} retiré (« ${String(target.reason).slice(0, 500)} »). Il en reste ${warns.length - 1}.`,
+      ...eph
+    });
+  }
+};
+
+module.exports = [kick, ban, warn, warninfos, purge, purgeuser, mute, deletechannels, unban, slowmode, unwarn];

@@ -138,6 +138,8 @@ stockage.giveaways = stockage.concours;
 stockage.reactionRoles = stockage.rolesReaction;
 stockage.hackedDetection = stockage.detectionPiratage;
 stockage.tempRoles = stockage.rolesTemporaires;
+stockage.tempBans = stockage.bannissementsTemporaires;
+stockage.tempMutes = stockage.sourdinesTemporaires;
 stockage.autoresponses = stockage.reponsesAuto;
 stockage.ticketForms = stockage.formulairesTicket;
 stockage.autoTranslate = stockage.traductionAuto;
@@ -220,6 +222,8 @@ function persister(cle) {
         reactionRoles: FICHIERS.ROLES_REACTION,
         hackedDetection: FICHIERS.COMPTES_PIRATES,
         tempRoles: FICHIERS.ROLES_TEMPORAIRES,
+        tempBans: FICHIERS.BANNISSEMENTS_TEMPORAIRES,
+        tempMutes: FICHIERS.SOURDINES_TEMPORAIRES,
         autoresponses: FICHIERS.REPONSE_AUTO,
         ticketForms: FICHIERS.FORMULAIRES_TICKET,
         autoTranslate: FICHIERS.TRADUCTION_AUTO,

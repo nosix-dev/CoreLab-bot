@@ -1533,13 +1533,16 @@ const tempban = {
     const gid = String(interaction.guild.id);
     const uid = String(member.id);
     if (!store.tempBans[gid]) store.tempBans[gid] = {};
+    const endTime = new Date(Date.now() + days * 86400000).toISOString();
     store.tempBans[gid][uid] = {
       guild_id: interaction.guild.id,
-      end_time: new Date(Date.now() + days * 86400000).toISOString(),
+      end_time: endTime,
       reason: reason
     };
     persist('tempBans');
     setTimeout(async () => {
+      // Ban levé à la main ou remplacé entre-temps : ce minuteur ne doit plus rien faire
+      if (store.tempBans[gid]?.[uid]?.end_time !== endTime) return;
       try {
         await interaction.guild.members.unban(member.id);
       } catch { }

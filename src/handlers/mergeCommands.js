@@ -46,7 +46,10 @@ const MERGES = [
       { from: 'muet-temporaire', as: 'mute-temp', en: 'temp-mute' },
       { from: 'muet-retirer', as: 'unmute' },
       { from: 'warn' },
-      { from: 'warninfos', as: 'warn-infos', en: 'warn-info' }
+      { from: 'warninfos', as: 'warn-infos', en: 'warn-info' },
+      { from: 'unban' },
+      { from: 'unwarn' },
+      { from: 'slowmode' }
     ]
   },
   {

@@ -694,7 +694,14 @@ function demarrer(client) {
   console.log('[Sanctions] moteur de sanctions démarré.');
 }
 
+// Oublie un bannissement temporaire levé à la main (évite un débannissement automatique plus tard).
+function oublierBan(guildId, userId) {
+  const bans = srv(guildId).bans;
+  if (bans?.[userId]) { delete bans[userId]; sauver(); }
+}
+
 module.exports = {
+  oublierBan,
   apresStrike, routeSanctionInteraction, demarrer, balayer,
   elementsFile, deciderDepuisDashboard, preparerQuarantaine,
   libererQuarantaine, estEnQuarantaine,
