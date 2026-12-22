@@ -225,7 +225,12 @@ function nbOuvertes(cal, now = Date.now()) {
 
 // ── Affichage ───────────────────────────────────────────────────────────
 const pad = (n, w) => String(n).padStart(w, '0');
-const couleurInt = hex => parseInt(String(hex || '#E8510D').replace('#', ''), 16) || 0xE8510D;
+// Aucune barre pour la couleur automatique d'un modèle ; seule une couleur choisie à la main est gardée.
+const couleurInt = hex => {
+  const h = String(hex || '').toUpperCase();
+  if (!h || Object.values(THEMES).some(t => t.couleur.toUpperCase() === h)) return null;
+  return parseInt(h.replace('#', ''), 16);
+};
 const nettoyerNom = s => String(s || '').replace(/[*_~`|>]/g, '').trim();
 
 function grille(cal, userId = null, now = Date.now()) {
