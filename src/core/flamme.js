@@ -19,6 +19,12 @@ function niveauDe(xp) {
     while (n < C.NIVEAU_MAX && xp >= xpPour(n + 1)) n++;
     return n;
 }
+// Avancée (0 à 100) vers le niveau suivant
+function progression(xp) {
+    const n = niveauDe(xp);
+    if (n >= C.NIVEAU_MAX) return 100;
+    return Math.max(0, Math.min(100, Math.floor((xp - xpPour(n)) / (xpPour(n + 1) - xpPour(n)) * 100)));
+}
 const stadeDe = f => [...C.STADES].reverse().find(s => niveauDe(f.xp) >= s.niveau);
 
 function nouvelle(nom, temperament) {
@@ -301,5 +307,5 @@ function classement(tri = 'xp', limite = 10) {
 module.exports = {
     get, creer, nourrir, caresser, daily, coffre, foyer, cueillir, quetes, acheter, utiliserCristal,
     expedition, choisirVoie, renommer, offrir, souffle, duel, gainPassif, etincelle, badges, classement,
-    niveauDe, stadeDe, xpPour, quetesDuJour,
+    niveauDe, stadeDe, xpPour, quetesDuJour, progression,
 };

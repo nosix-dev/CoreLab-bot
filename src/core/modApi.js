@@ -206,8 +206,7 @@ async function staff(guild, query) {
     items.push({
       id: m.id, type: guild.ownerId === m.id ? 'Propriétaire' : admin ? 'Administrateur' : 'Modérateur',
       member: { id: m.id, name: m.displayName, avatar: m.displayAvatarURL({ size: 64 }) }, avatar: m.displayAvatarURL({ size: 64 }),
-      count: parModo.get(m.id) || 0, ts: m.joinedTimestamp || 0,
-      description: m.presence?.status && m.presence.status !== 'offline' ? 'En ligne' : undefined
+      count: parModo.get(m.id) || 0, ts: m.joinedTimestamp || 0
     });
   }
   const { page, next } = pagination(items.map(e => ({ ...e, reason: e.type })), query);

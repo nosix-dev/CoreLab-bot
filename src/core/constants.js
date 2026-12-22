@@ -17,6 +17,8 @@ const constantes = {
     DOSSIER_IMAGES_BIENVENUE: 'welcome_images',
     MAX_SAUVEGARDES_GRATUIT: 3,
     MAX_SAUVEGARDES_PREMIUM: 10,
+    MAX_NOTIFICATIONS_GRATUIT: 3,
+    MAX_NOTIFICATIONS_PREMIUM: Infinity,
     FICHIERS: {
         CONFIGURATION: 'bot_config.json',
         AVERTISSEMENTS: 'warns.json',

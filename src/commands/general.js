@@ -786,8 +786,9 @@ makeCommand('planifier', 'Planifier un message automatique et récurrent à heur
     // ── Quota Premium : nombre total de notifications suivies sur le serveur ──
     const premium = isPremium(interaction.user.id);
     const max = premium ? MAX_NOTIFICATIONS_PREMIUM : MAX_NOTIFICATIONS_GRATUIT;
-    const totalSuivies = ['ytNotifs', 'twitchNotifs', 'blogNotifs', 'medalNotifs', 'tiktokNotifs', 'instagramNotifs', 'socialNotifs']
-      .reduce((sum, key) => sum + getGuildBucket(interaction.guild.id, key, []).length, 0);
+    // Même comptage que le dashboard : une chaîne YouTube (vidéos + lives) compte pour 1
+    const { lister } = require('../core/dashboardNotifs');
+    const totalSuivies = new Set(lister(interaction.guild.id).map(i => i.group)).size;
     if (totalSuivies >= max) {
       return interaction.reply({
         content: `❌ Tu as atteint la limite de **${max}** notification(s) suivie(s)${premium ? '' : ' (passe en **Premium** pour en suivre en illimité)'}.\nRetire une notification existante avec \`/notification retirer\` pour en ajouter une nouvelle.`,

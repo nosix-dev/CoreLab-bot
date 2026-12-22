@@ -197,16 +197,11 @@ const {
 const {
   checkSlashPermissions,
   routeTicketInteraction,
-  routeReglementInteraction,
-  routePartnershipInteraction
+  routeReglementInteraction
 } = require('./src/handlers/interactions');
 const {
   handleRulesReaction
 } = require('./src/core/reglement');
-const {
-  prefixCommands: extendedPrefixCommands,
-  routeMpUnsubscribeInteraction
-} = require('./src/commands/extended');
 const {
   registerWelcomeImageHandler
 } = require('./src/handlers/welcomeImage');
@@ -521,8 +516,7 @@ client.prefixCommands = {
   pub,
   maintenance: maintenance.commande,
   update: updateStatus.commande,
-  ...automodPrefixCommands,
-  ...extendedPrefixCommands
+  ...automodPrefixCommands
 };
 let statusIndex = 0;
 function getStatuses(client) {
@@ -727,8 +721,8 @@ client.on('interactionCreate', async interaction => {
     if (id.startsWith('ticket_')) {
       return routeTicketInteraction(interaction);
     }
-    if (id.startsWith('partner_')) {
-      return routePartnershipInteraction(interaction);
+    if (id.startsWith('partner_') || id.startsWith('mp_desabonner')) {
+      return interaction.reply({ content: '⌛ Ce bouton n’est plus actif.', flags: MessageFlags.Ephemeral }).catch(() => {});
     }
     if (id.startsWith('psetup_')) {
       return withChangeLog(interaction, () => routeProtectionSetupInteraction(interaction));
@@ -765,9 +759,6 @@ client.on('interactionCreate', async interaction => {
     }
     if (id.startsWith('dmsg:')) {
       return require('./src/core/dashMessages').routeMenuInteraction(interaction).catch(e => console.error('[DashMessages] menu :', e.message));
-    }
-    if (id.startsWith('mp_desabonner')) {
-      return routeMpUnsubscribeInteraction(interaction);
     }
   }
   if (interaction.isButton() && interaction.customId.startsWith('rolebtn_')) {

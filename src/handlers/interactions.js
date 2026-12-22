@@ -81,7 +81,6 @@ const {
 // ── Partenariats : moteur du flux (modale → salon → rôles → aperçu → publication) ──
 // ⚠️ Adapte le chemin si ton fichier de commandes a un autre nom (ex. ../commands/index.js)
 const {
-  handlePartnershipInteraction
 } = require('../commands/general');
 
 // ────────────────────────────────────────────────
@@ -1486,27 +1485,6 @@ async function routeReglementInteraction(interaction) {
     } catch { }
   }
 }
-
-// ────────────────────────────────────────────────
-// Partenariats — routage (modale, menus salon/rôles,
-// boutons admin et bouton "Rejoindre" des membres)
-// ────────────────────────────────────────────────
-async function routePartnershipInteraction(interaction) {
-  try {
-    if (interaction.customId?.startsWith('partner_')) {
-      return await handlePartnershipInteraction(interaction);
-    }
-  } catch (e) {
-    console.error('Erreur d\'interaction partenariat :', e);
-    const payload = {
-      content: '❌ Une erreur est survenue.',
-      flags: MessageFlags.Ephemeral
-    };
-    try {
-      if (interaction.deferred || interaction.replied) await interaction.followUp(payload); else await interaction.reply(payload);
-    } catch { }
-  }
-}
 async function checkSlashPermissions(interaction) {
   const cmd = interaction.client.commands.get(interaction.commandName);
   if (!cmd) return true;
@@ -1532,6 +1510,5 @@ async function checkSlashPermissions(interaction) {
 module.exports = {
   routeTicketInteraction,
   routeReglementInteraction,
-  routePartnershipInteraction,
   checkSlashPermissions
 };

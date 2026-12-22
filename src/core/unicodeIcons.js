@@ -14,7 +14,6 @@ module.exports = {
   '✨': 'sparkles',
   '🌟': 'sparkles',
   '⭐': 'star',
-  '📌': 'pins',
   '📌': 'pin',
   '📍': 'map-pin',
   '🎨': 'palette',
