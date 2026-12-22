@@ -1824,6 +1824,9 @@ async function route(req, res, { client }, url) {
           avatar: user?.displayAvatarURL({ size: 128 }) || 'https://cdn.discordapp.com/embed/avatars/0.png',
           flamme: f.nom, temperament: f.temperament, stage: stade.nom, stageNumber: stade.num,
           level: flamme.niveauDe(f.xp), xp: f.xp, duels: f.duelsGagnes || 0, streak: f.serie || 0,
+          // Voie et progression vers le niveau suivant (page classement du site)
+          voie: require('./flammeConstants').FLAMME.VOIES[f.voie]?.nom || null,
+          progress: flamme.progression(f.xp),
         };
       };
       const ranking = await Promise.all(toutes.slice(0, 50).map(fiche));
