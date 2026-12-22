@@ -1,1 +1,46 @@
-
+{
+  "channelId": "1513697900050387045",
+  "version": "5.5.52",
+  "date": "2026-12-22",
+  "mention": true,
+  "titre": "🛡️ CoreLab — Modération",
+  "article": {
+    "label": "Changelog",
+    "emoji": "📜",
+    "url": "https://corelab-4cn.pages.dev/docs#p-changelog"
+  },
+  "intro": "Nouvelles commandes de modération, actions au clic droit et corrections des sanctions temporaires.",
+  "banniere": {
+    "titre": "MODÉRATION",
+    "sousTitre": "NOUVEAUTÉS ET CORRECTIONS",
+    "commandes": [
+      "/modération unban",
+      "/modération slowmode",
+      "/modération unwarn"
+    ]
+  },
+  "modifications": {
+    "⚖️ [Nouvelles commandes](https://corelab-4cn.pages.dev/docs#p-changelog)": [
+      "[+] **/modération unban** : débannir un utilisateur avec son ID.",
+      "[+] **/modération slowmode** : régler ou désactiver le mode lent d’un salon.",
+      "[+] **/modération unwarn** : retirer un seul avertissement."
+    ],
+    "🖱️ [Clic droit](https://corelab-4cn.pages.dev/docs#p-changelog)": [
+      "[+] Sur un membre : **Avertir** et **Voir les sanctions** (administrateurs).",
+      "[+] Sur un message : **Signaler le message** (si les signalements sont activés)."
+    ],
+    "🔧 [Corrections](https://corelab-4cn.pages.dev/docs#p-changelog)": [
+      "[~] **/modération ban-temp**, **/modération muet-temp** et **/modération unmute** ne plantent plus.",
+      "[~] Les bans et mutes temporaires sont désormais levés même après un redémarrage du bot.",
+      "[~] **/infraction avertissements-reset** n’efface plus que les avertissements du serveur en cours."
+    ]
+  },
+  "pied": "Détails complets dans le [changelog](https://corelab-4cn.pages.dev/docs#p-changelog). Ajoute CoreLab sur tes autres serveurs.",
+  "support": {
+    "label": "Inviter le bot",
+    "emoji": "🚀",
+    "url": "https://discord.com/oauth2/authorize?client_id=1403513450273177772&scope=bot%20applications.commands&permissions=8"
+  },
+  "note": "✨ Modère plus vite avec les commandes **/mod** et le clic droit.\n-# Besoin d’aide ? Rejoins le support avec le bouton ci-dessus.",
+  "couleurNote": "#f5a623"
+}

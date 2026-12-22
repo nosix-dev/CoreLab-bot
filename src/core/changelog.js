@@ -36,7 +36,7 @@ function normalize(modifs) {
     });
   if (Array.isArray(modifs)) return [{ title: null, items: items(modifs) }];
   if (modifs && typeof modifs === 'object') {
-    return Object.entries(modifs).map(([title, list]) => ({ title, items: items(list) })).filter(s => s.items.length);
+    return Object.entries(modifs).map(([title, list]) => ({ title: title.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1'), items: items(list) })).filter(s => s.items.length);
   }
   return [];
 }

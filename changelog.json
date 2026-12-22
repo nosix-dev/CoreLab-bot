@@ -1,6 +1,61 @@
 {
   "entries": [
     {
+      "version": "5.5.52",
+      "date": "2026-12-22",
+      "title": "🛡️ CoreLab — Modération",
+      "intro": "Nouvelles commandes de modération, actions au clic droit et corrections des sanctions temporaires.",
+      "sections": [
+        {
+          "title": "⚖️ Nouvelles commandes",
+          "items": [
+            {
+              "type": "add",
+              "text": "**/mod unban** : débannir un utilisateur avec son ID."
+            },
+            {
+              "type": "add",
+              "text": "**/mod slowmode** : régler ou désactiver le mode lent d’un salon."
+            },
+            {
+              "type": "add",
+              "text": "**/mod unwarn** : retirer un seul avertissement."
+            }
+          ]
+        },
+        {
+          "title": "🖱️ Clic droit",
+          "items": [
+            {
+              "type": "add",
+              "text": "Sur un membre : **Avertir** et **Voir les sanctions** (administrateurs)."
+            },
+            {
+              "type": "add",
+              "text": "Sur un message : **Signaler le message** (si les signalements sont activés)."
+            }
+          ]
+        },
+        {
+          "title": "🔧 Corrections",
+          "items": [
+            {
+              "type": "change",
+              "text": "**/mod ban-temp**, **/mod mute-temp** et **/mod unmute** ne plantent plus."
+            },
+            {
+              "type": "change",
+              "text": "Les bans et mutes temporaires sont désormais levés même après un redémarrage du bot."
+            },
+            {
+              "type": "change",
+              "text": "**/infraction avertissements-reset** n’efface plus que les avertissements du serveur en cours."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "5.5.45",
       "date": "2026-12-16",
       "title": "🔥 CoreLab — Flamme",
