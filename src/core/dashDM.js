@@ -45,7 +45,8 @@ function cleanRequest(body) {
   const content = str(body.content, 1800);
   const e = body.embed && typeof body.embed === 'object' ? body.embed : {};
   const title = str(e.title, 256), description = str(e.description, 4000), footer = str(e.footer, 2048);
-  const color = /^#[0-9a-f]{6}$/i.test(String(e.color || '')) ? parseInt(e.color.slice(1), 16) : 0xE8510D;
+  const color = /^#[0-9a-f]{6}$/i.test(String(e.color || '')) ? parseInt(e.color.slice(1), 16) : undefined;
+  // Ancien orange par défaut = aucune couleur choisie (même règle que defaultColor.js).
 
   let file = null, imageUrl = '';
   if (typeof body.image === 'string' && body.image) {
@@ -73,7 +74,7 @@ function cleanRequest(body) {
   const hasEmbed = !!(title || description || footer || file || imageUrl);
   if (!content && !hasEmbed) return { error: 'Le message est vide.' };
   if (title.length + description.length + footer.length > 5500) return { error: 'L’embed est trop long.' };
-  return { content, title, description, footer, color, file, imageUrl, buttons, hasEmbed };
+  return { content, title, description, footer, color: color === 0xE8510D ? undefined : color, file, imageUrl, buttons, hasEmbed };
 }
 
 /** Message Discord pour un destinataire (variables remplacées). */

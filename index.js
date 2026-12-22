@@ -15,6 +15,7 @@ try {
 require('dotenv').config();
 // Aucune barre colorée, sauf les couleurs réglées par l’utilisateur.
 require('./src/core/defaultColor');
+require('./src/core/noEmbedBar');
 // Cache des cartes image + des avatars Discord (doit être chargé avant les commandes).
 require('./src/core/cardCache');
 // Conversion :nom: -> emoji personnalisé sur tous les messages sortants (doit être chargé tôt).
