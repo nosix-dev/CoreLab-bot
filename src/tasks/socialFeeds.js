@@ -660,7 +660,75 @@ async function checkSocial(client, type) {
   }
 }
 
+// ────────────────────────────────────────────────
+// Blogs (blogNotifs) : on part de l'adresse du site et on trouve son flux tout seul
+// ────────────────────────────────────────────────
+const BLOG_KEY = 'blogNotifs';
+const CHEMINS_FLUX = ['feed', 'feed.xml', 'rss.xml', 'atom.xml', 'rss', 'index.xml'];
+
+async function trouverFlux(adresse) {
+  const depart = normaliserUrlRss(adresse);
+  if (!depart) return null;
+  const direct = await lireFluxRss(depart);
+  if (!direct.error) return { url: depart, ...direct };
+  const page = await http(depart, { safe: true, timeout: 20000 });
+  if (!page.ok) return null;
+  const annonces = (page.text.match(/<link\b[^>]*>/gi) || [])
+    .filter(t => /type\s*=\s*["']?application\/(rss|atom)\+xml/i.test(t))
+    .map(t => { const m = t.match(/href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i); return m && (m[1] || m[2] || m[3]); })
+    .filter(Boolean)
+    .map(h => h.replace(/&amp;/g, '&'));
+  const dossier = depart.replace(/[?#].*$/, '').replace(/\/?$/, '/');
+  const essais = [...annonces.slice(0, 3).map(h => [h, depart]), ...CHEMINS_FLUX.map(c => [c, dossier])];
+  for (const [chemin, base] of essais) {
+    let url;
+    try { url = new URL(chemin, base).toString(); } catch { continue; }
+    const f = await lireFluxRss(url);
+    if (!f.error) return { url, ...f };
+  }
+  return null;
+}
+
+async function checkBlogs(client) {
+  if (enCours.has('blog')) return;
+  enCours.add('blog');
+  try {
+    const cache = new Map();
+    for (const [guildId, bucket] of Object.entries(store[BLOG_KEY] || {})) {
+      if (!Array.isArray(bucket)) continue;
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) continue;
+      for (const entry of bucket) {
+        if (!entry || !entry.url || !entry.channelId || !actif(entry)) continue;
+        try {
+          let change = false;
+          if (!entry.target) {
+            const f = await trouverFlux(entry.feedUrl || entry.url);
+            if (!f) continue;
+            Object.assign(entry, { type: 'rss', target: f.url, name: entry.name || clip(f.title || new URL(f.url).hostname, 80) });
+            change = true;
+          }
+          change = (await traiterItems(entry, guild, cache)) || change;
+          if (change) persist(BLOG_KEY);
+        } catch (e) {
+          console.error(`[Blog] Erreur check pour ${entry.url}:`, e.message);
+        }
+      }
+    }
+  } finally {
+    enCours.delete('blog');
+  }
+}
+
 function startSocialCheckers(client) {
+  if (!demarres.has('blog')) {
+    demarres.add('blog');
+    const tickBlog = () => {
+      if (client.isReady()) checkBlogs(client).catch(e => console.error('[Blog] Erreur boucle:', e.message));
+    };
+    setInterval(tickBlog, PLATEFORMES.rss.interval);
+    setTimeout(tickBlog, 20000);
+  }
   TYPES.forEach((type, i) => {
     if (demarres.has(type)) return;
     demarres.add(type);
@@ -694,5 +762,7 @@ module.exports = {
   nomDe,
   resynchroniser,
   startSocialCheckers,
-  checkSocial
+  checkSocial,
+  checkBlogs,
+  trouverFlux
 };

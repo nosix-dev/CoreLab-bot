@@ -2050,6 +2050,7 @@ async function route(req, res, { client }, url) {
         previewFont: PREVIEW_FONT_KEYS.includes(saved.previewFont) ? saved.previewFont : 'default',
         effect: normalizeBotProfileEffect(saved.effect),
         integrationColor: /^#[0-9a-f]{6}$/i.test(saved.integrationColor || '') ? saved.integrationColor : DEFAULT_PROFILE_COLOR,
+        integrationColor2: /^#[0-9a-f]{6}$/i.test(saved.integrationColor2 || '') ? saved.integrationColor2 : '#ffffff',
         avatarUrl: member.avatar ? discordCdn.guildMemberAvatar(guildId, userId, member.avatar, { size: 512 }) : null,
         bannerUrl: member.banner ? discordCdn.guildMemberBanner(guildId, userId, member.banner, { size: 1024 }) : null
       });
@@ -2068,7 +2069,10 @@ async function route(req, res, { client }, url) {
     const effect = body.effect === undefined ? savedEffect : normalizeBotProfileEffect(body.effect);
     const previewFont = body.previewFont === undefined ? savedPreviewFont : body.previewFont;
     const integrationColor = body.integrationColor === undefined ? savedColor : body.integrationColor;
+    const savedColor2 = /^#[0-9a-f]{6}$/i.test(savedProfile.integrationColor2 || '') ? savedProfile.integrationColor2 : '#ffffff';
+    const integrationColor2 = body.integrationColor2 === undefined ? savedColor2 : body.integrationColor2;
     if ((body.effect !== undefined && !isKnownBotProfileEffect(body.effect))
+      || !/^#[0-9a-f]{6}$/i.test(String(integrationColor2))
       || !BOT_PROFILE_EFFECTS.includes(effect)
       || !PREVIEW_FONT_KEYS.includes(previewFont)
       || typeof integrationColor !== 'string'
@@ -2080,14 +2084,16 @@ async function route(req, res, { client }, url) {
     const nickname = rawNickname ? styleNickname(rawNickname, body.font) : null;
     const previousNickname = cfg.bot_nickname, previousProfile = cfg.bot_profile;
     cfg.bot_nickname = nickname;
-    cfg.bot_profile = { nickname: rawNickname, font: body.font, previewFont, effect, integrationColor };
+    cfg.bot_profile = { nickname: rawNickname, font: body.font, previewFont, effect, integrationColor, integrationColor2 };
     try {
       await client.rest.patch(Routes.guildMember(guildId, '@me'), {
         body: {
           nick: nickname,
           display_name_font_id: DISCORD_PROFILE_FONT_IDS[previewFont],
           display_name_effect_id: DISCORD_PROFILE_EFFECT_IDS[effect],
-          display_name_colors: [Number.parseInt(integrationColor.slice(1), 16)]
+          // Le dégradé demande deux couleurs, les autres effets une seule
+          display_name_colors: (effect === 'gradient' ? [integrationColor, integrationColor2] : [integrationColor])
+            .map(c => Number.parseInt(c.slice(1), 16))
         }
       });
     }

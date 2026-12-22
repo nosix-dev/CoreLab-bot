@@ -46,7 +46,7 @@ function nomDe(key, e) {
     case 'tiktokNotifs': case 'instagramNotifs': return e.username ? '@' + e.username : (e.url || '?');
     case 'medalNotifs': return e.url || e.medalUserId || '?';
     case 'socialNotifs': return social.nomDe(e);
-    default: return e.url || '?';
+    default: return e.name || e.url || '?';
   }
 }
 
@@ -178,7 +178,9 @@ async function ajouterBrut(guild, body) {
     arr.push({ ...base, twitchName: user.login, displayName: user.display_name, wasLive: false });
   } else if (body.platform === 'blog') {
     if (arr.some(n => String(n.url || '').toLowerCase() === url.toLowerCase() && n.channelId === channelId)) return dejaMsg;
-    arr.push({ ...base, url });
+    const f = await social.trouverFlux(url);
+    if (!f) return introuvable('Aucun article détectable à cette adresse.');
+    arr.push({ ...base, url, type: 'rss', target: f.url, name: (f.title || new URL(f.url).hostname).slice(0, 80), seeded: true, seen: f.items.map(i => i.id).slice(0, 60) });
   } else if (body.platform === 'tiktok') {
     const { resolveTiktokUsername, fetchLatestVideo } = require('../tasks/tiktok');
     const username = await resolveTiktokUsername(url);
@@ -223,7 +225,7 @@ async function resynchroniser(key, e) {
       const l = await require('../tasks/medal').fetchLatestClip(e.medalUserId); if (l && l.id) e.lastClipId = l.id;
     } else if (key === 'twitchNotifs') {
       e.wasLive = false;
-    } else if (key === 'socialNotifs') {
+    } else if (key === 'socialNotifs' || (key === 'blogNotifs' && e.target)) {
       await social.resynchroniser(e);
     }
   } catch { /* on garde l'état précédent */ }
