@@ -1434,6 +1434,7 @@ registerHelpHandler(client);
 registerCountingHandler(client);
 require('./src/handlers/birthdays').registerBirthdays(client); // annonces et rôle d'anniversaire
 require('./src/handlers/tempVoice').registerTempVoice(client); // « ➕ Créer ton vocal »
+require('./src/handlers/customCommands').registerCustomCommands(client); // commandes / par serveur
 registerCommunityHandlers(client);
 require('./src/handlers/greetingReaction').registerGreetingReaction(client);
 require('./src/core/activityStats').registerActivityStatsHandler(client);
