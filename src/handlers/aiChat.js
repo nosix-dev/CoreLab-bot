@@ -572,6 +572,25 @@ function triggersMention(content) {
   return MENTION_REGEX.test(clean);
 }
 
+// Ids des réponses IA envoyées depuis le démarrage (utile pour les réponses coupées en plusieurs messages)
+const llmMessageIds = new Set();
+
+// Si le message est une réponse à une réponse IA de CoreLab, renvoie le texte de cette réponse, sinon null.
+async function repliedAiText(message, client) {
+  if (!message.reference?.messageId) return null;
+  const ref = await message.fetchReference().catch(() => null);
+  if (!ref || ref.author.id !== client.user.id) return null;
+  const texts = [];
+  const walk = c => {
+    if (c.content) texts.push(c.content);
+    (c.components || []).forEach(walk);
+  };
+  ref.components.forEach(c => walk(c.toJSON()));
+  const isLlm = llmMessageIds.has(ref.id) || texts.some(t => t.startsWith('-# Contenu généré par un LLM'));
+  if (!isLlm) return null;
+  return texts.filter(t => !t.startsWith('-# ')).join('\n').slice(0, 4000);
+}
+
 function registerCorelabMentionHandler(client) {
   client.on('messageCreate', async message => {
     try {
@@ -582,9 +601,10 @@ function registerCorelabMentionHandler(client) {
       const cfg = getGuildConfig(message.guild.id);
       if (cfg.ia_mention_enabled === false) return; // désactivable depuis le dashboard
 
-      // Déclencheur : uniquement le mot « corelab » écrit dans le message (pas les mentions @, pas les réponses)
+      // Déclencheurs : le mot « corelab » dans le message, ou « Répondre » à une réponse IA du bot
       const key = `${message.channel.id}:${message.author.id}`;
-      if (!triggersMention(message.content)) return;
+      const repliedText = await repliedAiText(message, client);
+      if (repliedText === null && !triggersMention(message.content)) return;
 
       const me = message.guild.members.me;
       const perms = message.channel.permissionsFor(me);
@@ -610,7 +630,13 @@ function registerCorelabMentionHandler(client) {
       const typing = setInterval(() => message.channel.sendTyping().catch(() => {}), 8000);
       try {
         await message.channel.sendTyping().catch(() => {});
-        const history = [...convo.history, { role: 'user', content: text }];
+        // Si la réponse visée n'est pas la dernière en mémoire (redémarrage, oubli, autre membre), on la rajoute
+        const previous = [...convo.history];
+        const lastAnswer = previous[previous.length - 1]?.content || '';
+        if (repliedText && !lastAnswer.includes(repliedText)) {
+          previous.push({ role: 'assistant', content: repliedText });
+        }
+        const history = [...previous, { role: 'user', content: text }].slice(-MAX_HISTORY_MESSAGES);
         const result = await askAi(history, MENTION_SYSTEM_PROMPT);
         const noReply = { parse: [], repliedUser: false };
 
@@ -628,8 +654,13 @@ function registerCorelabMentionHandler(client) {
           const container = new ContainerBuilder().addTextDisplayComponents(new TextDisplayBuilder().setContent(chunks[i]));
           if (i === chunks.length - 1) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(LLM_FOOTER));
           const payload = { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: noReply };
-          if (i === 0) await message.reply(payload).catch(() => null);
-          else await message.channel.send(payload).catch(() => null);
+          const sent = i === 0
+            ? await message.reply(payload).catch(() => null)
+            : await message.channel.send(payload).catch(() => null);
+          if (sent) {
+            llmMessageIds.add(sent.id);
+            if (llmMessageIds.size > 2000) llmMessageIds.delete(llmMessageIds.values().next().value);
+          }
         }
       } finally {
         clearInterval(typing);
