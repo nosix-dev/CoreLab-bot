@@ -1,30 +1,54 @@
 'use strict';
 // Commandes « / » personnalisées, enregistrées serveur par serveur.
 // Source unique (commande et CoreBoard) : cfg.custom_commands_text, une ligne « nom | réponse ».
-const { PermissionFlagsBits, MessageFlags } = require('discord.js');
+const {
+  PermissionFlagsBits, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+  MediaGalleryBuilder, MediaGalleryItemBuilder
+} = require('discord.js');
 const { persist } = require('../core/data');
 const { getGuildConfig } = require('../core/config');
 const { toCV2Payload } = require('../core/componentsV2');
 const { localizeCommandMetadata } = require('../core/commandLocalizations');
 
 const MAX = 25;
-const MAX_TEXTE = 4000;
+const MAX_TEXTE = 12000;
+const MAX_BOUTONS = 5;
 const NOM_VALIDE = /^[\p{Ll}\p{N}_-]{1,32}$/u;
 const signatures = new Map(); // guildId -> dernier état synchronisé
 const files = new Map();      // guildId -> synchronisation en cours
 
+function lienValide(u) {
+  if (typeof u !== 'string' || u.length > 500 || /\s/.test(u)) return false;
+  try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; }
+}
+
+// Une ligne : « nom | réponse », ou du JSON {n,r,i,b:[[texte,lien]]} s'il y a une image ou des boutons
+function lireLigne(ligne) {
+  if (ligne.startsWith('{')) {
+    try {
+      const o = JSON.parse(ligne);
+      return {
+        nom: String(o.n || ''), r: String(o.r || ''), i: lienValide(o.i) ? o.i : '',
+        b: (Array.isArray(o.b) ? o.b : []).filter(x => Array.isArray(x) && String(x[0] || '').trim() && lienValide(x[1])).slice(0, MAX_BOUTONS)
+      };
+    } catch { return null; }
+  }
+  const k = ligne.indexOf('|');
+  return k < 0 ? null : { nom: ligne.slice(0, k), r: ligne.slice(k + 1), i: '', b: [] };
+}
+
 function lire(cfg) {
   const liste = new Map();
-  for (const ligne of String(cfg.custom_commands_text || '').split('\n')) {
-    const i = ligne.indexOf('|');
-    if (i < 0) continue;
-    const nom = ligne.slice(0, i).trim().replace(/^\//, '').toLowerCase();
-    const reponse = ligne.slice(i + 1).trim();
-    if (NOM_VALIDE.test(nom) && reponse && liste.size < MAX) liste.set(nom, reponse);
+  for (const brute of String(cfg.custom_commands_text || '').split('\n')) {
+    const c = lireLigne(brute.trim());
+    if (!c) continue;
+    const nom = c.nom.trim().replace(/^\//, '').toLowerCase();
+    const r = c.r.trim();
+    if (NOM_VALIDE.test(nom) && (r || c.i) && liste.size < MAX) liste.set(nom, { r, i: c.i, b: c.b });
   }
   return liste;
 }
-const ecrire = liste => [...liste].map(([n, r]) => `${n} | ${r}`).join('\n');
+const ecrire = liste => [...liste].map(([n, c]) => (c.i || c.b.length ? JSON.stringify({ n, r: c.r, i: c.i, b: c.b }) : `${n} | ${c.r}`)).join('\n');
 
 // Noms déjà pris par les commandes du bot (noms internes et noms affichés)
 function reserves(client) {
@@ -86,7 +110,17 @@ async function gerer(interaction) {
     if (!NOM_VALIDE.test(nom)) return dire('❌ Nom invalide : lettres minuscules, chiffres, `-` ou `_`, sans espace.');
     if (reserves(interaction.client).has(nom)) return dire('❌ Ce nom est déjà utilisé par une commande du bot.');
     if (!liste.has(nom) && liste.size >= MAX) return dire(`❌ Limite de ${MAX} commandes atteinte.`);
-    liste.set(nom, interaction.options.getString('reponse').replace(/\r?\n/g, '\\n').trim());
+    const o = interaction.options;
+    const image = o.getString('image'), texteBouton = o.getString('bouton_texte'), lienBouton = o.getString('bouton_lien');
+    if (image && !lienValide(image)) return dire('❌ Le lien de l’image doit commencer par `https://`.');
+    if (!texteBouton !== !lienBouton) return dire('❌ Un bouton a besoin d’un texte **et** d’un lien.');
+    if (lienBouton && !lienValide(lienBouton)) return dire('❌ Le lien du bouton doit commencer par `https://`.');
+    const avant = liste.get(nom); // image et boutons déjà réglés conservés
+    liste.set(nom, {
+      r: o.getString('reponse').replace(/\r?\n/g, '\\n').trim(),
+      i: image || avant?.i || '',
+      b: texteBouton ? [[texteBouton.trim(), lienBouton]] : (avant?.b || [])
+    });
   }
   const texte = ecrire(liste);
   if (texte.length > MAX_TEXTE) return dire('❌ Trop de texte au total. Raccourcis ou supprime une commande.');
@@ -105,13 +139,19 @@ async function executer(interaction) {
   const cfg = getGuildConfig(interaction.guildId);
   const nom = Object.keys(cfg.custom_command_ids || {}).find(n => cfg.custom_command_ids[n] === interaction.commandId);
   if (!nom) return;
-  const reponse = cfg.custom_commands_enabled && lire(cfg).get(nom);
-  if (!reponse) return interaction.reply(toCV2Payload({ content: '❌ Cette commande n’existe plus.', ephemeral: true }));
-  const content = reponse.replaceAll('\\n', '\n')
+  const cmd = cfg.custom_commands_enabled && lire(cfg).get(nom);
+  if (!cmd) return interaction.reply(toCV2Payload({ content: '❌ Cette commande n’existe plus.', ephemeral: true }));
+  const content = cmd.r.replaceAll('\\n', '\n')
     .replaceAll('{membre}', `<@${interaction.user.id}>`)
     .replaceAll('{serveur}', interaction.guild.name)
     .replaceAll('{membres}', String(interaction.guild.memberCount));
-  await interaction.reply({ ...toCV2Payload({ content }), allowedMentions: { users: [interaction.user.id] } });
+  const components = [];
+  if (cmd.i) components.push(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cmd.i)));
+  if (cmd.b.length) {
+    components.push(new ActionRowBuilder().addComponents(cmd.b.map(([label, url]) =>
+      new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(String(label).slice(0, 80)).setURL(url))));
+  }
+  await interaction.reply({ ...toCV2Payload({ content, components }), allowedMentions: { users: [interaction.user.id] } });
 }
 
 function registerCustomCommands(client) {

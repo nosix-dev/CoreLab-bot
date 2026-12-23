@@ -342,7 +342,7 @@ const MODULES = [
     desc: 'Tes propres commandes /. Une par ligne : nom | réponse. Prises en compte en moins d’une minute (25 maximum).',
     fields: [
       B('custom_commands_enabled', 'Activer les commandes personnalisées', false),
-      L('custom_commands_text', 'Commandes', 4000, { dep: 'custom_commands_enabled', emptyDelete: true, hint: 'Exemple : site | Notre site : https://exemple.fr — \\n pour un saut de ligne ; {membre} {serveur} {membres}' })
+      L('custom_commands_text', 'Commandes', 12000, { dep: 'custom_commands_enabled', emptyDelete: true, hint: 'Exemple : site | Notre site : https://exemple.fr — \\n pour un saut de ligne ; {membre} {serveur} {membres}' })
     ]
   },
   {
