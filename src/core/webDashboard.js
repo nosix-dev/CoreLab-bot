@@ -795,7 +795,7 @@ const MODULES = [
     ]
   },
   {
-    id: 'stafftools', name: '👥 Staff', group: 'Serveur', toggle: 'stafftools_enabled',
+    id: 'stafftools', name: '🛠️ Outils staff', group: 'Serveur', toggle: 'stafftools_enabled',
     desc: 'Votes du staff (délai, minimum de votants) et alerte quand aucun membre du staff n’est actif.',
     extra: guildId => require('../commands/staffVote').dashboardData(guildId),
     fields: [
