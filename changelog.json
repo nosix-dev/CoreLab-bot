@@ -1,6 +1,69 @@
 {
   "entries": [
     {
+      "version": "5.5.53",
+      "date": "2026-12-23",
+      "title": "📌 Mise à jour 5.5.53 — Commandes perso, anniversaires et vocaux (5.5.53)",
+      "intro": "Crée tes propres commandes **/**, souhaite les anniversaires et laisse tes membres ouvrir leur salon vocal.",
+      "sections": [
+        {
+          "title": "🧩 Commandes personnalisées",
+          "items": [
+            {
+              "type": "add",
+              "text": "**/commande-perso créer** : ta propre commande **/**, visible uniquement sur ton serveur (25 maximum)."
+            },
+            {
+              "type": "add",
+              "text": "Variables {membre}, {serveur} et {membres}, avec sauts de ligne."
+            },
+            {
+              "type": "add",
+              "text": "Gérables aussi depuis le [CoreBoard](https://corelab-4cn.pages.dev/dashboard), avec une carte par commande."
+            }
+          ]
+        },
+        {
+          "title": "🎂 Anniversaires",
+          "items": [
+            {
+              "type": "add",
+              "text": "Annonce le jour J, message personnalisable et rôle porté pendant la journée, réglables sur le [CoreBoard](https://corelab-4cn.pages.dev/dashboard)."
+            },
+            {
+              "type": "add",
+              "text": "**/anniversaire liste** : les prochains anniversaires du serveur."
+            },
+            {
+              "type": "change",
+              "text": "La date s’enregistre maintenant avec **/anniversaire définir**."
+            }
+          ]
+        },
+        {
+          "title": "🔊 Vocaux temporaires",
+          "items": [
+            {
+              "type": "add",
+              "text": "Rejoins **➕ Créer ton vocal** : ton salon est créé, puis supprimé quand il est vide."
+            },
+            {
+              "type": "add",
+              "text": "Boutons pour le renommer, le verrouiller, limiter les places ou le reprendre."
+            },
+            {
+              "type": "change",
+              "text": "**/settings vocal-temp** active désormais réellement le module, aussi disponible sur le [CoreBoard](https://corelab-4cn.pages.dev/dashboard)."
+            },
+            {
+              "type": "info",
+              "text": "La [documentation](https://corelab-4cn.pages.dev/docs) liste toutes les commandes."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "5.5.52",
       "date": "2026-12-22",
       "title": "🛡️ CoreLab — Modération",

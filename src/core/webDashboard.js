@@ -338,7 +338,7 @@ const MODULES = [
     ]
   },
   {
-    id: 'custom-commands', name: '🧩 Commandes personnalisées', group: 'Serveur', toggle: 'custom_commands_enabled',
+    id: 'customcommands', name: '🧩 Commandes personnalisées', group: 'Serveur', toggle: 'custom_commands_enabled',
     desc: 'Tes propres commandes /. Une par ligne : nom | réponse. Prises en compte en moins d’une minute (25 maximum).',
     fields: [
       B('custom_commands_enabled', 'Activer les commandes personnalisées', false),
