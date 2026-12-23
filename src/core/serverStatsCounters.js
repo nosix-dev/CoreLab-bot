@@ -9,9 +9,10 @@
 // 5.5.54 : l'intent GuildPresences est retiré. Le compteur « En ligne »
 // utilise le nombre approximatif renvoyé par Discord
 // (GET /guilds/:id?with_counts=true), mis en cache 9 min par serveur.
+// 5.5.68 : la catégorie « CoreLabStats » est placée tout en haut du serveur.
 // ────────────────────────────────────────────────
 
-const { Routes } = require('discord.js');
+const { Routes, ChannelType } = require('discord.js');
 
 const TYPES_COMPTEURS = {
   membres: { emoji: '👥', libelle: 'Membres' },
@@ -33,6 +34,38 @@ const LIMITE_FETCH_MEMBRES = 1500;
 const PRESENCE_TTL_MS = 9 * 60 * 1000;
 const presenceCache = new Map(); // guildId → { count, ts }
 const presenceEnCours = new Map(); // guildId → Promise
+
+// Placement de la catégorie des statistiques tout en haut (une seule fois par catégorie).
+const NOM_CATEGORIE_STATS = 'corelabstats';
+const DELAIS_PLACEMENT_MS = [3000, 15000]; // laisse le temps à la catégorie d'être créée
+const categoriesPlacees = new Set();
+const placementPrevu = new Set(); // guildId
+
+async function placerCategorieEnHaut(guild) {
+  const categorie = guild.channels?.cache.find(
+    c => c.type === ChannelType.GuildCategory &&
+      c.name.toLowerCase().replace(/[^a-z]/g, '').includes(NOM_CATEGORIE_STATS),
+  );
+  if (!categorie || categoriesPlacees.has(categorie.id)) return;
+  categoriesPlacees.add(categorie.id);
+  try {
+    await categorie.setPosition(0);
+  } catch (e) {
+    categoriesPlacees.delete(categorie.id);
+    console.warn(`[serverstats] Catégorie non déplacée (${guild.id}) : ${e.message}`);
+  }
+}
+
+function prevoirPlacement(guild) {
+  if (placementPrevu.has(guild.id)) return;
+  placementPrevu.add(guild.id);
+  DELAIS_PLACEMENT_MS.forEach((delai, i) => {
+    setTimeout(() => {
+      if (i === DELAIS_PLACEMENT_MS.length - 1) placementPrevu.delete(guild.id);
+      placerCategorieEnHaut(guild);
+    }, delai).unref?.();
+  });
+}
 
 function necessiteFetchMembres(types) {
   return types.some(t => TYPES_NECESSITANT_FETCH_MEMBRES.has(t));
@@ -69,9 +102,11 @@ async function rafraichirEnLigne(guild, force = false) {
  * Prépare les données nécessaires aux compteurs demandés :
  *  - humains / bots : fetch des membres seulement si le cache est incomplet (≤ 1500 membres)
  *  - en_ligne       : nombre approximatif fourni par Discord
+ * Place aussi la catégorie des statistiques en haut du serveur.
  */
 async function preparerCompteurs(guild, types) {
   if (!guild || !Array.isArray(types)) return;
+  prevoirPlacement(guild);
   if (necessiteFetchMembres(types)) {
     const total = guild.memberCount || 0;
     if (total <= LIMITE_FETCH_MEMBRES && guild.members.cache.size < total * 0.95) {
