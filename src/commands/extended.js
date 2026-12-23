@@ -1358,13 +1358,30 @@ async function executeTicket(interaction) {
   await safeReply(interaction, await buildTicketConfigPayload(cfg, interaction.channel.id, interaction.guild, { ephemeral: true }));
 }
 async function executeVocalTemp(interaction) {
+  const { toCV2Payload } = require('../core/componentsV2');
   const cfg = getGuildConfig(interaction.guild.id);
+  const o = interaction.options;
+  const repondre = content => interaction.editReply(toCV2Payload({ content }));
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  if (o.getBoolean('desactiver')) {
+    cfg.tempvoice_enabled = false;
+    persist('configuration');
+    return repondre('✅ Vocaux temporaires désactivés. Les salons ouverts seront supprimés quand ils seront vides.');
+  }
+  if (!interaction.guild.members.me.permissions.has([PermissionFlagsBits.ManageChannels, PermissionFlagsBits.MoveMembers, PermissionFlagsBits.ManageRoles])) {
+    return repondre('❌ Il me faut « Gérer les salons », « Déplacer des membres » et « Gérer les rôles ».');
+  }
+  const salon = o.getChannel('salon'), categorie = o.getChannel('categorie'), limite = o.getInteger('limite'), nom = o.getString('nom');
+  if (salon) cfg.tempvoice_hub_id = salon.id;
+  if (categorie) cfg.tempvoice_category_id = categorie.id;
+  if (limite !== null) cfg.tempvoice_limit = limite;
+  if (nom) cfg.tempvoice_name = nom;
   cfg.tempvoice_enabled = true;
   persist('configuration');
-  await interaction.reply({
-    content: '✅ Salons vocaux temporaires activés.',
-    flags: MessageFlags.Ephemeral
-  });
+  const hub = await require('../handlers/tempVoice').assurerHub(interaction.guild).catch(() => null);
+  if (!hub) return repondre('❌ Je n\'ai pas pu créer le salon d\'entrée. Vérifie mes permissions sur la catégorie.');
+  return repondre(`✅ Vocaux temporaires activés : rejoins <#${hub.id}> pour créer ton salon.`);
 }
 
 // ── Jeu de Comptage (sous-commandes de /settings counting) ──
@@ -1454,7 +1471,12 @@ const config = {
     cmd.addSubcommand(sub => clonerOptionsDans(sub.setName('reglement').setDescription('Configurer le règlement du serveur'), reglementCmd));
     cmd.addSubcommand(sub => sub.setName('reglement-edit').setDescription('Modifier le règlement déjà publié'));
     cmd.addSubcommand(sub => sub.setName('starboard').setDescription('Panneau de configuration du StarBoard'));
-    cmd.addSubcommand(sub => sub.setName('vocal-temp').setDescription('Configurer les salons vocaux temporaires'));
+    cmd.addSubcommand(sub => sub.setName('vocal-temp').setDescription('Configurer les salons vocaux temporaires')
+      .addChannelOption(o => o.setName('salon').setDescription('Salon d\'entrée existant (sinon je le crée)').addChannelTypes(ChannelType.GuildVoice))
+      .addChannelOption(o => o.setName('categorie').setDescription('Catégorie des salons créés').addChannelTypes(ChannelType.GuildCategory))
+      .addIntegerOption(o => o.setName('limite').setDescription('Places par salon (0 = illimité)').setMinValue(0).setMaxValue(99))
+      .addStringOption(o => o.setName('nom').setDescription('Nom des salons ({pseudo})').setMaxLength(90))
+      .addBooleanOption(o => o.setName('desactiver').setDescription('Couper les vocaux temporaires')));
     cmd.addSubcommand(sub => sub.setName('comptage').setDescription('Définir le salon du jeu de comptage et l\'activer').addChannelOption(o => o.setName('cible').setDescription('Salon où la commu va compter').addChannelTypes(ChannelType.GuildText).setRequired(true)));
     cmd.addSubcommand(sub => sub.setName('comptage-stop').setDescription('Désactiver le jeu de comptage'));
     cmd.addSubcommand(sub => sub.setName('comptage-stats').setDescription('Voir le compte actuel et le record du serveur'));
@@ -1755,39 +1777,19 @@ const resetwarn = {
   }
 };
 const anniversaire = {
-  data: new SlashCommandBuilder().setName('anniversaire').setDescription('Enregistrer votre date d\'anniversaire').addStringOption(o => o.setName('date').setDescription('Format : JJ/MM/AAAA').setRequired(true)),
+  data: new SlashCommandBuilder().setName('anniversaire').setDescription('Anniversaires : ta date, les prochains et les réglages')
+    .addSubcommand(s => s.setName('definir').setDescription('Enregistrer ta date d\'anniversaire').addStringOption(o => o.setName('date').setDescription('Format : JJ/MM/AAAA').setRequired(true)))
+    .addSubcommand(s => s.setName('liste').setDescription('Voir les prochains anniversaires du serveur'))
+    .addSubcommand(s => s.setName('retirer').setDescription('Supprimer ta date d\'anniversaire'))
+    .addSubcommand(s => s.setName('configurer').setDescription('Salon, rôle et message d\'anniversaire (staff)')
+      .addChannelOption(o => o.setName('salon').setDescription('Salon des annonces').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+      .addRoleOption(o => o.setName('role').setDescription('Rôle porté le jour J'))
+      .addStringOption(o => o.setName('message').setDescription('Message ({membre}, {serveur})').setMaxLength(500))
+      .addBooleanOption(o => o.setName('desactiver').setDescription('Couper les annonces'))),
   async execute(interaction) {
-    const date = interaction.options.getString('date');
-    const match = /^\d{1,2}\/\d{1,2}\/((\d{2})|(\d{4}))$/.exec(date);
-    if (!match) return interaction.reply({
-      content: t(interaction.guild.id, 'birthday_invalid_format'),
-      flags: MessageFlags.Ephemeral
-    });
-    try {
-      const [day, month, yearStr] = date.split('/');
-      const dayN = Number(day);
-      const monthN = Number(month);
-      let year = Number(yearStr);
-      if (year < 100) year += year <= 30 ? 2000 : 1900;
-      const parsed = new Date(year, monthN - 1, dayN);
-      if (parsed.getFullYear() !== year || parsed.getMonth() !== monthN - 1 || parsed.getDate() !== dayN) {
-        throw new Error();
-      }
-      store.birthdays[String(interaction.user.id)] = `${String(dayN).padStart(2, '0')}/${String(monthN).padStart(2, '0')}/${year}`;
-      persist('birthdays');
-      const formatted = `${String(dayN).padStart(2, '0')}/${String(monthN).padStart(2, '0')}/${year}`;
-      await interaction.reply({
-        content: t(interaction.guild.id, 'birthday_saved', {
-          date: formatted
-        }),
-        flags: MessageFlags.Ephemeral
-      });
-    } catch {
-      await interaction.reply({
-        content: t(interaction.guild.id, 'birthday_invalid_date'),
-        flags: MessageFlags.Ephemeral
-      });
-    }
+    const b = require('../handlers/birthdays');
+    const actions = { definir: b.enregistrer, liste: b.lister, retirer: b.retirer, configurer: b.configurer };
+    return actions[interaction.options.getSubcommand()](interaction);
   }
 };
 // Récupère l'historique d'infractions d'un membre (tableau), en migrant

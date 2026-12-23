@@ -318,6 +318,26 @@ const MODULES = [
     check: v => (v.xp_min > v.xp_max ? 'L’XP minimum doit être inférieur ou égal à l’XP maximum.' : null)
   },
   {
+    id: 'birthdays', name: '🎂 Anniversaires', group: 'Animation', toggle: 'birthday_enabled',
+    desc: 'Annonce le jour J et rôle temporaire. Les membres enregistrent leur date avec /anniversaire.',
+    fields: [
+      B('birthday_enabled', 'Activer les anniversaires', false),
+      CH('birthday_channel_id', 'Salon des annonces', { dep: 'birthday_enabled' }),
+      RO('birthday_role_id', 'Rôle porté le jour J', { dep: 'birthday_enabled' }),
+      T('birthday_message', 'Message', 500, { dep: 'birthday_enabled', emptyDelete: true, hint: 'Variables : {membre} {serveur}. Vide = message par défaut.' })
+    ]
+  },
+  {
+    id: 'tempvoice', name: '🔊 Vocaux temporaires', group: 'Animation', toggle: 'tempvoice_enabled',
+    desc: 'Rejoindre « ➕ Créer ton vocal » crée un salon perso. Le salon d’entrée est créé automatiquement en moins d’une minute.',
+    fields: [
+      B('tempvoice_enabled', 'Activer les vocaux temporaires', false),
+      CAT('tempvoice_category_id', 'Catégorie des salons', { dep: 'tempvoice_enabled' }),
+      T('tempvoice_name', 'Nom des salons', 90, { dep: 'tempvoice_enabled', emptyDelete: true, hint: '{pseudo} = nom du membre.' }),
+      N('tempvoice_limit', 'Places par salon (0 = illimité)', 0, 0, 99, { dep: 'tempvoice_enabled' })
+    ]
+  },
+  {
     id: 'interserveur', name: '🌐 Interserveur', group: 'Réseau', toggle: 'enabled', store: 'interserveur',
     desc: 'Relie un salon au réseau CoreLab et discute avec d’autres communautés.',
     fields: [

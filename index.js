@@ -1432,6 +1432,8 @@ registerIaMessageHandler(client);
 require('./src/handlers/aiMedia').registerAiMediaHandler(client); // transcription des vocaux, description d'images
 registerHelpHandler(client);
 registerCountingHandler(client);
+require('./src/handlers/birthdays').registerBirthdays(client); // annonces et rôle d'anniversaire
+require('./src/handlers/tempVoice').registerTempVoice(client); // « ➕ Créer ton vocal »
 registerCommunityHandlers(client);
 require('./src/handlers/greetingReaction').registerGreetingReaction(client);
 require('./src/core/activityStats').registerActivityStatsHandler(client);
