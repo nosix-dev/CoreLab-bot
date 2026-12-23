@@ -67,6 +67,21 @@ function prevoirPlacement(guild) {
   });
 }
 
+/**
+ * Remonte immédiatement la catégorie des compteurs tout en haut.
+ * Renvoie null si c'est bon, sinon le message d'erreur de Discord.
+ */
+async function remonterCategorie(guild, categorie) {
+  try {
+    await categorie.setPosition(0);
+    categoriesPlacees.add(categorie.id);
+    return null;
+  } catch (e) {
+    console.warn(`[serverstats] Catégorie non déplacée (${guild.id}) : ${e.message}`);
+    return e.message;
+  }
+}
+
 function necessiteFetchMembres(types) {
   return types.some(t => TYPES_NECESSITANT_FETCH_MEMBRES.has(t));
 }
@@ -149,6 +164,7 @@ module.exports = {
   TYPES_COMPTEURS,
   necessiteFetchMembres,
   preparerCompteurs,
+  remonterCategorie,
   rafraichirEnLigne,
   calculerValeur,
   construireNomSalon,

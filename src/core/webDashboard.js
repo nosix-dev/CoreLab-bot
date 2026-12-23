@@ -2664,6 +2664,9 @@ async function route(req, res, { client }, url) {
         if (channel) next.push({ type, channelId: channel.id });
       }
 
+      // Catégorie tout en haut, tout de suite (nouvelle ou déjà existante).
+      const erreurPlacement = await stats.remonterCategorie(guild, category);
+
       cfg.serverstats_counters = next;
       cfg.serverstats_category_id = types.length && category ? category.id : null;
       cfg.serverstats_enabled = types.length > 0;
@@ -2674,7 +2677,8 @@ async function route(req, res, { client }, url) {
         if (categoryId) await guild.channels.cache.get(categoryId)?.delete('CoreLab Dashboard : aucun compteur').catch(() => {});
       }
       persister('configuration');
-      return J(200, { ok: true, enabled: cfg.serverstats_enabled, categoryId: cfg.serverstats_category_id, counters: next });
+      return J(200, { ok: true, enabled: cfg.serverstats_enabled, categoryId: cfg.serverstats_category_id, counters: next,
+        warning: erreurPlacement ? `Catégorie non remontée : ${erreurPlacement}` : undefined });
     }
     return J(405, { error: 'method' });
   }
