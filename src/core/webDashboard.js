@@ -1350,7 +1350,7 @@ async function importDashboardConfig(client, guild, actor, bundle) {
   return { modulesUpdated: stagedModules.length, commandsUpdated: !!nextCommands, accessUpdated: !!nextAccess, warnings: [...new Set(warnings)].slice(0, 40) };
 }
 function dashboardHealth(client, guild) {
-  const modules = MODULES.filter(mod => !mod.internal).map(mod => {
+  const modules = MODULES.filter(mod => !mod.internal && mod.id !== 'stafftools').map(mod => {
     const values = readValues(mod, guild.id);
     return { id: mod.id, name: mod.name, enabled: mod.toggle ? !!values[mod.toggle] : null, values, mod };
   });
@@ -3860,7 +3860,7 @@ async function route(req, res, { client }, url) {
 
   if (!isMeta && !modId && req.method === 'GET') {
     const userAccess = await dashboardMemberAccess(client, guildId, sess.user.id);
-    const modules = MODULES.filter(mod => !mod.internal && canAccessDashboardPage(userAccess, mod.id)).map(mod => {
+    const modules = MODULES.filter(mod => !mod.internal && mod.id !== 'stafftools' && canAccessDashboardPage(userAccess, mod.id)).map(mod => {
       const v = readValues(mod, guildId);
       return { id: mod.id, name: mod.name, group: mod.group, desc: mod.desc, enabled: mod.toggle ? !!v[mod.toggle] : null };
     });
