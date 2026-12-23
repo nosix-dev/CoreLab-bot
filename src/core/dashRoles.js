@@ -34,6 +34,7 @@ function serializeRole(guild, role, actor) {
     everyone: role.id === guild.id,
     hoist: role.hoist,
     mentionable: role.mentionable,
+    emoji: role.unicodeEmoji || '',
     members: role.members.size,
     permissions: String(role.permissions.bitfield),
     editable: !err,
@@ -66,6 +67,12 @@ function cleanBody(body, { create = false } = {}) {
   }
   if (body.hoist !== undefined) out.hoist = !!body.hoist;
   if (body.mentionable !== undefined) out.mentionable = !!body.mentionable;
+  if (body.emoji !== undefined) {
+    const emoji = typeof body.emoji === 'string' ? body.emoji.trim() : '';
+    if (emoji && (emoji.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(emoji))) return { error: 'Icône invalide : mets un seul emoji.' };
+    if (emoji) out.unicodeEmoji = emoji;
+    else if (!create) out.unicodeEmoji = null;
+  }
   if (body.permissions !== undefined) {
     const bits = parseBits(body.permissions);
     if (bits === null) return { error: 'Permissions invalides.' };
@@ -99,6 +106,7 @@ async function handle(ctx) {
       groups: rp.GROUPS.map(g => ({ id: g.id, label: g.label, emoji: g.emoji })),
       canManage,
       botCanManage: !!guild.members.me?.permissions.has('ManageRoles'),
+      icons: guild.features.includes('ROLE_ICONS'),
       limit: MAX_ROLES
     });
     return true;
@@ -165,6 +173,26 @@ async function handle(ctx) {
   // ── Modification ──
   let body;
   try { body = await readBody(req, 64 * 1024); } catch { J(400, { error: 'invalid' }); return true; }
+  // ── Déplacement d'un cran dans la hiérarchie ──
+  if (body && (body.move === 'up' || body.move === 'down')) {
+    const moveErr = rp.roleEditError(guild, actor, role);
+    if (moveErr || role.managed || role.id === guild.id) return bad(moveErr || 'Ce rôle ne peut pas être déplacé.', 403);
+    const sorted = [...guild.roles.cache.values()].sort((a, b) => a.comparePositionTo(b));
+    const target = sorted[sorted.indexOf(role) + (body.move === 'up' ? 1 : -1)];
+    if (!target || target.id === guild.id) return bad('Ce rôle est déjà au bout de la liste.');
+    const tooHigh = target.comparePositionTo(me.roles.highest) >= 0
+      || (guild.ownerId !== actor.id && target.comparePositionTo(actor.roles.highest) >= 0);
+    if (tooHigh) return bad('Impossible de monter au-dessus de ton rôle ou de celui de CoreLab.', 403);
+    try {
+      await role.setPosition(target.position, { reason });
+      J(200, { ok: true });
+    } catch (e) {
+      console.error('[WebDashboard] Déplacement de rôle impossible :', e.message);
+      J(502, { error: 'discord', reason: 'Discord a refusé le déplacement du rôle.' });
+    }
+    return true;
+  }
+
   const { data, error } = cleanBody(body);
   if (error) return bad(error);
   if (!Object.keys(data).length) return bad('Aucun changement.');
@@ -174,7 +202,7 @@ async function handle(ctx) {
 
   if (role.id === guild.id) {
     // @everyone : seules les permissions se modifient
-    delete data.name; delete data.color; delete data.hoist; delete data.mentionable;
+    delete data.name; delete data.color; delete data.hoist; delete data.mentionable; delete data.unicodeEmoji;
     if (data.permissions === undefined) return bad('Seules les permissions de @everyone peuvent être modifiées.');
   }
   if (data.permissions !== undefined) {
