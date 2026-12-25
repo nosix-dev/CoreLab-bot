@@ -66,8 +66,11 @@ function definition(k) {
 const listeTypes = () => Object.entries(TYPES).map(([k, t]) => ({ k, n: t.nom, d: t.desc }));
 
 /** Aperçu : ce qui sera créé et ce qui existe déjà sur le serveur. */
+// k : un type prédéfini, ou directement un plan généré par l'IA.
+const resoudre = k => (k && typeof k === 'object' ? k : definition(k));
+
 function plan(guild, k) {
-  const d = definition(k);
+  const d = resoudre(k);
   if (!d) return null;
   const roles = new Set(guild.roles.cache.map(r => cle(r.name)));
   const salons = new Set(guild.channels.cache.filter(c => c.type !== ChannelType.GuildCategory).map(c => cle(c.name)));
@@ -98,7 +101,7 @@ const etat = guildId => enCours.get(String(guildId)) || null;
 /** Lance la création. Renvoie le suivi (mis à jour en direct) et la promesse de fin. */
 function lancer(guild, member, { type: k, categories, roles }) {
   if (etat(guild.id)?.running) return { erreur: 'Une création est déjà en cours sur ce serveur.' };
-  const d = definition(k);
+  const d = resoudre(k);
   if (!d) return { erreur: 'Type de serveur inconnu.' };
   const non = blocage(guild, member);
   if (non) return { erreur: non };
@@ -131,15 +134,19 @@ async function construire(guild, member, cats, roles, suivi) {
 
   // Du plus haut au plus bas : chaque nouveau rôle se place sous le précédent.
   const staff = [];
+  const aChoisir = []; // rôles NEUFS et sans permission, proposés dans le menu
   for (const r of roles) {
     let role = guild.roles.cache.find(x => cle(x.name) === cle(r.nom));
+    const neuf = !role;
     if (role) ignorer(`@${r.nom}`);
     else {
       // On ne donne jamais une permission que la personne ou le bot n'a pas.
       const permissions = (r.perms || []).filter(p => member.permissions.has(p) && moi.permissions.has(p));
+      suivi.encours = `@${r.nom}`;
       role = await etape(`@${r.nom}`, () => guild.roles.create({ name: r.nom, color: r.couleur, hoist: !!r.staff, permissions, reason }));
     }
     if (role && r.staff) staff.push(role);
+    if (role && neuf && r.choisissable && !r.staff) aChoisir.push(role);
   }
   for (const s of STAFF_ROLES) {
     const role = guild.roles.cache.find(x => cle(x.name) === cle(s.nom));
@@ -163,6 +170,7 @@ async function construire(guild, member, cats, roles, suivi) {
     if (parent) ignorer(c.nom);
     else parent = await etape(c.nom, () => guild.channels.create({ name: c.nom, type: ChannelType.GuildCategory, permissionOverwrites: droits(c.mode), reason }));
     for (const s of c.salons.map(nomSalon)) {
+      suivi.encours = s.nom;
       const existe = guild.channels.cache.some(x => x.type !== ChannelType.GuildCategory && cle(x.name) === cle(s.nom));
       // Sans la catégorie, un salon privé serait créé visible par tout le monde : on ne le crée pas.
       if (existe) ignorer(s.nom);
@@ -176,6 +184,15 @@ async function construire(guild, member, cats, roles, suivi) {
       }
     }
   }
+
+  const salonRoles = guild.channels.cache.find(x => x.type === ChannelType.GuildText && cle(x.name) === 'roles');
+  if (aChoisir.length && salonRoles) {
+    suivi.encours = 'le menu des rôles';
+    try {
+      await require('../commands/roleMenu').publierMenu(guild, salonRoles, aChoisir);
+      suivi.crees.push('Menu des rôles');
+    } catch (e) { suivi.erreurs.push(`Menu des rôles : ${e.message}`); }
+  }
 }
 
-module.exports = { listeTypes, definition, plan, blocage, lancer, etat };
+module.exports = { STAFF_ROLES, cle, listeTypes, definition, plan, blocage, lancer, etat };

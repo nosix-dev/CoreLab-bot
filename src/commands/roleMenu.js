@@ -410,4 +410,19 @@ function registerRoleMenus(client) {
   console.log('✅ Menus de rôles initialisés.');
 }
 
-module.exports = { commands: [roleMenu], registerRoleMenus, roleProblem, _test: { parseEmoji, buildMessage, handlePick } };
+/** Publie un menu de rôles (utilisé par l'assistant serveur). */
+async function publierMenu(guild, channel, roles) {
+  const menus = menusOf(guild.id, true);
+  if (Object.keys(menus).length >= MAX_MENUS_PAR_SERVEUR) throw new Error('trop de menus de rôles sur ce serveur');
+  const menu = {
+    id: crypto.randomBytes(4).toString('hex'), title: '🎭 Choisis tes rôles', description: 'Un clic, et le rôle est à toi.',
+    mode: 'multiple', channelId: channel.id,
+    roles: roles.filter(r => !roleProblem(guild, r)).slice(0, MAX_ROLES).map(r => ({ roleId: r.id, label: r.name })),
+  };
+  if (!menu.roles.length) throw new Error('aucun rôle attribuable');
+  menu.messageId = (await channel.send(buildMessage(guild, menu))).id;
+  menus[menu.id] = menu;
+  sauver();
+}
+
+module.exports = { publierMenu, commands: [roleMenu], registerRoleMenus, roleProblem, _test: { parseEmoji, buildMessage, handlePick } };

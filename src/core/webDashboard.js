@@ -2044,13 +2044,23 @@ async function route(req, res, { client }, url) {
     const bMember = await bGuild.members.fetch(sess.user.id).catch(() => null);
     if (req.method === 'GET') {
       const k = url.searchParams.get('type');
-      return J(200, { types: builder.listeTypes(), plan: k ? builder.plan(bGuild, k) : null, blocked: builder.blocage(bGuild, bMember), job: builder.etat(bGuild.id) });
+      const cible = k === 'ia' ? require('./serverBuilderAI').brouillon(bGuild.id) : k;
+      return J(200, { types: builder.listeTypes(), plan: cible ? builder.plan(bGuild, cible) : null, blocked: builder.blocage(bGuild, bMember), job: builder.etat(bGuild.id) });
     }
     if (req.method !== 'POST') return J(405, { error: 'method' });
     let body = {};
     try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
+    const ia = require('./serverBuilderAI');
+    if (body.demande !== undefined) {
+      // Même contrôle que pour la création : l'IA n'est pas ouverte à n'importe qui.
+      const non = builder.blocage(bGuild, bMember);
+      if (non) return J(409, { error: 'builder', reason: non });
+      const g = await ia.generer(bGuild, body.demande);
+      if (g.erreur) return J(409, { error: 'builder', reason: g.erreur });
+      return J(200, { nom: g.def.nom, plan: builder.plan(bGuild, g.def), blocked: null });
+    }
     const r = builder.lancer(bGuild, bMember, {
-      type: String(body.type || ''),
+      type: body.type === 'ia' ? ia.brouillon(bGuild.id) : String(body.type || ''),
       categories: Array.isArray(body.categories) ? body.categories : [],
       roles: Array.isArray(body.roles) ? body.roles : [],
     });
