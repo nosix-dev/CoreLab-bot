@@ -1,443 +1,265 @@
+#!/usr/bin/env node
 'use strict';
 
 // ─────────────────────────────────────────────────────────────────────────
-// Annonce des mises à jour du bot dans un salon Discord.
+// Annonce des mises à jour du SITE dans un salon Discord — même système que le bot
+// (src/handlers/updateNotifier.js), version « GitHub Actions » pour un site statique.
 //
-// Au démarrage du bot (donc après chaque déploiement), on lit `update.json`
-// à la racine du projet. L'annonce est postée dans le salon `channelId`
-// UNIQUEMENT si update.json a été modifié depuis la dernière annonce
-// (n'importe quelle modification du contenu, pas seulement la version).
+// Lit `update.json` à la racine du site et poste l'annonce dans `channelId`
+// UNIQUEMENT si ce contenu n'a pas déjà été annoncé : une empreinte du fichier est cachée
+// dans le message (lien invisible dans le pied) et recherchée dans les derniers messages du salon.
 //
-// Redéployer sans toucher à update.json = aucun message.
-// Modifier update.json + commit + déployer = nouveau message.
+//   Modifier update.json + commit + push  => nouveau message (via GitHub Actions)
+//   Pousser sans toucher à update.json    => aucun message
 //
-// L'annonce est aussi copiée dans le salon « 🛡️・logs-protection » de chaque serveur
-// (salon créé à l'arrivée du bot) : sans @everyone, et une seule fois par version.
+// Usage :
+//   DISCORD_BOT_TOKEN=xxx node scripts/announce-update.js
+//   node scripts/announce-update.js --dry-run   (affiche le message + enregistre un aperçu de la bannière, n'envoie rien, pas de token requis)
+//   node scripts/announce-update.js --force     (renvoie même si déjà annoncé)
 //
-// Anti-doublon : une empreinte du fichier est cachée dans le message envoyé
-// (lien invisible dans le pied du message) ; au démarrage le bot la cherche dans les derniers
-// messages du salon, donc ça marche même si l'hébergeur efface les fichiers locaux.
+// Bannière : comme le bot, une image PNG est générée automatiquement depuis update.json
+// (scripts/update-banner.js, nécessite @napi-rs/canvas). "image": false => aucune bannière ·
+// "image": "https://…" ou "assets/x.png" => ta propre image. Sans @napi-rs/canvas, la bannière
+// est remplacée par un petit bloc de texte (champ "banniere").
+//
+// Le bot doit voir le salon et avoir : Envoyer des messages, Voir les anciens messages, Joindre des fichiers
+// et « Mentionner @everyone » si "mention" n'est pas false. Node 18+ (fetch intégré).
+// Format de update.json : identique à celui du bot (titre, article, intro, banniere, modifications, pied, support/boutons, note, couleur, mention, vert, image).
 // ─────────────────────────────────────────────────────────────────────────
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const {
-  ContainerBuilder,
-  SectionBuilder,
-  TextDisplayBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  AttachmentBuilder,
-  MediaGalleryBuilder,
-  MediaGalleryItemBuilder,
-  MessageFlags,
-  ChannelType
-} = require('discord.js');
 
-const REPO_ROOT = path.join(__dirname, '..', '..');
-const UPDATE_FILE = path.join(REPO_ROOT, 'update.json');
-// Si DATA_DIR est défini (disque persistant, comme core/data.js), l'état de la dernière annonce y est gardé
-// et survit aux redéploiements. Sinon on retombe sur la vérification dans l'historique du salon.
-const STATE_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : REPO_ROOT;
-if (process.env.DATA_DIR) {
-  try { fs.mkdirSync(STATE_DIR, { recursive: true }); } catch (e) { console.error('[Update] DATA_DIR inutilisable :', e.message); }
-}
-const kv = require('../core/db');
-const NOM_ETAT = 'update_state.json';
-const HISTORY_PAGE = 100;      // messages récupérés par requête (max Discord)
-const HISTORY_PAGES = 5;       // 5 × 100 = 500 derniers messages du salon vérifiés (anti-doublon)
+const ROOT = path.join(__dirname, '..');
+const FILE = path.join(ROOT, 'update.json');
+const API = 'https://discord.com/api/v10';
 const MAX_CHARS = 3500;        // Discord : 4000 caractères de texte max par message (Components V2)
-const DELAI_ENTRE_SERVEURS_MS = 1200; // pause entre deux serveurs (limites Discord)
+const HISTORY_PAGE = 100, HISTORY_PAGES = 5;
+const V2 = 1 << 15;            // flag IsComponentsV2
+const args = new Set(process.argv.slice(2));
+const DRY = args.has('--dry-run'), FORCE = args.has('--force');
+const TOKEN = String(process.env.DISCORD_BOT_TOKEN || '').trim();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-function readJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (e) {
-    if (e.code !== 'ENOENT') console.error(`[Update] Lecture de ${path.basename(file)} impossible :`, e.message);
-    return null;
-  }
-}
+// ── Mise en forme (copie du comportement du bot) ──────────────────────────
+const PUCES = { '+': '✨', '~': '•', '!': '⚠️', i: 'ℹ️' };
+const tagOf = l => (String(l).match(/^\[(.)\]/) || [])[1] || null;
+const SHORTCODES = { shield: '🛡️', pin: '📌', pushpin: '📌', round_pushpin: '📍', rocket: '🚀', sparkles: '✨', star: '⭐', fire: '🔥', tada: '🎉', bell: '🔔', new: '🆕', tools: '🛠️', wrench: '🔧', hammer: '🔨', gear: '⚙️', warning: '⚠️', white_check_mark: '✅', check: '✅', heart: '❤️', megaphone: '📢', loudspeaker: '📢' };
+const shortcodes = t => String(t).replace(/:([a-z0-9_+-]+):/gi, (m, n) => SHORTCODES[n.toLowerCase()] || m);
+const parseColor = (v, def) => { const m = String(v ?? '').trim().replace(/^#|^0x/i, ''); return /^[0-9a-f]{6}$/i.test(m) ? parseInt(m, 16) : def; };
+const hashOf = d => crypto.createHash('sha256').update(JSON.stringify(d)).digest('hex').slice(0, 16);
+const hiddenMarker = h => `[\u200B](https://discord.com/#update-${h})`;
 
-// État : { hash, version, sentAt } pour le salon officiel, { logs: { idServeur: version } } pour les serveurs.
-function lireEtat() {
-  return kv.lireJson(NOM_ETAT, null) || {};
-}
-
-function ecrireEtat(patch) {
-  try {
-    kv.ecrireJson(NOM_ETAT, { ...lireEtat(), ...patch });
-  } catch (e) {
-    console.error('[Update] Sauvegarde de l\'état impossible :', e.message);
-  }
-}
-
-function lastSentHash() {
-  return String(lireEtat().hash ?? '');
-}
-
-function saveSentHash(hash, version) {
-  ecrireEtat({ hash, version, sentAt: new Date().toISOString() });
-}
-
-/** Empreinte du contenu de update.json (indépendante des espaces / retours à la ligne). */
-function hashOf(data) {
-  return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0, 16);
-}
-
-const HASH_PREFIX = 'update:';
-// Ancien marqueur (logo) + nouveau marqueur (lien invisible dans le pied du message).
-const oldHashNeedle = hash => `"description":"${HASH_PREFIX}${hash}"`;
-const hashNeedle = hash => `#update-${hash}`;
-const hiddenMarker = hash => `[\u200B](https://discord.com/#update-${hash})`;
-
-// Ligne « Version : x » du message : sert aussi de marqueur pour retrouver l'annonce dans le salon.
-const versionLine = version => `**Version :** ${version}\n`;
-
-/** Texte échappé tel qu'il apparaît dans le JSON d'un message (pour la détection anti-doublon). */
-const markerNeedle = version => JSON.stringify(versionLine(version)).slice(1, -1);
-
-const tagOf = line => (String(line).match(/^\[(.)\]/) || [])[1] || null;
-
-// Puces façon « embed » : ✨ = nouveauté, 🔴 = changement classique.
-const PUCES = { '+': '✨', '~': '🔴', '!': '⚠️', 'i': 'ℹ️' };
-const PUCE_DEFAUT = '🔴';
-
-/**
- * `modifications` : objet { "📨 Titre de section": ["[+] ...", "[~] ...", "[!] ...", "[i] ..."] } (ou simple liste).
- * Le tag [+] [~] [!] [i] est remplacé par une puce ; sans tag => 🔴.
- * Retourne une liste de sections { titre, lignes[] }.
- */
-function buildSections(modifs, vert = false) {
-  const clean = items => (Array.isArray(items) ? items : [items])
-    .map(x => String(x ?? '').trim()).filter(Boolean)
-    .map(x => {
-      const t = tagOf(x);
-      const corps = t ? x.replace(/^\[.\]\s*/, '') : x;
-      // Option "vert": true dans update.json : [+] → ligne « + texte » affichée en VERT dans un bloc ```diff (le gras et les `code` n'existent pas dans un bloc)
-      if (vert && t === '+') return `+ ${corps.replace(/\*\*|`/g, '')}`;
-      return `${(t && PUCES[t]) || PUCE_DEFAUT} ${corps}`;
-    });
+function buildSections(modifs, vert) {
+  const clean = items => (Array.isArray(items) ? items : [items]).map(x => String(x ?? '').trim()).filter(Boolean).map(x => {
+    const t = tagOf(x), corps = t ? x.replace(/^\[.\]\s*/, '') : x;
+    if (vert && t === '+') return `+ ${corps.replace(/\*\*|`/g, '')}`;
+    const c = corps.replace(/^(?:🔴|✨|ℹ️?|⚠️?)\s*(?=\S)/u, m => (t ? '' : m.trim() + ' '));
+    return `${(t && PUCES[t]) || (/^(?:✨|ℹ|⚠)/u.test(c) ? '' : '•')} ${c}`.trim();
+  });
   if (Array.isArray(modifs)) return [{ titre: null, lignes: clean(modifs) }];
-  if (modifs && typeof modifs === 'object') {
-    return Object.entries(modifs).map(([titre, items]) => ({ titre, lignes: clean(items) })).filter(s => s.lignes.length);
-  }
+  if (modifs && typeof modifs === 'object') return Object.entries(modifs).map(([titre, it]) => ({ titre, lignes: clean(it) })).filter(s => s.lignes.length);
   return [];
 }
-
-// Les lignes « + … » consécutives sont regroupées dans un bloc ```diff (texte vert sur Discord).
-const joinLines = lignes => {
-  const out = [];
-  let diff = [];
-  const flushDiff = () => { if (diff.length) { out.push('```diff\n' + diff.join('\n') + '\n```'); diff = []; } };
-  for (const l of lignes) {
-    if (l.startsWith('+ ')) diff.push(l);
-    else { flushDiff(); out.push(l); }
-  }
-  flushDiff();
-  return out.join('\n');
-};
-
-/** Découpe en blocs de texte ≤ MAX_CHARS : un bloc par section (coupé aux sauts de ligne si trop long). */
+function joinLines(lignes) {
+  const out = []; let diff = [];
+  const flush = () => { if (diff.length) { out.push('```diff\n' + diff.join('\n') + '\n```'); diff = []; } };
+  for (const l of lignes) { if (l.startsWith('+ ')) diff.push(l); else { flush(); out.push(l); } }
+  flush(); return out.join('\n');
+}
 function buildBlocks(sections) {
   const blocks = [];
   for (const sec of sections) {
     const head = sec.titre ? `### ${sec.titre}\n` : '';
-    let cur = [];
-    let first = true;
-    const flush = () => {
-      if (!cur.length) return;
-      blocks.push((first ? head : '') + joinLines(cur));
-      first = false;
-      cur = [];
-    };
+    let cur = [], first = true;
+    const flush = () => { if (!cur.length) return; blocks.push((first ? head : '') + joinLines(cur)); first = false; cur = []; };
     for (const l of sec.lignes) {
-      if (cur.length && (head.length + joinLines([...cur, l]).length) > MAX_CHARS) flush();
+      if (cur.length && head.length + joinLines([...cur, l]).length > MAX_CHARS) flush();
       cur.push(l.slice(0, MAX_CHARS - head.length - 10));
     }
     flush();
   }
   return blocks;
 }
-
-function frDate(input) {
-  const d = input ? new Date(input) : new Date();
-  const date = isNaN(d) ? new Date() : d;
-  const parts = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(date);
-  return parts.map(p => (p.type === 'month' ? p.value.charAt(0).toUpperCase() + p.value.slice(1) : p.value)).join('');
-}
-
-/** Un bouton lien { label, emoji?, url } ou null si l'URL est invalide. */
-function linkButton(b, defLabel) {
+const text = content => ({ type: 10, content });
+function linkButton(b, def) {
   if (!b || !/^https?:\/\//i.test(String(b.url || ''))) return null;
-  const btn = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(String(b.url)).setLabel(String(b.label || defLabel).slice(0, 80));
-  if (b.emoji) btn.setEmoji(String(b.emoji));
+  const btn = { type: 2, style: 5, url: String(b.url), label: String(b.label || def).slice(0, 80) };
+  if (b.emoji) btn.emoji = { name: String(b.emoji) };
   return btn;
 }
 
-/** `boutons` : liste de { label, emoji?, url } (ou un seul objet `bouton`). 5 boutons maximum. Ligne de boutons en bas (optionnel). */
-function buildButtonRow(list) {
-  if (!list) return null;
-  const buttons = (Array.isArray(list) ? list : [list]).slice(0, 5).map(b => linkButton(b, 'Lien')).filter(Boolean);
-  return buttons.length ? new ActionRowBuilder().addComponents(buttons) : null;
+// Bloc de texte de secours (utilisé seulement si la bannière PNG n'a pas pu être générée).
+function bannerText(data) {
+  const b = data.banniere || data.banner;
+  if (!b || typeof b !== 'object') return '';
+  const t1 = b.titre || b.ligne1, t2 = b.sousTitre || b.ligne2;
+  const cmds = (Array.isArray(b.commandes) ? b.commandes : []).slice(0, 6).map(c => '`' + String(c).replace(/`/g, '') + '`').join(' · ');
+  return [t1 ? `**${t1}**` : '', t2 ? `-# ${t2}` : '', cmds].filter(Boolean).join('\n');
 }
 
-// Discord ne transforme pas « :shield: » en emoji dans un message de bot : on le fait ici pour l'en-tête.
-const SHORTCODES = {
-  shield: '🛡️', pin: '📌', pushpin: '📌', round_pushpin: '📍', rocket: '🚀', sparkles: '✨', star: '⭐', fire: '🔥',
-  tada: '🎉', bell: '🔔', new: '🆕', tools: '🛠️', wrench: '🔧', hammer: '🔨', gear: '⚙️',
-  warning: '⚠️', white_check_mark: '✅', check: '✅', heart: '❤️', megaphone: '📢', loudspeaker: '📢'
-};
-const shortcodesToEmoji = text => String(text).replace(/:([a-z0-9_+-]+):/gi, (m, n) => SHORTCODES[n.toLowerCase()] || m);
-
-const parseColor = (v, def) => {
-  const m = String(v ?? '').trim().replace(/^#|^0x/i, '');
-  return /^[0-9a-f]{6}$/i.test(m) ? parseInt(m, 16) : def;
-};
+// ── Bannière ───────────────────────────────────────────────────────────────
+const MIMES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 
 /**
- * Format de update.json (tous les champs sauf channelId / version sont optionnels) :
- *  titre     : titre (sinon « 🛡️ <bot> (<version>) »)
- *  article   : { label, emoji?, url } -> bouton en haut à droite du titre
- *  intro     : phrase d'intro sous le titre (markdown, **gras** ok)
- *  modifications : { "📨 Section": ["[+] ...", "[~] ..."] }
- *  pied      : petite ligne de bas de message (markdown, [liens](url) ok)
- *  support   : { label, emoji?, url } -> bouton à droite du pied
- *  boutons   : [{ label, emoji?, url }] -> ligne de boutons en bas (si tu n'utilises pas `support`)
- *  image     : URL / chemin de bannière ; absent = bannière générée automatiquement ; false = aucune
- *  banner    : { ligne1, ligne2, commandes: ["/cmd"] } -> texte de la bannière automatique (facultatif)
- *  note      : second encadré (accent jaune) sous le message principal
- *  couleur / couleurNote : "#RRGGBB" (barre colorée à gauche)
- *  mention   : false pour couper le @everyone
+ * { url, file? } | { text } | null
+ *  image absente  → bannière PNG générée automatiquement (comme le bot)
+ *  image: false   → aucune bannière
+ *  image: "https://…"  ou  "assets/x.png" (chemin dans le dépôt) → ta propre image
  */
-function buildMessages(data, client, hash) {
-  const version = String(data.version);
-  const nom = data.nom || client.user.username;
-  const ping = data.mention !== false; // @everyone par défaut
-  const titre = shortcodesToEmoji(data.titre || `🛡️ ${nom} (${version})`);
-  const color = parseColor(data.couleur, null);
-  const noteColor = parseColor(data.couleurNote, null);
-
-  let blocks = buildBlocks(buildSections(data.modifications ?? data.changes, data.vert === true));
-  if (!blocks.length) blocks = ['*Aucun détail fourni.*'];
-
-  const intro = data.intro ? String(data.intro).slice(0, MAX_CHARS) : '';
-  const head = `## ${titre}`;
-
-  // Regroupe les blocs en messages (4000 caractères de texte max chacun).
-  const groups = [[]];
-  let size = head.length + intro.length;
-  for (const b of blocks) {
-    if (groups[groups.length - 1].length && size + b.length > MAX_CHARS) { groups.push([]); size = 0; }
-    groups[groups.length - 1].push(b);
-    size += b.length;
-  }
-
-  const articleBtn = linkButton(data.article, 'Lire l\'article');
-  const supportBtn = linkButton(data.support, 'Support');
-  const row = supportBtn ? null : buildButtonRow(data.boutons ?? data.bouton);
-  // `image` : URL https ou chemin relatif au projet (ex. "assets/update_banner.png") → grande bannière en bas
-  let bannerUrl = null;
-  let bannerFile = null;
-  // Aucune `image` fournie : bannière générée automatiquement (mettre "image": false pour la désactiver)
-  if (!data.image && data.image !== false) {
-    try {
-      bannerFile = new AttachmentBuilder(require('../core/updateBanner').generateUpdateBanner({ ...data, version }), { name: 'update-banner.png' });
-      bannerUrl = 'attachment://update-banner.png';
-    } catch (e) {
-      console.warn('[Update] Bannière automatique impossible :', e.message);
-    }
-  }
+function resolveBanner(data, version) {
+  if (data.image === false) return null;
   if (data.image) {
     const img = String(data.image);
-    if (/^https?:\/\//i.test(img)) bannerUrl = img;
-    else {
-      const abs = path.resolve(REPO_ROOT, img);
-      if (abs.startsWith(REPO_ROOT) && fs.existsSync(abs)) {
-        const name = `update-banner${path.extname(abs) || '.png'}`;
-        bannerFile = new AttachmentBuilder(abs, { name });
-        bannerUrl = `attachment://${name}`;
-      } else console.warn(`[Update] image introuvable : ${img}`);
+    if (/^https?:\/\//i.test(img)) return { url: img };
+    const abs = path.resolve(ROOT, img);
+    if (abs.startsWith(ROOT + path.sep) && fs.existsSync(abs)) {
+      const ext = path.extname(abs).toLowerCase() || '.png';
+      const name = `update-banner${ext}`;
+      return { url: `attachment://${name}`, file: { name, mime: MIMES[ext] || 'application/octet-stream', data: fs.readFileSync(abs) } };
     }
+    console.warn(`[Update] image introuvable : ${img}`);
+    return null;
   }
+  try {
+    const { generateUpdateBanner } = require('./update-banner');
+    const png = generateUpdateBanner({ ...data, version });
+    return { url: 'attachment://update-banner.png', file: { name: 'update-banner.png', mime: 'image/png', data: png } };
+  } catch (e) {
+    console.warn('[Update] Bannière automatique impossible (@napi-rs/canvas installé ?) :', e.message);
+    const t = bannerText(data);
+    return t ? { text: t } : null;
+  }
+}
+
+// ── Messages ───────────────────────────────────────────────────────────────
+/** Retourne [{ payload, file? }] : un message par groupe de blocs ; la bannière est jointe au dernier. */
+function buildMessages(data, hash, banner) {
+  const version = String(data.version);
+  const ping = data.mention !== false;               // comme le bot : @everyone par défaut, "mention": false pour le couper
+  const titre = shortcodes(data.titre || `🛡️ CoreLab (${version})`);
+  const color = parseColor(data.couleur, undefined), noteColor = parseColor(data.couleurNote, undefined);
+  let blocks = buildBlocks(buildSections(data.modifications ?? data.changes, data.vert === true));
+  if (!blocks.length) blocks = ['*Aucun détail fourni.*'];
+  const intro = data.intro ? String(data.intro).slice(0, MAX_CHARS) : '';
+  const ban = banner?.text || '';
+  const head = `## ${titre}`;
+
+  const groups = [[]]; let size = head.length + intro.length + ban.length;
+  for (const b of blocks) {
+    if (groups[groups.length - 1].length && size + b.length > MAX_CHARS) { groups.push([]); size = 0; }
+    groups[groups.length - 1].push(b); size += b.length;
+  }
+  const articleBtn = linkButton(data.article, "Lire l'article");
+  const supportBtn = linkButton(data.support, 'Support');
+  const row = supportBtn ? null : (() => {
+    const raw = data.boutons ?? data.bouton;
+    const l = (raw ? (Array.isArray(raw) ? raw : [raw]) : []).slice(0, 5).map(b => linkButton(b, 'Lien')).filter(Boolean);
+    return l.length ? { type: 1, components: l } : null;
+  })();
   const pied = data.pied ? `-# ${String(data.pied).replace(/\n+/g, ' ')}` : '';
 
   return groups.map((blks, i) => {
-    const last = i === groups.length - 1;
-    const container = new ContainerBuilder().setCustomColor(color);
-    const withPing = ping && i === 0;
-
+    const last = i === groups.length - 1, withPing = ping && i === 0, inner = [];
     if (i === 0) {
-      if (articleBtn) {
-        container.addSectionComponents(
-          new SectionBuilder().addTextDisplayComponents(new TextDisplayBuilder().setContent(head)).setButtonAccessory(articleBtn)
-        );
-      } else {
-        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(head));
-      }
-      if (intro) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(intro));
+      inner.push(articleBtn ? { type: 9, components: [text(head)], accessory: articleBtn } : text(head));
+      if (intro) inner.push(text(intro));
+      if (ban) inner.push(text(ban));
     }
-    blks.forEach(b => container.addTextDisplayComponents(new TextDisplayBuilder().setContent(b)));
-
-    if (last && bannerUrl) {
-      container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerUrl)));
-    }
-
+    blks.forEach(b => inner.push(text(b)));
+    if (last && banner?.url) inner.push({ type: 12, items: [{ media: { url: banner.url } }] });
     if (last) {
       // Le marqueur invisible (anti-doublon) est dans le dernier message : annonce complète = marqueur présent.
-      const footText = `${pied} ${hiddenMarker(hash)}`.trim();
-      if (supportBtn) {
-        container.addSectionComponents(
-          new SectionBuilder().addTextDisplayComponents(new TextDisplayBuilder().setContent(footText)).setButtonAccessory(supportBtn)
-        );
-      } else {
-        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(footText));
-      }
-      if (row) container.addActionRowComponents(row);
+      const foot = `${pied} ${hiddenMarker(hash)}`.trim();
+      inner.push(supportBtn ? { type: 9, components: [text(foot)], accessory: supportBtn } : text(foot));
+      if (row) inner.push(row);
     }
-
     const components = [];
-    if (withPing) components.push(new TextDisplayBuilder().setContent('@everyone'));
-    components.push(container);
-    if (last && data.note) {
-      components.push(
-        new ContainerBuilder().setCustomColor(noteColor).addTextDisplayComponents(new TextDisplayBuilder().setContent(String(data.note).slice(0, MAX_CHARS)))
-      );
-    }
+    if (withPing) components.push(text('@everyone'));
+    components.push({ type: 17, accent_color: color, components: inner });
+    if (last && data.note) components.push({ type: 17, accent_color: noteColor, components: [text(String(data.note).slice(0, MAX_CHARS))] });
     return {
-      components,
-      ...(last && bannerFile ? { files: [bannerFile] } : {}),
-      flags: MessageFlags.IsComponentsV2,
-      allowedMentions: withPing ? { parse: ['everyone'] } : { parse: [] }
+      payload: { flags: V2, components, allowed_mentions: withPing ? { parse: ['everyone'] } : { parse: [] } },
+      ...(last && banner?.file ? { file: banner.file } : {})
     };
   });
 }
 
-/**
- * true  : cette version exacte de update.json a déjà été annoncée dans le salon
- * false : jamais annoncée
- * null  : historique illisible (on ne sait pas → on n'envoie rien, par prudence)
- */
-async function alreadyPosted(channel, botId, hash, version) {
-  const hashN = hashNeedle(hash);
-  const oldHashN = oldHashNeedle(hash);
-  const legacyN = markerNeedle(version);
-  let before;
-  for (let page = 0; page < HISTORY_PAGES; page++) {
-    let msgs;
-    try {
-      msgs = await channel.messages.fetch(before ? { limit: HISTORY_PAGE, before } : { limit: HISTORY_PAGE });
-    } catch (e) {
-      console.error('[Update] Historique du salon illisible (permission « Voir les anciens messages » ?) :', e.message);
-      return null;
+// ── Discord (REST) ────────────────────────────────────────────────────────
+async function discord(method, route, body, file) {
+  for (let i = 0; i < 3; i++) {
+    const headers = { Authorization: 'Bot ' + TOKEN, 'User-Agent': 'CoreLab-Site-Updates (https://corelab-4cn.pages.dev, 1.0)' };
+    let payload;
+    if (file) {                                   // envoi avec pièce jointe : multipart (payload_json + files[0])
+      const form = new FormData();
+      form.append('payload_json', JSON.stringify({ ...body, attachments: [{ id: 0, filename: file.name }] }));
+      form.append('files[0]', new Blob([file.data], { type: file.mime }), file.name);
+      payload = form;
+    } else if (body) {
+      headers['Content-Type'] = 'application/json';
+      payload = JSON.stringify(body);
     }
-    if (!msgs.size) break;
-    const found = msgs.some(m => {
-      if (m.author?.id !== botId) return false;
-      let hay = '';
-      try { hay += JSON.stringify(m.components ?? []); } catch { /* ignoré */ }
-      try { hay += JSON.stringify(m.toJSON?.() ?? {}); } catch { /* ignoré */ }
-      if (hay.includes(hashN) || hay.includes(oldHashN)) return true;
-      // Annonce d'avant l'empreinte (même version, sans empreinte cachée) : considérée comme déjà envoyée.
-      return hay.includes(legacyN) && !hay.includes(`"description":"${HASH_PREFIX}`);
-    });
-    if (found) return true;
-    if (msgs.size < HISTORY_PAGE) break;
-    before = [...msgs.values()].reduce((a, b) => (BigInt(a.id) < BigInt(b.id) ? a : b)).id; // plus ancien message de la page
+    const r = await fetch(API + route, { method, headers, body: payload });
+    if (r.status === 429) { const j = await r.json().catch(() => ({})); await sleep((j.retry_after || 1) * 1000 + 200); continue; }
+    const raw = await r.text(); let data; try { data = JSON.parse(raw); } catch { data = raw; }
+    return { ok: r.ok, status: r.status, data };
+  }
+  return { ok: false, status: 429, data: 'rate limited' };
+}
+
+/** true = déjà annoncé · false = jamais annoncé · null = historique illisible (on n'envoie rien, par prudence) */
+async function alreadyPosted(channelId, hash) {
+  const needle = `#update-${hash}`;
+  let before;
+  for (let p = 0; p < HISTORY_PAGES; p++) {
+    const r = await discord('GET', `/channels/${channelId}/messages?limit=${HISTORY_PAGE}${before ? `&before=${before}` : ''}`);
+    if (!r.ok) { console.error(`[Update] Historique illisible (HTTP ${r.status}) — permission « Voir les anciens messages » ? Le bot est-il dans ce serveur ?`); return null; }
+    const msgs = r.data;
+    if (!msgs.length) break;
+    if (msgs.some(m => JSON.stringify(m).includes(needle))) return true;
+    if (msgs.length < HISTORY_PAGE) break;
+    before = msgs.reduce((a, b) => (BigInt(a.id) < BigInt(b.id) ? a : b)).id;
   }
   return false;
 }
 
-/** Annonce dans le salon officiel (`channelId` de update.json). */
-async function annoncerSalonOfficiel(client, data, version, channelId) {
-  const hash = hashOf(data);
-  if (lastSentHash() === hash) return; // update.json inchangé depuis la dernière annonce
-
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel?.isTextBased?.() || !channel.send) {
-    return console.error(`[Update] Salon ${channelId} introuvable ou inaccessible.`);
-  }
-
-  const posted = await alreadyPosted(channel, client.user.id, hash, version);
-  if (posted === null) return;
-  if (posted) {
-    saveSentHash(hash, version);
-    return;
-  }
-
-  try {
-    for (const msg of buildMessages({ ...data, version }, client, hash)) await channel.send(msg);
-    saveSentHash(hash, version);
-    console.log(`[Update] Annonce de la version ${version} envoyée dans #${channel.name ?? channelId}.`);
-  } catch (e) {
-    console.error('[Update] Envoi impossible :', e.message);
-  }
-}
-
-/** Salon « 🛡️・logs-protection » du serveur : celui créé à l'arrivée du bot (même renommé), sinon recherche par nom. */
-function salonLogsProtection(guild) {
-  const { getGuildConfig } = require('../core/config');
-  const { LOG_CHANNEL_NAME } = require('./protectionSetup');
-  const id = getGuildConfig(guild.id).protection_setup_channel_id;
-  const channel = (id && guild.channels.cache.get(String(id)))
-    || guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === LOG_CHANNEL_NAME);
-  return channel?.isTextBased?.() && channel.send ? channel : null;
-}
-
-/**
- * Copie de l'annonce dans le salon de logs de protection de chaque serveur.
- * Jamais de @everyone, et une seule fois par version et par serveur
- * (corriger une faute dans update.json sans changer la version ne renvoie rien aux serveurs).
- */
-async function annoncerLogsProtection(client, data, version, salonOfficielId) {
-  const marqueur = `v${version}-logs`; // marqueur caché anti-doublon, retrouvé même si l'état local est perdu
-  const faits = { ...(lireEtat().logs || {}) };
-  let messages = null; // construits une seule fois (bannière comprise), puis réutilisés
-  let envoyes = 0;
-  let echecs = 0;
-
-  for (const guild of [...client.guilds.cache.values()]) {
-    if (faits[guild.id] === version) continue;
-    try {
-      const channel = salonLogsProtection(guild);
-      if (!channel || channel.id === salonOfficielId) continue;
-
-      const posted = await alreadyPosted(channel, client.user.id, marqueur, version);
-      if (posted === null) { echecs++; continue; }
-      if (!posted) {
-        messages ??= buildMessages({ ...data, version, mention: false }, client, marqueur);
-        for (const msg of messages) await channel.send(msg);
-        envoyes++;
-        await new Promise(resolve => setTimeout(resolve, DELAI_ENTRE_SERVEURS_MS));
-      }
-      faits[guild.id] = version;
-      ecrireEtat({ logs: faits });
-    } catch (e) {
-      // Un serveur en échec (permissions retirées…) ne bloque pas les autres
-      echecs++;
-      console.warn(`[Update] Logs de protection de ${guild.name} : envoi impossible (${e.message}).`);
-    }
-  }
-
-  if (envoyes || echecs) {
-    console.log(`[Update] Version ${version} → logs de protection : ${envoyes} serveur(s) servi(s), ${echecs} échec(s).`);
-  }
-}
-
-async function notifyUpdate(client) {
-  const data = readJson(UPDATE_FILE);
-  if (!data) return;
+(async () => {
+  let data;
+  try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); }
+  catch (e) { console.error('[Update] update.json illisible :', e.message); process.exit(1); }
 
   const version = data.version !== undefined ? String(data.version).trim() : '';
   const channelId = String(data.channelId || process.env.UPDATE_CHANNEL_ID || '').trim();
-  if (!version) return console.warn('[Update] update.json : champ "version" manquant, rien envoyé.');
-  if (!channelId) return console.warn('[Update] update.json : champ "channelId" manquant, rien envoyé.');
-  if (channelId === 'ID_DU_SALON_ICI') return console.warn('[Update] update.json : remplace "ID_DU_SALON_ICI" par l\'ID de ton salon.');
+  if (!version) { console.error('[Update] update.json : champ "version" manquant.'); process.exit(1); }
+  if (!/^\d{15,22}$/.test(channelId)) { console.error('[Update] update.json : "channelId" manquant ou invalide.'); process.exit(1); }
 
-  await require('../core/updateBanner').prechargerEmojis().catch(() => { }); // icône de la carte (rendu synchrone)
-  await annoncerSalonOfficiel(client, data, version, channelId);
-  await annoncerLogsProtection(client, data, version, channelId);
-}
+  const hash = hashOf(data);
+  const banner = resolveBanner(data, version);
+  const messages = buildMessages({ ...data, version }, hash, banner);
 
-module.exports = { notifyUpdate };
+  if (DRY) {
+    console.log(JSON.stringify(messages.map(m => m.payload), null, 2));
+    const f = messages.find(m => m.file)?.file;
+    if (f) {
+      const p = path.join(os.tmpdir(), `corelab-site-${f.name}`);
+      fs.writeFileSync(p, f.data);
+      console.log(`\n[Update] Aperçu de la bannière : ${p}`);
+    }
+    console.log(`[Update] (dry-run) ${messages.length} message(s), empreinte ${hash}. Rien n'a été envoyé.`);
+    return;
+  }
+  if (!TOKEN) { console.error('[Update] Variable DISCORD_BOT_TOKEN absente.'); process.exit(1); }
+
+  if (!FORCE) {
+    const posted = await alreadyPosted(channelId, hash);
+    if (posted === null) process.exit(1);
+    if (posted) { console.log(`[Update] Version ${version} déjà annoncée (empreinte ${hash}) : rien à faire.`); return; }
+  }
+  for (const { payload, file } of messages) {
+    const r = await discord('POST', `/channels/${channelId}/messages`, payload, file);
+    if (!r.ok) { console.error(`[Update] Envoi impossible (HTTP ${r.status}) :`, typeof r.data === 'string' ? r.data : JSON.stringify(r.data)); process.exit(1); }
+  }
+  console.log(`[Update] Annonce de la version ${version} envoyée dans le salon ${channelId}.`);
+})().catch(e => { console.error('[Update] Erreur :', e.message); process.exit(1); });
