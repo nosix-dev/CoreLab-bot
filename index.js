@@ -590,7 +590,6 @@ client.once('clientReady', async () => {
   synchroniserRoleAuDemarrage(client);
   rehydrateIaSessions(client);
   try { require('./src/core/changelog').sync(); } catch (e) { console.error('❌ Changelog:', e.message); }
-  try { require('./src/handlers/updateNotifier').notifyUpdate(client).catch(e => console.error('❌ Annonce de mise à jour:', e.message)); } catch (e) { console.error('❌ Annonce de mise à jour:', e.message); }
   console.log('══════════════════════════════════════════════');
 });
 client.on('interactionCreate', async interaction => {
