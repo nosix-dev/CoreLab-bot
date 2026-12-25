@@ -63,7 +63,7 @@ const dernier = new Map(); // guildId -> horodatages des demandes (quota gratuit
 const brouillons = new Map(); // guildId -> dernier plan proposé
 
 async function generer(guild, demande) {
-  const texte = String(demande || '').trim().slice(0, 500);
+  const texte = String(demande || '').trim().slice(0, 6000);
   if (texte.length < 5) return { erreur: 'Décris ton serveur en quelques mots.' };
   if (!process.env.GEMINI_API_KEY) return { erreur: 'L’IA n’est pas configurée sur le bot (GEMINI_API_KEY).' };
 

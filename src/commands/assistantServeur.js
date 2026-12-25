@@ -47,7 +47,7 @@ function ecran(guild, choix) {
 
 function question(titre, detail, cle) {
   return new ContainerBuilder().setAccentColor(COULEUR)
-    .addTextDisplayComponents(texte(`## ${titre}\n${detail}\n-# Suppression définitive. Le salon actuel et tes propres rôles sont conservés.`))
+    .addTextDisplayComponents(texte(`## ${titre}\n${detail}\n-# Suppression définitive. Le salon actuel, les logs de protection et tes propres rôles sont conservés.`))
     .addActionRowComponents(new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`asrv_del:${cle}:oui`).setLabel('Oui, supprimer').setStyle(ButtonStyle.Danger),
       new ButtonBuilder().setCustomId(`asrv_del:${cle}:non`).setLabel('Non, garder').setStyle(ButtonStyle.Success),
@@ -68,7 +68,7 @@ module.exports = {
     .setDescription('🧰 Crée les rôles, catégories et salons de ton serveur selon son type')
     .setDefaultMemberPermissions(P.ManageGuild)
     .setDMPermission(false)
-    .addStringOption(o => o.setName('demande').setMaxLength(500)
+    .addStringOption(o => o.setName('demande').setMaxLength(6000)
       .setDescription('Décris ton serveur ou ce qu’il faut ajouter, l’IA s’occupe du plan')),
 
   async execute(interaction) {

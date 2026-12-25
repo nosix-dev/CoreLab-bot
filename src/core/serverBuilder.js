@@ -97,8 +97,12 @@ function blocage(guild, member) {
 
 /** Ce qui peut être supprimé. `garder` : salons à ne pas toucher (celui de la commande). */
 function existant(guild, member, garder = []) {
-  const proteges = new Set([guild.rulesChannelId, guild.publicUpdatesChannelId, ...garder].filter(Boolean));
-  const tous = [...guild.channels.cache.values()].filter(c => !c.isThread?.() && !proteges.has(c.id));
+  // Le salon de logs de protection créé à l'arrivée du bot n'est jamais supprimé (même renommé ou déplacé).
+  const cfg = require('./config').getGuildConfig(guild.id);
+  const proteges = new Set([guild.rulesChannelId, guild.publicUpdatesChannelId,
+    cfg.protection_setup_channel_id, cfg.protection_log_channel_id, ...garder].filter(Boolean).map(String));
+  const tous = [...guild.channels.cache.values()].filter(c => !c.isThread?.() && !proteges.has(c.id)
+    && !(c.type === ChannelType.GuildText && cle(c.name) === 'logsprotection'));
   const proprio = member?.id === guild.ownerId;
   return {
     salons: tous.filter(c => c.type !== ChannelType.GuildCategory),
