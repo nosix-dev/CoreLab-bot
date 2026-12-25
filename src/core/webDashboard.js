@@ -2302,7 +2302,7 @@ async function route(req, res, { client }, url) {
   if (p === '/api/blog' && req.method === 'PUT') {
     if (!require('./constants').IDS_PROPRIETAIRES.has(String(sess.user?.id))) return J(403, { error: 'forbidden' });
     let article;
-    try { article = await readBody(req, 200000); } catch { return J(400, { error: 'invalid' }); }
+    try { article = await readBody(req, 4_000_000); } catch { return J(400, { error: 'invalid' }); }
     const erreur = require('./changelog').enregistrer(article);
     if (erreur) return J(400, { error: erreur });
     return J(200, { ok: true });

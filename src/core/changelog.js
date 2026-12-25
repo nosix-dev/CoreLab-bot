@@ -67,6 +67,19 @@ function loadDeleted() {
   return Array.isArray(d?.deleted) ? d.deleted.map(String) : [];
 }
 
+/* Chaque image est rangée à part : la sauvegarde Discord ignore les fichiers de plus de 4 Mo. */
+function changerImages(entry, fn) {
+  if (!entry.images) return entry;
+  return { ...entry, images: Object.fromEntries(Object.entries(entry.images).map(([k, l]) => [k, [].concat(l).map(fn).filter(Boolean)])) };
+}
+function ranger(src) {
+  if (!String(src).startsWith('data:image/')) return src;
+  const nom = `changelog_img_${crypto.createHash('sha256').update(src).digest('hex').slice(0, 20)}.json`;
+  kv.ecrireJson(nom, { src });
+  return `kv:${nom}`;
+}
+const reprendre = src => (String(src).startsWith('kv:') ? kv.lireJson(src.slice(3), null)?.src : src);
+
 function save(entries, deleted) {
   kv.ecrireJson(NOM, { entries, deleted });
 }
@@ -122,7 +135,7 @@ function enregistrer(data) {
   const m = data?.modifications;
   if (!version || version.length > 40 || !titre || !m || typeof m !== 'object') return 'invalid';
   if (loadDeleted().includes(version)) return 'deleted';
-  const entry = { ...data, version, titre, edite: true };
+  const entry = changerImages({ ...data, version, titre, edite: true }, ranger);
   const entries = load();
   const i = entries.findIndex(e => e.version === version);
   if (i >= 0) entries[i] = entry; else entries.unshift(entry);
@@ -134,7 +147,7 @@ function enregistrer(data) {
 /** Réponse JSON de GET /changelog */
 function getChangelog() {
   const entries = sync();
-  return { updatedAt: new Date().toISOString(), entries: entries.map(({ hash, ...e }) => e), deleted: loadDeleted() };
+  return { updatedAt: new Date().toISOString(), entries: entries.map(({ hash, ...e }) => changerImages(e, reprendre)), deleted: loadDeleted() };
 }
 
 module.exports = { sync, getChangelog, supprimer, enregistrer };
