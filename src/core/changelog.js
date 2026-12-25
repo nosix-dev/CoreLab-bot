@@ -82,7 +82,7 @@ function sync() {
     const entries = load();
     const i = entries.findIndex(e => e.version === entry.version);
     if (i >= 0) {
-      if (entries[i].hash === entry.hash) return entries;
+      if (entries[i].edite || entries[i].hash === entry.hash) return entries; // article sauvegardé depuis l'éditeur : on le garde
       entries[i] = entry; // même version modifiée : on met à jour en place
     } else {
       entries.unshift(entry); // nouvelle version : en tête
@@ -115,10 +115,26 @@ function supprimer(version) {
   return true;
 }
 
+/** Enregistre un article envoyé par l'éditeur du site. @returns {string|null} code d'erreur, ou null si réussi */
+function enregistrer(data) {
+  const version = String(data?.version ?? '').trim();
+  const titre = String(data?.titre ?? '').trim();
+  const m = data?.modifications;
+  if (!version || version.length > 40 || !titre || !m || typeof m !== 'object') return 'invalid';
+  if (loadDeleted().includes(version)) return 'deleted';
+  const entry = { ...data, version, titre, edite: true };
+  const entries = load();
+  const i = entries.findIndex(e => e.version === version);
+  if (i >= 0) entries[i] = entry; else entries.unshift(entry);
+  save(entries.slice(0, MAX_ENTRIES), loadDeleted());
+  console.log(`[Changelog] version ${version} sauvegardée depuis l'éditeur.`);
+  return null;
+}
+
 /** Réponse JSON de GET /changelog */
 function getChangelog() {
   const entries = sync();
   return { updatedAt: new Date().toISOString(), entries: entries.map(({ hash, ...e }) => e), deleted: loadDeleted() };
 }
 
-module.exports = { sync, getChangelog, supprimer };
+module.exports = { sync, getChangelog, supprimer, enregistrer };

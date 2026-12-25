@@ -2298,6 +2298,15 @@ async function route(req, res, { client }, url) {
     if (!guild) return J(404, { error: 'bot_absent' });
     return J(200, dashboardHealth(client, guild));
   }
+  /* Blog : sauvegarde d'un article depuis l'éditeur (réservé au propriétaire du bot) */
+  if (p === '/api/blog' && req.method === 'PUT') {
+    if (!require('./constants').IDS_PROPRIETAIRES.has(String(sess.user?.id))) return J(403, { error: 'forbidden' });
+    let article;
+    try { article = await readBody(req, 200000); } catch { return J(400, { error: 'invalid' }); }
+    const erreur = require('./changelog').enregistrer(article);
+    if (erreur) return J(400, { error: erreur });
+    return J(200, { ok: true });
+  }
   /* Blog : suppression d'un article (réservé au propriétaire du bot) */
   const blogm = p.match(/^\/api\/blog\/([^/]{1,40})$/);
   if (blogm && req.method === 'DELETE') {
