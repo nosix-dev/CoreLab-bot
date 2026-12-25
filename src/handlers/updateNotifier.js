@@ -197,7 +197,7 @@ async function alreadyPosted(channelId, hash) {
 }
 
 /** Poste une annonce (contenu au format update.json). Retourne null si envoyée, sinon un code d'erreur. */
-async function annoncer(client, data) {
+async function annoncer(client, data, banniere) {
   TOKEN = client.token;
   const version = data?.version !== undefined ? String(data.version).trim() : '';
   const channelId = String(data?.channelId || process.env.UPDATE_CHANNEL_ID || '').trim();
@@ -207,7 +207,7 @@ async function annoncer(client, data) {
   const posted = await alreadyPosted(channelId, hash);
   if (posted === null) return 'acces';
   if (posted) return 'deja';
-  for (const { payload, file } of buildMessages({ ...data, version }, hash, resolveBanner(data, version))) {
+  for (const { payload, file } of buildMessages({ ...data, version }, hash, banniere !== undefined ? banniere : resolveBanner(data, version))) {
     const r = await discord('POST', `/channels/${channelId}/messages`, payload, file);
     if (!r.ok) {
       console.error(`[Update] Envoi impossible (HTTP ${r.status}) :`, typeof r.data === 'string' ? r.data : JSON.stringify(r.data));
@@ -216,6 +216,27 @@ async function annoncer(client, data) {
   }
   console.log(`[Update] Annonce de la version ${version} envoyée dans le salon ${channelId}.`);
   return null;
+}
+
+/** Envoie la même annonce (sans @everyone) dans le salon logs-protection créé par CoreLab sur chaque serveur. */
+async function annoncerLogsProtection(client, data) {
+  const { getGuildConfig } = require('../core/config');
+  const salons = [];
+  for (const guild of client.guilds.cache.values()) {
+    const id = getGuildConfig(guild.id).protection_setup_channel_id;
+    const salon = (id && guild.channels.cache.get(String(id)))
+      || guild.channels.cache.find(c => c.isTextBased?.() && !c.isThread?.() && c.name.endsWith('logs-protection'));
+    if (salon && salon.id !== String(data.channelId)) salons.push(salon.id);
+  }
+  const banniere = resolveBanner(data, String(data.version));
+  const bilan = { total: salons.length, envoyes: 0, deja: 0, echecs: 0 };
+  for (const channelId of salons) {
+    let code;
+    try { code = await annoncer(client, { ...data, channelId, mention: false }, banniere); }
+    catch (e) { console.error('[Update] logs-protection :', e.message); code = 'envoi'; }
+    if (!code) bilan.envoyes++; else if (code === 'deja') bilan.deja++; else bilan.echecs++;
+  }
+  return bilan;
 }
 
 /** Au démarrage du bot : annonce le update.json de la racine. */
@@ -234,4 +255,4 @@ async function notifyUpdate(client) {
   else if (code) console.error(`[Update] update.json non annoncé (${code}).`);
 }
 
-module.exports = { notifyUpdate, annoncer };
+module.exports = { notifyUpdate, annoncer, annoncerLogsProtection };

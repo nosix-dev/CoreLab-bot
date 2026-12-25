@@ -2313,8 +2313,13 @@ async function route(req, res, { client }, url) {
     let annonce;
     try { annonce = await readBody(req, 200000); } catch { return J(400, { error: 'invalid' }); }
     try {
-      const erreur = await require('../handlers/updateNotifier').annoncer(client, annonce);
-      return erreur ? J(400, { error: erreur }) : J(200, { ok: true });
+      const { annoncer, annoncerLogsProtection } = require('../handlers/updateNotifier');
+      const { logsProtection, ...contenu } = annonce;
+      const erreur = await annoncer(client, contenu);
+      // « déjà envoyée » dans le salon principal n'empêche pas l'envoi dans les logs-protection
+      if (erreur && !(erreur === 'deja' && logsProtection === true)) return J(400, { error: erreur });
+      const logs = logsProtection === true ? await annoncerLogsProtection(client, contenu) : null;
+      return J(200, { ok: true, deja: erreur === 'deja', logs });
     } catch (e) {
       console.error('[Update] envoi depuis l\'éditeur :', e.message);
       return J(500, { error: 'envoi' });
