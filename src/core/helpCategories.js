@@ -76,7 +76,7 @@ const HELP_CATEGORIES = [
     key: 'network',
     label: 'Network',
     emoji: '🌐',
-    commands: ['invite', 'vote', 'vote-bot', 'bot-infos', 'interserveur'],
+    commands: ['invite', 'vote', 'vote-bot', 'bot-infos', 'interserveur', 'assistant-serveur'],
   },
   {
     key: 'public',

@@ -2035,6 +2035,29 @@ async function route(req, res, { client }, url) {
       return J(500, { error: 'interserveur' });
     }
   }
+  /* ---------- Assistant serveur : aperçu, création et suivi (gestionnaires uniquement) ---------- */
+  const sbRoute = p.match(/^\/api\/guilds\/(\d+)\/server-builder$/);
+  if (sbRoute) {
+    const bGuild = client.guilds.cache.get(sbRoute[1]);
+    if (!bGuild) return J(404, { error: 'bot_absent' });
+    const builder = require('./serverBuilder');
+    const bMember = await bGuild.members.fetch(sess.user.id).catch(() => null);
+    if (req.method === 'GET') {
+      const k = url.searchParams.get('type');
+      return J(200, { types: builder.listeTypes(), plan: k ? builder.plan(bGuild, k) : null, blocked: builder.blocage(bGuild, bMember), job: builder.etat(bGuild.id) });
+    }
+    if (req.method !== 'POST') return J(405, { error: 'method' });
+    let body = {};
+    try { body = await readBody(req); } catch { return J(400, { error: 'invalid' }); }
+    const r = builder.lancer(bGuild, bMember, {
+      type: String(body.type || ''),
+      categories: Array.isArray(body.categories) ? body.categories : [],
+      roles: Array.isArray(body.roles) ? body.roles : [],
+    });
+    if (r.erreur) return J(409, { error: 'builder', reason: r.erreur });
+    console.log(`[WebDashboard] ${sess.user.username} a lancé l'assistant serveur (${body.type}) sur ${bGuild.name}`);
+    return J(202, { job: r.suivi });
+  }
   const botProfileRoute = p.match(/^\/api\/guilds\/(\d+)\/bot-profile(?:\/(avatar|banner))?$/);
   if (botProfileRoute) {
     const guildId = botProfileRoute[1], asset = botProfileRoute[2], guild = client.guilds.cache.get(guildId);
