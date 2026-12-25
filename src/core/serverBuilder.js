@@ -1,6 +1,6 @@
 'use strict';
 // Assistant serveur : crée les rôles, catégories et salons adaptés à un type de serveur.
-// Il n'efface et ne modifie jamais rien : ce qui existe déjà (même nom) est conservé.
+// Rien n'est supprimé sans un « oui » explicite ; sinon ce qui existe déjà (même nom) est conservé.
 const { ChannelType, PermissionFlagsBits: P } = require('discord.js');
 
 // Salons : "emoji nom" ; préfixe "v:" = vocal.
@@ -95,11 +95,28 @@ function blocage(guild, member) {
   return null;
 }
 
+/** Ce qui peut être supprimé. `garder` : salons à ne pas toucher (celui de la commande). */
+function existant(guild, member, garder = []) {
+  const proteges = new Set([guild.rulesChannelId, guild.publicUpdatesChannelId, ...garder].filter(Boolean));
+  const tous = [...guild.channels.cache.values()].filter(c => !c.isThread?.() && !proteges.has(c.id));
+  const proprio = member?.id === guild.ownerId;
+  return {
+    salons: tous.filter(c => c.type !== ChannelType.GuildCategory),
+    categories: tous.filter(c => c.type === ChannelType.GuildCategory),
+    // Jamais @everyone, les rôles de bots/boost, les rôles de la personne ni ceux au-dessus d'elle ou du bot.
+    roles: [...guild.roles.cache.values()].filter(r => r.id !== guild.id && !r.managed && r.editable
+      && !member.roles.cache.has(r.id) && (proprio || r.comparePositionTo(member.roles.highest) < 0)),
+  };
+}
+
+/** Supprimer demande d'être propriétaire ou administrateur. */
+const peutSupprimer = (guild, member) => !!member && (member.id === guild.ownerId || member.permissions.has(P.Administrator));
+
 const enCours = new Map(); // guildId -> { running, fait, total, crees, ignores, erreurs }
 const etat = guildId => enCours.get(String(guildId)) || null;
 
 /** Lance la création. Renvoie le suivi (mis à jour en direct) et la promesse de fin. */
-function lancer(guild, member, { type: k, categories, roles }) {
+function lancer(guild, member, { type: k, categories, roles, supprimer, garder }) {
   if (etat(guild.id)?.running) return { erreur: 'Une création est déjà en cours sur ce serveur.' };
   const d = resoudre(k);
   if (!d) return { erreur: 'Type de serveur inconnu.' };
@@ -110,19 +127,27 @@ function lancer(guild, member, { type: k, categories, roles }) {
   const rolesChoisis = d.roles.filter(r => !Array.isArray(roles) || roles.includes(r.nom));
   if (!cats.length && !rolesChoisis.length) return { erreur: 'Rien à créer : sélectionne au moins un rôle ou une catégorie.' };
 
-  const nbSalons = cats.reduce((n, c) => n + c.salons.length + 1, 0);
-  if (guild.channels.cache.size + nbSalons > 500) return { erreur: 'La limite de 500 salons serait dépassée.' };
-  if (guild.roles.cache.size + rolesChoisis.length > 250) return { erreur: 'La limite de 250 rôles serait dépassée.' };
+  const veutSalons = supprimer?.salons === true, veutRoles = supprimer?.roles === true;
+  if ((veutSalons || veutRoles) && !peutSupprimer(guild, member)) return { erreur: 'Seul un administrateur peut supprimer.' };
+  const ex = existant(guild, member, garder);
+  const aSupprimer = {
+    salons: veutSalons ? [...ex.salons, ...ex.categories] : [],
+    roles: veutRoles ? ex.roles : [],
+  };
 
-  const suivi = { running: true, fait: 0, total: nbSalons + rolesChoisis.length, crees: [], ignores: [], erreurs: [] };
+  const nbSalons = cats.reduce((n, c) => n + c.salons.length + 1, 0);
+  if (guild.channels.cache.size - aSupprimer.salons.length + nbSalons > 500) return { erreur: 'La limite de 500 salons serait dépassée.' };
+  if (guild.roles.cache.size - aSupprimer.roles.length + rolesChoisis.length > 250) return { erreur: 'La limite de 250 rôles serait dépassée.' };
+
+  const suivi = { running: true, fait: 0, total: nbSalons + rolesChoisis.length + aSupprimer.salons.length + aSupprimer.roles.length, supprimes: [], crees: [], ignores: [], erreurs: [] };
   enCours.set(String(guild.id), suivi);
-  const fin = construire(guild, member, cats, rolesChoisis, suivi)
+  const fin = construire(guild, member, cats, rolesChoisis, suivi, aSupprimer)
     .catch(e => suivi.erreurs.push(e.message))
     .then(() => { suivi.running = false; return suivi; });
   return { suivi, fin };
 }
 
-async function construire(guild, member, cats, roles, suivi) {
+async function construire(guild, member, cats, roles, suivi, aSupprimer) {
   const moi = guild.members.me;
   const reason = `Assistant serveur CoreLab (${member.user.tag})`;
   const etape = async (libelle, action) => {
@@ -131,6 +156,17 @@ async function construire(guild, member, cats, roles, suivi) {
     finally { suivi.fait++; }
   };
   const ignorer = libelle => { suivi.ignores.push(libelle); suivi.fait++; };
+
+  // Droits relevés avant toute suppression.
+  const droitsMembre = member.permissions;
+
+  // Salons d'abord (les catégories en dernier), puis les rôles.
+  for (const x of [...aSupprimer.salons, ...aSupprimer.roles]) {
+    suivi.encours = `Suppression de ${x.name}`;
+    try { await x.delete(reason); suivi.supprimes.push(x.name); }
+    catch (e) { suivi.erreurs.push(`Suppression de ${x.name} : ${e.message}`); }
+    suivi.fait++;
+  }
 
   // Du plus haut au plus bas : chaque nouveau rôle se place sous le précédent.
   const staff = [];
@@ -141,7 +177,7 @@ async function construire(guild, member, cats, roles, suivi) {
     if (role) ignorer(`@${r.nom}`);
     else {
       // On ne donne jamais une permission que la personne ou le bot n'a pas.
-      const permissions = (r.perms || []).filter(p => member.permissions.has(p) && moi.permissions.has(p));
+      const permissions = (r.perms || []).filter(p => droitsMembre.has(p) && moi.permissions.has(p));
       suivi.encours = `@${r.nom}`;
       role = await etape(`@${r.nom}`, () => guild.roles.create({ name: r.nom, color: r.couleur, hoist: !!r.staff, permissions, reason }));
     }
@@ -195,4 +231,4 @@ async function construire(guild, member, cats, roles, suivi) {
   }
 }
 
-module.exports = { STAFF_ROLES, cle, listeTypes, definition, plan, blocage, lancer, etat };
+module.exports = { STAFF_ROLES, cle, listeTypes, definition, plan, blocage, existant, peutSupprimer, lancer, etat };

@@ -12,7 +12,7 @@ const texte = t => new TextDisplayBuilder().setContent(t.slice(0, 3900));
 
 function ecran(guild, choix) {
   const box = new ContainerBuilder().setAccentColor(COULEUR)
-    .addTextDisplayComponents(texte('## 🧰 Assistant serveur\nChoisis ton type de serveur, ajuste la sélection, puis crée. **Rien n’est supprimé** et ce qui existe déjà est conservé.'));
+    .addTextDisplayComponents(texte('## 🧰 Assistant serveur\nChoisis ton type de serveur, ajuste la sélection, puis crée. S’il y a déjà des salons ou des rôles, je te demanderai **avant** de supprimer quoi que ce soit.'));
 
   if (choix.def) box.addTextDisplayComponents(texte(`### Voici ce que je propose : ${choix.def.nom}`));
   else box.addActionRowComponents(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
@@ -45,6 +45,21 @@ function ecran(guild, choix) {
   return box;
 }
 
+function question(titre, detail, cle) {
+  return new ContainerBuilder().setAccentColor(COULEUR)
+    .addTextDisplayComponents(texte(`## ${titre}\n${detail}\n-# Suppression définitive. Le salon actuel et tes propres rôles sont conservés.`))
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`asrv_del:${cle}:oui`).setLabel('Oui, supprimer').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId(`asrv_del:${cle}:non`).setLabel('Non, garder').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('asrv_stop').setLabel('Annuler').setStyle(ButtonStyle.Secondary),
+    ));
+}
+
+const apercu = liste => {
+  const noms = liste.slice(0, 25).map(x => x.name).join(', ');
+  return liste.length > 25 ? `${noms}… (+${liste.length - 25})` : noms;
+};
+
 const simple = t => ({ components: [new ContainerBuilder().setAccentColor(COULEUR).addTextDisplayComponents(texte(t))] });
 
 module.exports = {
@@ -75,6 +90,34 @@ module.exports = {
     const message = await afficher({ components: [ecran(guild, choix)] });
     const collector = message.createMessageComponentCollector({ time: 10 * 60 * 1000 });
 
+    const garder = [interaction.channel?.isThread() ? interaction.channel.parentId : interaction.channelId];
+    let attente = []; // questions oui/non restantes
+    const supprimer = { salons: false, roles: false };
+
+    const poser = () => {
+      const ex = builder.existant(guild, interaction.member, garder);
+      return attente[0] === 'salons'
+        ? question('🗑️ Supprimer les salons et catégories existants ?', `**${ex.salons.length}** salon(s), **${ex.categories.length}** catégorie(s)\n${apercu([...ex.categories, ...ex.salons])}`, 'salons')
+        : question('🗑️ Supprimer les rôles existants ?', `**${ex.roles.length}** rôle(s)\n${apercu(ex.roles)}`, 'roles');
+    };
+
+    const construireTout = async i => {
+      const r = builder.lancer(guild, interaction.member, { ...choix, type: choix.def || choix.type, supprimer, garder });
+      if (r.erreur) return i.reply({ content: `❌ ${r.erreur}`, flags: MessageFlags.Ephemeral });
+      collector.stop('fini');
+      await i.update(simple('⏳ Je construis ton serveur…'));
+      const suivre = setInterval(() => {
+        const j = r.suivi;
+        if (j.running) afficher(simple(`## ⏳ Je construis ton serveur\n${j.fait} sur ${j.total}${j.encours ? `\n**${j.encours}**` : ''}`)).catch(() => {});
+      }, 3000);
+      const s = await r.fin.finally(() => clearInterval(suivre));
+      return interaction.editReply(simple([
+        '## ✅ Assistant serveur terminé',
+        `**${s.supprimes.length}** supprimé(s), **${s.crees.length}** créé(s), **${s.ignores.length}** déjà présent(s).`,
+        s.erreurs.length ? `⚠️ ${s.erreurs.length} échec(s) :\n${s.erreurs.slice(0, 8).join('\n')}` : '',
+      ].filter(Boolean).join('\n'))).catch(() => {});
+    };
+
     collector.on('collect', async i => {
       try {
         if (i.customId === 'asrv_stop') {
@@ -89,20 +132,18 @@ module.exports = {
         } else if (i.customId === 'asrv_cats') choix.categories = i.values;
         else if (i.customId === 'asrv_roles') choix.roles = i.values;
         else if (i.customId === 'asrv_go') {
-          const r = builder.lancer(guild, interaction.member, { ...choix, type: choix.def || choix.type });
-          if (r.erreur) return await i.reply({ content: `❌ ${r.erreur}`, flags: MessageFlags.Ephemeral });
-          collector.stop('fini');
-          await i.update(simple('⏳ Je construis ton serveur…'));
-          const suivre = setInterval(() => {
-            const j = r.suivi;
-            if (j.running) afficher(simple(`## ⏳ Je construis ton serveur\n${j.fait} sur ${j.total}${j.encours ? `\nJe crée **${j.encours}**` : ''}`)).catch(() => {});
-          }, 3000);
-          const s = await r.fin.finally(() => clearInterval(suivre));
-          return await interaction.editReply(simple([
-            '## ✅ Assistant serveur terminé',
-            `**${s.crees.length}** élément(s) créé(s), **${s.ignores.length}** déjà présent(s).`,
-            s.erreurs.length ? `⚠️ ${s.erreurs.length} échec(s) :\n${s.erreurs.slice(0, 8).join('\n')}` : '',
-          ].filter(Boolean).join('\n')));
+          const ex = builder.existant(guild, interaction.member, garder);
+          attente = builder.peutSupprimer(guild, interaction.member)
+            ? [ex.salons.length + ex.categories.length && 'salons', ex.roles.length && 'roles'].filter(Boolean) : [];
+          if (!attente.length) return await construireTout(i);
+          return await i.update({ components: [poser()] });
+        } else if (i.customId.startsWith('asrv_del:')) {
+          const [, cle, reponse] = i.customId.split(':');
+          if (attente[0] !== cle) return await i.deferUpdate();
+          supprimer[cle] = reponse === 'oui';
+          attente.shift();
+          if (!attente.length) return await construireTout(i);
+          return await i.update({ components: [poser()] });
         }
         await i.update({ components: [ecran(guild, choix)] });
       } catch (e) {

@@ -2045,7 +2045,9 @@ async function route(req, res, { client }, url) {
     if (req.method === 'GET') {
       const k = url.searchParams.get('type');
       const cible = k === 'ia' ? require('./serverBuilderAI').brouillon(bGuild.id) : k;
-      return J(200, { types: builder.listeTypes(), plan: cible ? builder.plan(bGuild, cible) : null, blocked: builder.blocage(bGuild, bMember), job: builder.etat(bGuild.id) });
+      const ex = bMember && builder.peutSupprimer(bGuild, bMember) ? builder.existant(bGuild, bMember) : null;
+      const existant = ex && { salons: ex.salons.length, categories: ex.categories.length, roles: ex.roles.length };
+      return J(200, { existant, types: builder.listeTypes(), plan: cible ? builder.plan(bGuild, cible) : null, blocked: builder.blocage(bGuild, bMember), job: builder.etat(bGuild.id) });
     }
     if (req.method !== 'POST') return J(405, { error: 'method' });
     let body = {};
@@ -2063,6 +2065,7 @@ async function route(req, res, { client }, url) {
       type: body.type === 'ia' ? ia.brouillon(bGuild.id) : String(body.type || ''),
       categories: Array.isArray(body.categories) ? body.categories : [],
       roles: Array.isArray(body.roles) ? body.roles : [],
+      supprimer: { salons: body.supprimer?.salons === true, roles: body.supprimer?.roles === true },
     });
     if (r.erreur) return J(409, { error: 'builder', reason: r.erreur });
     console.log(`[WebDashboard] ${sess.user.username} a lancé l'assistant serveur (${body.type}) sur ${bGuild.name}`);
