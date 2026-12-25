@@ -68,6 +68,7 @@ const constantes = {
         COMPTAGE: 'counting.json',
         DIAMANTS: 'diamants.json', // lu une seule fois pour la conversion
         FLAMMES: 'flammes.json',
+        RP: 'rp_data.json',
     },
     COMMANDES_PUBLIQUES: new Set([
         'anniversaire', 'invite', 'aide', 'rank', 'leaderboard',

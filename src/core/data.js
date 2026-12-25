@@ -110,6 +110,7 @@ const stockage = {
     donneesEconomie: chargerDonnees(FICHIERS.ECONOMIE, {}),
     comptage: chargerDonnees(FICHIERS.COMPTAGE, {}),
     flammes: chargerDonnees(FICHIERS.FLAMMES, {}),
+    rpData: chargerDonnees(FICHIERS.RP, {}),
 };
 
 // ────────────────────────────────────────────────
@@ -199,6 +200,7 @@ function persister(cle) {
         donneesEconomie: FICHIERS.ECONOMIE,
         comptage: FICHIERS.COMPTAGE,
         flammes: FICHIERS.FLAMMES,
+        rpData: FICHIERS.RP,
 
         // alias anglais (mêmes fichiers, clés différentes)
         config: FICHIERS.CONFIGURATION,
