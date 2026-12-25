@@ -2307,6 +2307,19 @@ async function route(req, res, { client }, url) {
     if (erreur) return J(400, { error: erreur });
     return J(200, { ok: true });
   }
+  /* Éditeur : envoi de l'annonce sur Discord (réservé au propriétaire du bot) */
+  if (p === '/api/blog-discord' && req.method === 'POST') {
+    if (!require('./constants').IDS_PROPRIETAIRES.has(String(sess.user?.id))) return J(403, { error: 'forbidden' });
+    let annonce;
+    try { annonce = await readBody(req, 200000); } catch { return J(400, { error: 'invalid' }); }
+    try {
+      const erreur = await require('../handlers/updateNotifier').annoncer(client, annonce);
+      return erreur ? J(400, { error: erreur }) : J(200, { ok: true });
+    } catch (e) {
+      console.error('[Update] envoi depuis l\'éditeur :', e.message);
+      return J(500, { error: 'envoi' });
+    }
+  }
   /* Blog : suppression d'un article (réservé au propriétaire du bot) */
   const blogm = p.match(/^\/api\/blog\/([^/]{1,40})$/);
   if (blogm && req.method === 'DELETE') {

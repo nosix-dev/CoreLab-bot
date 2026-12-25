@@ -1,46 +1,17 @@
-#!/usr/bin/env node
 'use strict';
-
-// ─────────────────────────────────────────────────────────────────────────
-// Annonce des mises à jour du SITE dans un salon Discord — même système que le bot
-// (src/handlers/updateNotifier.js), version « GitHub Actions » pour un site statique.
-//
-// Lit `update.json` à la racine du site et poste l'annonce dans `channelId`
-// UNIQUEMENT si ce contenu n'a pas déjà été annoncé : une empreinte du fichier est cachée
-// dans le message (lien invisible dans le pied) et recherchée dans les derniers messages du salon.
-//
-//   Modifier update.json + commit + push  => nouveau message (via GitHub Actions)
-//   Pousser sans toucher à update.json    => aucun message
-//
-// Usage :
-//   DISCORD_BOT_TOKEN=xxx node scripts/announce-update.js
-//   node scripts/announce-update.js --dry-run   (affiche le message + enregistre un aperçu de la bannière, n'envoie rien, pas de token requis)
-//   node scripts/announce-update.js --force     (renvoie même si déjà annoncé)
-//
-// Bannière : comme le bot, une image PNG est générée automatiquement depuis update.json
-// (scripts/update-banner.js, nécessite @napi-rs/canvas). "image": false => aucune bannière ·
-// "image": "https://…" ou "assets/x.png" => ta propre image. Sans @napi-rs/canvas, la bannière
-// est remplacée par un petit bloc de texte (champ "banniere").
-//
-// Le bot doit voir le salon et avoir : Envoyer des messages, Voir les anciens messages, Joindre des fichiers
-// et « Mentionner @everyone » si "mention" n'est pas false. Node 18+ (fetch intégré).
-// Format de update.json : identique à celui du bot (titre, article, intro, banniere, modifications, pied, support/boutons, note, couleur, mention, vert, image).
-// ─────────────────────────────────────────────────────────────────────────
-
+// Annonce automatique des mises à jour du bot : lit update.json (racine) au démarrage et la poste
+// dans le salon `channelId`. Une annonce déjà postée n'est jamais renvoyée. N'arrête jamais le bot.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(__dirname, '..', '..');
 const FILE = path.join(ROOT, 'update.json');
 const API = 'https://discord.com/api/v10';
 const MAX_CHARS = 3500;        // Discord : 4000 caractères de texte max par message (Components V2)
 const HISTORY_PAGE = 100, HISTORY_PAGES = 5;
 const V2 = 1 << 15;            // flag IsComponentsV2
-const args = new Set(process.argv.slice(2));
-const DRY = args.has('--dry-run'), FORCE = args.has('--force');
-const TOKEN = String(process.env.DISCORD_BOT_TOKEN || '').trim();
+let TOKEN = '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ── Mise en forme (copie du comportement du bot) ──────────────────────────
@@ -124,7 +95,7 @@ function resolveBanner(data, version) {
     return null;
   }
   try {
-    const { generateUpdateBanner } = require('./update-banner');
+    const { generateUpdateBanner } = require('../core/updateBanner');
     const png = generateUpdateBanner({ ...data, version });
     return { url: 'attachment://update-banner.png', file: { name: 'update-banner.png', mime: 'image/png', data: png } };
   } catch (e) {
@@ -190,7 +161,7 @@ function buildMessages(data, hash, banner) {
 // ── Discord (REST) ────────────────────────────────────────────────────────
 async function discord(method, route, body, file) {
   for (let i = 0; i < 3; i++) {
-    const headers = { Authorization: 'Bot ' + TOKEN, 'User-Agent': 'CoreLab-Site-Updates (https://corelab-4cn.pages.dev, 1.0)' };
+    const headers = { Authorization: 'Bot ' + TOKEN, 'User-Agent': 'CoreLab-Bot-Updates (https://corelab-4cn.pages.dev, 1.0)' };
     let payload;
     if (file) {                                   // envoi avec pièce jointe : multipart (payload_json + files[0])
       const form = new FormData();
@@ -225,41 +196,42 @@ async function alreadyPosted(channelId, hash) {
   return false;
 }
 
-(async () => {
-  let data;
-  try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); }
-  catch (e) { console.error('[Update] update.json illisible :', e.message); process.exit(1); }
-
-  const version = data.version !== undefined ? String(data.version).trim() : '';
-  const channelId = String(data.channelId || process.env.UPDATE_CHANNEL_ID || '').trim();
-  if (!version) { console.error('[Update] update.json : champ "version" manquant.'); process.exit(1); }
-  if (!/^\d{15,22}$/.test(channelId)) { console.error('[Update] update.json : "channelId" manquant ou invalide.'); process.exit(1); }
-
+/** Poste une annonce (contenu au format update.json). Retourne null si envoyée, sinon un code d'erreur. */
+async function annoncer(client, data) {
+  TOKEN = client.token;
+  const version = data?.version !== undefined ? String(data.version).trim() : '';
+  const channelId = String(data?.channelId || process.env.UPDATE_CHANNEL_ID || '').trim();
+  if (!version) return 'version';
+  if (!/^\d{15,22}$/.test(channelId)) return 'salon';
   const hash = hashOf(data);
-  const banner = resolveBanner(data, version);
-  const messages = buildMessages({ ...data, version }, hash, banner);
-
-  if (DRY) {
-    console.log(JSON.stringify(messages.map(m => m.payload), null, 2));
-    const f = messages.find(m => m.file)?.file;
-    if (f) {
-      const p = path.join(os.tmpdir(), `corelab-site-${f.name}`);
-      fs.writeFileSync(p, f.data);
-      console.log(`\n[Update] Aperçu de la bannière : ${p}`);
-    }
-    console.log(`[Update] (dry-run) ${messages.length} message(s), empreinte ${hash}. Rien n'a été envoyé.`);
-    return;
-  }
-  if (!TOKEN) { console.error('[Update] Variable DISCORD_BOT_TOKEN absente.'); process.exit(1); }
-
-  if (!FORCE) {
-    const posted = await alreadyPosted(channelId, hash);
-    if (posted === null) process.exit(1);
-    if (posted) { console.log(`[Update] Version ${version} déjà annoncée (empreinte ${hash}) : rien à faire.`); return; }
-  }
-  for (const { payload, file } of messages) {
+  const posted = await alreadyPosted(channelId, hash);
+  if (posted === null) return 'acces';
+  if (posted) return 'deja';
+  for (const { payload, file } of buildMessages({ ...data, version }, hash, resolveBanner(data, version))) {
     const r = await discord('POST', `/channels/${channelId}/messages`, payload, file);
-    if (!r.ok) { console.error(`[Update] Envoi impossible (HTTP ${r.status}) :`, typeof r.data === 'string' ? r.data : JSON.stringify(r.data)); process.exit(1); }
+    if (!r.ok) {
+      console.error(`[Update] Envoi impossible (HTTP ${r.status}) :`, typeof r.data === 'string' ? r.data : JSON.stringify(r.data));
+      return 'envoi';
+    }
   }
   console.log(`[Update] Annonce de la version ${version} envoyée dans le salon ${channelId}.`);
-})().catch(e => { console.error('[Update] Erreur :', e.message); process.exit(1); });
+  return null;
+}
+
+/** Au démarrage du bot : annonce le update.json de la racine. */
+async function notifyUpdate(client) {
+  let data;
+  try {
+    const brut = fs.readFileSync(FILE, 'utf8').trim();
+    if (!brut) return; // fichier vide : rien à annoncer
+    data = JSON.parse(brut);
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.error('[Update] update.json illisible :', e.message);
+    return;
+  }
+  const code = await annoncer(client, data);
+  if (code === 'deja') console.log('[Update] Annonce déjà envoyée : rien à faire.');
+  else if (code) console.error(`[Update] update.json non annoncé (${code}).`);
+}
+
+module.exports = { notifyUpdate, annoncer };

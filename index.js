@@ -522,7 +522,7 @@ let statusIndex = 0;
 function getStatuses(client) {
   const totalMembers = client.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
   return [{
-    name: '!help | v5.6.0',
+    name: '!help | v5.5.52',
     type: 0
   }];
 }
@@ -589,7 +589,7 @@ client.once('clientReady', async () => {
   synchroniserPseudosAuDemarrage(client);
   synchroniserRoleAuDemarrage(client);
   rehydrateIaSessions(client);
-  try { require('./src/core/changelog').sync(); } catch (e) { console.error('❌ Changelog:', e.message); }
+  require('./src/handlers/updateNotifier').notifyUpdate(client).catch(e => console.error('❌ Annonce de mise à jour:', e.message));
   console.log('══════════════════════════════════════════════');
 });
 client.on('interactionCreate', async interaction => {
