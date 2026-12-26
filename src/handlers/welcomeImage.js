@@ -156,7 +156,9 @@ function buildWelcomeContainer(member, { includeImage = true, cardBuffer = null 
 
     // Carte générée par le bot : affichée sous la bannière personnalisée (si elle existe) ou seule sinon
     if (cardBuffer) {
-        const fileName = `welcome_${Date.now().toString(36)}.png`;
+        // l'extension .gif est indispensable pour que Discord anime l'image
+        const ext = cardBuffer.subarray(0, 3).toString() === 'GIF' ? 'gif' : 'png';
+        const fileName = `welcome_${Date.now().toString(36)}.${ext}`;
         attachments.push(new AttachmentBuilder(cardBuffer, { name: fileName }));
         container.addSeparatorComponents(separator());
         container.addMediaGalleryComponents(

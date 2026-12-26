@@ -114,7 +114,9 @@ function buildGoodbyeContainer(member, { includeImage = true, cardBuffer = null 
 
     // Grande image en bas : image personnalisée du serveur, sinon carte générée par le bot
     if (!found && cardBuffer) {
-        const fileName = `goodbye_${Date.now().toString(36)}.png`;
+        // l'extension .gif est indispensable pour que Discord anime l'image
+        const ext = cardBuffer.subarray(0, 3).toString() === 'GIF' ? 'gif' : 'png';
+        const fileName = `goodbye_${Date.now().toString(36)}.${ext}`;
         attachment = new AttachmentBuilder(cardBuffer, { name: fileName });
         container.addSeparatorComponents(separator());
         container.addMediaGalleryComponents(
