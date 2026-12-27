@@ -1009,18 +1009,14 @@ client.on('interactionCreate', async interaction => {
         flags: MessageFlags.Ephemeral
       });
     }
-    if (entry.participants.includes(interaction.user.id)) {
-      entry.participants = entry.participants.filter(id => id !== interaction.user.id);
-      setGuildBucket(interaction.guild.id, 'giveaways', bucket);
-      return interaction.reply({
-        content: '➖ Tu ne participes plus.',
-        flags: MessageFlags.Ephemeral
-      });
-    }
-    entry.participants.push(interaction.user.id);
+    const retrait = entry.participants.includes(interaction.user.id);
+    if (retrait) entry.participants = entry.participants.filter(id => id !== interaction.user.id);
+    else entry.participants.push(interaction.user.id);
     setGuildBucket(interaction.guild.id, 'giveaways', bucket);
-    return interaction.reply({
-      content: '✅ Tu participes au giveaway !',
+    // La carte est mise à jour pour afficher le nombre de participants
+    await interaction.update(require('./src/commands/general').editionConcours(entry));
+    return interaction.followUp({
+      content: retrait ? '➖ Tu ne participes plus.' : '✅ Tu participes au giveaway !',
       flags: MessageFlags.Ephemeral
     });
   }

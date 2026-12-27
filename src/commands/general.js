@@ -16,6 +16,7 @@ const {
   TextInputStyle,
   ContainerBuilder,
   TextDisplayBuilder,
+  SeparatorBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder
 } = require('discord.js');
@@ -75,8 +76,6 @@ const {
 } = require('../handlers/xpLeaderboardImage');
 const flamme = require('../core/flamme');
 const {
-  generateGiveawayImage,
-  generateGiveawayResultImage,
   generateGiveawayConfigImage
 } = require('../handlers/giveawayImage');
 function makeCommand(name, description, builder, execute, perms = null) {
@@ -1261,7 +1260,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
         roleName,
         winMessage: state.winMessage
       });
-      const container = new ContainerBuilder().setAccentColor(0xE8510D);
+      const container = new ContainerBuilder();
       container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://concours-config.png')));
       container.addTextDisplayComponents(new TextDisplayBuilder().setContent('-# Clique sur un bouton pour définir chaque information, puis confirme.'));
       container.addActionRowComponents(...buildRows());
@@ -1791,37 +1790,29 @@ const prefixCommands = {
     }
   }
 };
+// Carte d'un concours : Components V2 sans barre de couleur (sert à la publication, aux participations et à la fin)
+function concoursPayload(entry, gagnants = null) {
+  const fin = gagnants !== null;
+  const unix = Math.floor((fin ? Math.min(Date.now(), entry.endsAt) : entry.endsAt) / 1000);
+  const lignes = [
+    `🕒 | **${fin ? 'Terminé' : 'Fin'} :** <t:${unix}:R> (<t:${unix}:f>)`,
+    `🏆 | **Gagnants :** ${fin ? gagnants.map(id => `<@${id}>`).join(' ') || 'aucun participant' : entry.winnersCount}`,
+    `👥 | **Participants :** ${entry.participants.length}`,
+    `💼 | **Organisé par :** <@${entry.hostId}>`
+  ];
+  if (entry.roleId) lignes.push(`🔒 | **Rôle requis :** <@&${entry.roleId}>`);
+  const container = new ContainerBuilder()
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## 🎁 | ${entry.prize}`))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(lignes.map(l => `> ${l}`).join('\n')))
+    .addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`concours_join_${entry.id}`).setLabel('Participer').setEmoji('🎉').setStyle(ButtonStyle.Success).setDisabled(fin)));
+  return { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
+}
+// Pour modifier un message déjà publié (les anciens concours en image sont convertis)
+const editionConcours = (entry, gagnants) => ({ ...concoursPayload(entry, gagnants), content: null, embeds: [], attachments: [] });
 async function creerConcours(client, guild, channel, host, state) {
   const endsAt = Date.now() + state.durationMs;
-  const roleName = state.roleId ? (guild.roles.cache.get(state.roleId)?.name || null) : null;
-  const giveawayEmbed = new EmbedBuilder().setTitle('🎉 CONCOURS 🎉').setDescription(`**Lot :** ${state.prize}\n**Gagnants :** ${state.winnersCount}\n**Fin :** <t:${Math.floor(endsAt / 1000)}:R>\n` + (state.roleId ? `**Rôle requis :** <@&${state.roleId}>\n` : '') + `\nClique sur 🎉 pour participer !`).setColor(0xE8510D).setFooter({
-    text: `Organisé par ${host.tag || host.username || 'CoreLab'}`
-  }).setTimestamp();
-  const giveawayFiles = [];
-  const botMember = guild.members.me;
-  const canAttach = botMember && channel.permissionsFor(botMember)?.has(PermissionFlagsBits.AttachFiles);
-  if (canAttach) {
-    try {
-      const cardBuffer = await generateGiveawayImage({
-        guildId: guild.id,
-        prize: state.prize,
-        winnersCount: state.winnersCount,
-        endsAt,
-        roleName,
-        hostName: host.globalName || host.global_name || host.username
-      });
-      giveawayFiles.push(new AttachmentBuilder(cardBuffer, { name: 'concours.png' }));
-      giveawayEmbed.setImage('attachment://concours.png');
-    } catch (e) {
-      console.error('[Concours] Erreur image :', e.message);
-      giveawayEmbed.setDescription(`**Lot :** ${state.prize}\n**Gagnants :** ${state.winnersCount}\n**Fin :** <t:${Math.floor(endsAt / 1000)}:R>\n` + (state.roleId ? `**Rôle requis :** <@&${state.roleId}>\n` : '') + `\nClique sur 🎉 pour participer !`);
-    }
-  }
   const giveawayId = `${Date.now()}`;
-  const joinRow = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`concours_join_${giveawayId}`).setLabel('Participer').setEmoji('🎉').setStyle(ButtonStyle.Primary));
-  const giveawayMessage = await channel.send(giveawayFiles.length
-    ? { files: giveawayFiles, components: [joinRow] }
-    : toCV2Payload({ embeds: [giveawayEmbed], components: [joinRow] }));
   const entry = {
     id: giveawayId,
     prize: state.prize,
@@ -1829,12 +1820,13 @@ async function creerConcours(client, guild, channel, host, state) {
     roleId: state.roleId || null,
     winMessage: state.winMessage || null,
     channelId: channel.id,
-    messageId: giveawayMessage.id,
+    messageId: null,
     hostId: host.id,
     participants: [],
     endsAt,
     active: true
   };
+  entry.messageId = (await channel.send(concoursPayload(entry))).id;
   const bucket = getGuildBucket(guild.id, 'giveaways', []);
   bucket.push(entry);
   setGuildBucket(guild.id, 'giveaways', bucket);
@@ -1874,37 +1866,7 @@ async function terminerConcours(client, guildId, giveawayId) {
   const nb = Math.min(entry.winnersCount, pool.length);
   for (let i = 0; i < nb; i++) gagnants.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
   const texte = gagnants.length ? gagnants.map(id => `<@${id}>`).join(', ') : 'Aucun participant valide 😢';
-  if (message) {
-    const endEmbed = new EmbedBuilder().setTitle('🎉 GIVEAWAY TERMINÉ 🎉').setDescription(`**Lot :** ${entry.prize}\n**Gagnant(s) :** ${texte}`).setColor(0xE8510D).setTimestamp();
-    const endFiles = [];
-    try {
-      const users = await Promise.all(gagnants.map(id => client.users.fetch(id).catch(() => null)));
-      const cardBuffer = await generateGiveawayResultImage({
-        guildId,
-        prize: entry.prize,
-        participantsCount: (entry.participants || []).length,
-        winners: gagnants.map((id, i) => ({
-          name: users[i]?.globalName || users[i]?.username || 'Membre inconnu',
-          avatarURL: users[i]?.displayAvatarURL({ extension: 'png', size: 128 }) || null
-        }))
-      });
-      endFiles.push(new AttachmentBuilder(cardBuffer, { name: 'concours-fin.png' }));
-      endEmbed.setImage('attachment://concours-fin.png');
-    } catch (e) {
-      console.error('[Concours] Erreur image de fin :', e.message);
-    }
-    const endPayloadV2 = toCV2Payload({
-      embeds: [endEmbed],
-      files: endFiles,
-      attachments: [],
-      components: []
-    });
-    // Carte seule (sans embed) ; anciens giveaways (message en Components V2) : repli sur l'ancien format
-    const endPayload = endFiles.length
-      ? { content: null, embeds: [], files: endFiles, attachments: [], components: [] }
-      : endPayloadV2;
-    await message.edit(endPayload).catch(() => message.edit(endPayloadV2).catch(() => { }));
-  }
+  if (message) await message.edit(editionConcours(entry, gagnants)).catch(e => console.error('[Concours] carte de fin :', e.message));
   if (gagnants.length && channel?.send) {
     await channel.send({
       content: `🎉 Félicitations ${texte} ! Vous remportez **${entry.prize}** !${entry.winMessage ? `\n${entry.winMessage}` : ''}`,
@@ -1926,6 +1888,7 @@ module.exports = {
   getGuildBucket,
   setGuildBucket,
   creerConcours,
+  editionConcours,
   selectionnerNouveauGagnant,
   reprendreConcours,
   terminerConcours,
