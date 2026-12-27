@@ -82,8 +82,10 @@ const MIMES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'
  */
 function resolveBanner(data, version) {
   if (data.image === false) return null;
-  if (data.image) {
-    const img = String(data.image);
+  // Bannière par défaut : assets/update_banner.png.
+  const perso = data.image || (fs.existsSync(path.join(ROOT, 'assets', 'update_banner.png')) ? 'assets/update_banner.png' : '');
+  if (perso) {
+    const img = String(perso);
     if (/^https?:\/\//i.test(img)) return { url: img };
     const abs = path.resolve(ROOT, img);
     if (abs.startsWith(ROOT + path.sep) && fs.existsSync(abs)) {
