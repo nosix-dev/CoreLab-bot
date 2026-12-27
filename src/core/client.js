@@ -1,4 +1,4 @@
-const {
+const { Options,
     Client,
     GatewayIntentBits,
     Partials,
@@ -34,6 +34,9 @@ function createClient() {
             Partials.GuildMember,
             Partials.User,
         ],
+        // Mémoire : cache des messages limité (50 par salon, 1 h maximum)
+        makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, MessageManager: 50 }),
+        sweepers: { ...Options.DefaultSweeperSettings, messages: { interval: 600, lifetime: 3600 } },
         rest: {
             timeout: 30000, // 30s au lieu des 15s par défaut, pour absorber les pics réseau côté hébergeur
             retries: 3,

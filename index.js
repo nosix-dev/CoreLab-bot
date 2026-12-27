@@ -1029,7 +1029,6 @@ client.on('messageReactionRemove', (reaction, user) => {
   if (user.bot) return;
 });
 client.on('messageCreate', async message => {
-  console.log(`[MSG REÇU] "${message.content}" de ${message.author.tag}`);
   if (message.author.bot) return;
   if (!message.guild) {
     // Commandes préfixées en MP (ex. !deletedm, !dm, !broadcast)

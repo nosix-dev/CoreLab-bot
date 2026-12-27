@@ -6,7 +6,7 @@ const { construire } = require('./backupBundle');
 const { stockage, persister } = require('./data');
 
 const CHANNEL_ID = process.env.BACKUP_CHANNEL_ID;
-const INTERVALLE_MIN = Math.max(1, parseInt(process.env.BACKUP_INTERVAL_MIN, 10) || 10);
+const INTERVALLE_MIN = Math.max(1, parseInt(process.env.BACKUP_INTERVAL_MIN, 10) || 60);
 const GARDER = 5; // nombre de sauvegardes conservées par type
 const NOM_RE = /^corelab-backup-(data|images)-(\d+)-(\d+)of(\d+)\.json\.gz$/;
 
@@ -14,6 +14,22 @@ const dernierHash = { data: null, images: null };
 const PURGE_MIN_INTERVALLE_MS = 60 * 60 * 1000; // le nettoyage (lecture de 100 messages + suppressions) au plus 1 fois par heure
 let dernierePurge = 0;
 let enCours = null;
+let hashesLus = false;
+
+// Relit dans le salon l'empreinte des dernières sauvegardes : après un redémarrage,
+// on ne renvoie pas un paquet identique (économie de bande passante).
+async function lireHashes(client) {
+    if (hashesLus) return;
+    const channel = client.channels.cache.get(CHANNEL_ID) || await client.channels.fetch(CHANNEL_ID);
+    const messages = await channel.messages.fetch({ limit: 100 });
+    const recents = [...messages.values()].sort((a, b) => b.createdTimestamp - a.createdTimestamp);
+    for (const m of recents) {
+        if (m.author.id !== client.user.id) continue;
+        const r = /\*\*(data|images)\*\*.*#([0-9a-f]{40})/.exec(m.content || '');
+        if (r && !dernierHash[r[1]]) dernierHash[r[1]] = r[2];
+    }
+    hashesLus = true;
+}
 
 async function envoyer(client, kind, force = false) {
     const { hash, parties } = construire(kind);
@@ -23,7 +39,7 @@ async function envoyer(client, kind, force = false) {
     for (let i = 0; i < parties.length; i++) {
         const buffer = zlib.gzipSync(Buffer.from(JSON.stringify({ v: 1, kind, at: new Date(ts).toISOString(), files: parties[i].files })));
         const name = `corelab-backup-${kind}-${ts}-${i + 1}of${parties.length}.json.gz`;
-        await channel.send({ content: `💾 Sauvegarde **${kind}** — ${Object.keys(parties[i].files).length} fichier(s) — ${(buffer.length / 1024).toFixed(0)} Ko`, files: [{ attachment: buffer, name }] });
+        await channel.send({ content: `💾 Sauvegarde **${kind}** — ${Object.keys(parties[i].files).length} fichier(s) — ${(buffer.length / 1024).toFixed(0)} Ko · #${hash}`, files: [{ attachment: buffer, name }] });
     }
     dernierHash[kind] = hash;
     if (Date.now() - dernierePurge > PURGE_MIN_INTERVALLE_MS) {
@@ -58,6 +74,7 @@ async function sauvegarderTout(client, force = false) {
     if (enCours) return enCours;
     enCours = (async () => {
         try {
+            await lireHashes(client).catch(e => console.warn('[Backup] empreintes illisibles :', e.message));
             const d = await envoyer(client, 'data', force);
             const im = await envoyer(client, 'images', force);
             if (d || im) console.log(`[Backup] sauvegarde envoyée (${[d && 'données', im && 'images'].filter(Boolean).join(' + ')})`);
