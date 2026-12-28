@@ -18,6 +18,7 @@ const XP_PAR_VOTE = 350;
 const XP_BONUS_PAR_JOUR_DE_SERIE = 25;          // « plus d'XP chaque jour »
 const XP_BONUS_SERIE_MAX = 10;                  // plafond : 10 jours de bonus
 const VOTES_BADGE = 5;                          // badge Supporter
+const ROLE_MENTION = '1513705035974836265';     // rôle mentionné à chaque vote
 
 const donnees = chargerDonnees(FICHIER, { users: {} });
 if (!donnees.users) donnees.users = {};
@@ -102,21 +103,25 @@ async function annoncerVote(userId, u, test = false) {
         const prochain = maintenant + COOLDOWN_VOTE_MS / 1000;
         const nom = clientRef.user.username;
         const votant = userId ? `<@${userId}>` : 'Quelqu\'un';
-        const total = u?.totalVotes || 0;
+        const total = u?.totalVotes || (test ? 1 : 0);
         const blocs = [
             { type: 10, content: `## Vote - ${nom}${test ? ' (test)' : ''}` },
+            { type: 14 },
             { type: 10, content: `${votant} a voté pour **${nom}**` },
             { type: 14 },
             { type: 10, content: `**A voté le :** <t:${maintenant}:F>\n**Prochain vote possible :** <t:${prochain}:R>` },
+            { type: 14 },
         ];
         if (total) {
-            blocs.push({ type: 10, content: `-# C'est son ${total}${total === 1 ? 'er' : 'ème'} vote • série : ${u.streak} jour(s)` });
+            blocs.push({ type: 10, content: `-# C'est son **${total}${total === 1 ? 'er' : 'ème'}** vote` });
         }
-        blocs.push({ type: 1, components: [{ type: 2, style: 5, label: `Voter pour ${nom}`, emoji: { name: '🗳️' }, url: lienVote() }] });
+        blocs.push({ type: 1, components: [{ type: 2, style: 5, label: `Voter pour ${nom}`, emoji: { id: '1587234696952287385', name: 'LOGO' }, url: lienVote() }] });
         await salon.send({
             flags: 32768, // IsComponentsV2
-            components: [{ type: 17, components: blocs }],
-            allowedMentions: { parse: [] },
+            // La mention est un texte normal, au-dessus du cadre.
+            components: [{ type: 10, content: `<@&${ROLE_MENTION}>` }, { type: 17, components: blocs }],
+            // Le rôle n'est notifié que pour un vrai vote, pas pour un test.
+            allowedMentions: { parse: [], roles: test ? [] : [ROLE_MENTION] },
         });
     } catch (e) {
         console.error('[TopGG] Annonce impossible :', e.message);
