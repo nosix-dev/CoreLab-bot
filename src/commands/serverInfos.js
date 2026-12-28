@@ -7,7 +7,7 @@ const {
 } = require('discord.js');
 const { containerAccent } = require('../core/cardTheme');
 
-// /serveur-infos (rangée sous /stats serveur par mergeCommands) : carte d'identité du serveur.
+// /infos-serveur : carte d'identité du serveur.
 
 const V2 = MessageFlags.IsComponentsV2;
 const nombre = n => Number(n || 0).toLocaleString('fr-FR');
@@ -15,7 +15,7 @@ const texte = t => new TextDisplayBuilder().setContent(t);
 const sep = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 
 const data = new SlashCommandBuilder()
-  .setName('serveur-infos')
+  .setName('infos-serveur')
   .setDescription('🏠 Afficher les informations du serveur')
   .setDMPermission(false);
 

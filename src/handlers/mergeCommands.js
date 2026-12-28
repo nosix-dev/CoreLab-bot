@@ -135,10 +135,9 @@ const MERGES = [
   },
   {
     name: 'stats',
-    description: '📈 Statistiques du bot et du serveur',
+    description: '📈 Statistiques du bot',
     subs: [
-      { from: 'bot-infos', as: 'bot', en: 'bot' },
-      { from: 'serveur-infos', as: 'serveur', en: 'server' }
+      { from: 'bot-infos', as: 'bot', en: 'bot' }
     ]
   },
   {
