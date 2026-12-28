@@ -1,9 +1,10 @@
 // ─────────────────────────────────────────────────────────────────────────
-// topggVotes.js — suivi des votes top.gg (webhook), série, récompenses, badge, rappel.
+// topggVotes.js — suivi des votes top.gg (webhook), série, récompenses, badge, rappel, annonce.
 //
-// • top.gg appelle POST /topgg (voir index.js) avec l'en-tête Authorization = TOPGG_WEBHOOK_AUTH.
+// • top.gg appelle POST /topgg (voir index.js). Secret du webhook = TOPGG_WEBHOOK_AUTH.
 // • Chaque vote : +1 vote (+2 le weekend), série mise à jour,
 //   et 1 récompense XP « à récupérer » avec le bouton Récupérer de /vote-bot.
+// • Chaque vote est annoncé dans le salon TOPGG_VOTE_CHANNEL_ID (.env).
 // • Les données sont dans topgg_votes.json (racine) : couvert par la sauvegarde Discord automatique.
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -84,6 +85,42 @@ function enregistrerVote(userId, isWeekend = false, now = Date.now()) {
         require('./supporter').onPalier(clientRef, String(userId), palierApres).catch(() => {});
     }
     return u;
+}
+
+// ── Annonce du vote dans un salon (Components V2, sans barre de couleur) ──
+function lienVote() {
+    return `https://top.gg/bot/${clientRef?.user?.id || process.env.CLIENT_ID || ''}/vote`;
+}
+
+async function annoncerVote(userId, u, test = false) {
+    const salonId = process.env.TOPGG_VOTE_CHANNEL_ID;
+    if (!salonId) return console.error('[TopGG] TOPGG_VOTE_CHANNEL_ID absent : pas d\'annonce.');
+    if (!clientRef) return console.error('[TopGG] Client non prêt (demarrer non appelé) : pas d\'annonce.');
+    try {
+        const salon = await clientRef.channels.fetch(salonId);
+        const maintenant = Math.floor(Date.now() / 1000);
+        const prochain = maintenant + COOLDOWN_VOTE_MS / 1000;
+        const nom = clientRef.user.username;
+        const votant = userId ? `<@${userId}>` : 'Quelqu\'un';
+        const total = u?.totalVotes || 0;
+        const blocs = [
+            { type: 10, content: `## Vote - ${nom}${test ? ' (test)' : ''}` },
+            { type: 10, content: `${votant} a voté pour **${nom}**` },
+            { type: 14 },
+            { type: 10, content: `**A voté le :** <t:${maintenant}:F>\n**Prochain vote possible :** <t:${prochain}:R>` },
+        ];
+        if (total) {
+            blocs.push({ type: 10, content: `-# C'est son ${total}${total === 1 ? 'er' : 'ème'} vote • série : ${u.streak} jour(s)` });
+        }
+        blocs.push({ type: 1, components: [{ type: 2, style: 5, label: `Voter pour ${nom}`, emoji: { name: '🗳️' }, url: lienVote() }] });
+        await salon.send({
+            flags: 32768, // IsComponentsV2
+            components: [{ type: 17, components: blocs }],
+            allowedMentions: { parse: [] },
+        });
+    } catch (e) {
+        console.error('[TopGG] Annonce impossible :', e.message);
+    }
 }
 
 // Récompense en attente → montant d'XP à créditer (sans rien modifier).
@@ -170,19 +207,17 @@ function handleWebhook(req, res) {
         // Ancien format : { type, user, isWeekend } — nouveau format : { type, data: { user: { platform_id }, weight } }
         const userId = String(p?.user || p?.data?.user?.platform_id || p?.data?.user?.id || '');
         const type = String(p?.type || '');
-        if (type === 'webhook.test' && !/^\d{5,25}$/.test(userId)) {
+        const idValide = /^\d{5,25}$/.test(userId);
+        if (type === 'test' || type === 'webhook.test') {
             console.log('[TopGG] Test reçu : webhook OK.');
-            res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('OK');
-        }
-        if (!/^\d{5,25}$/.test(userId)) {
+            annoncerVote(idValide ? userId : null, idValide ? lire(userId) : null, true);
+        } else if (!idValide) {
             console.error('[TopGG] Utilisateur introuvable dans le payload.');
             res.writeHead(400); return res.end();
-        }
-        if (type === 'test' || type === 'webhook.test') {
-            console.log(`[TopGG] Test reçu (utilisateur ${userId}) : webhook OK.`);
         } else if (type === 'upvote' || type === 'vote.create') {
             const u = enregistrerVote(userId, !!(p.isWeekend ?? p.data?.weight === 2));
             console.log(`[TopGG] Vote de ${userId} (total ${u.totalVotes}, série ${u.streak}).`);
+            annoncerVote(userId, u);
         } else {
             console.log(`[TopGG] Type ignoré : ${type}`);
         }
@@ -194,7 +229,6 @@ function handleWebhook(req, res) {
 // ── Rappels (MP quand le vote est de nouveau possible) ────────────────────
 function demarrer(client) {
     clientRef = client;
-    const LIEN = `https://top.gg/bot/${client.user?.id || process.env.CLIENT_ID || ''}/vote`;
     setInterval(async () => {
         if (!client.isReady()) return;
         const maintenant = Date.now();
@@ -211,7 +245,7 @@ function demarrer(client) {
                         (serieActive(u, maintenant) ? `\n🔥 Série en cours : **${u.streak}** jour(s) — revote avant la fin des 36 h pour la garder.` : ''),
                     components: [{
                         type: 1,
-                        components: [{ type: 2, style: 5, label: 'Voter', emoji: { name: '🗳️' }, url: LIEN }],
+                        components: [{ type: 2, style: 5, label: 'Voter', emoji: { name: '🗳️' }, url: lienVote() }],
                     }],
                 });
             } catch { /* MP fermés : on ne réessaie pas */ }
@@ -223,6 +257,6 @@ function demarrer(client) {
 
 module.exports = {
     utilisateur, lire, topVoteurs, enregistrerVote, xpAPayer, marquerRecupere, basculerRappel, peutRevoterA,
-    estWeekend, serieActive, bonusSerie, handleWebhook, demarrer,
+    estWeekend, serieActive, bonusSerie, handleWebhook, demarrer, annoncerVote,
     XP_PAR_VOTE, VOTES_BADGE, COOLDOWN_VOTE_MS, GRACE_SERIE_MS,
 };
