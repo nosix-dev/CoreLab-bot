@@ -58,11 +58,7 @@ function registerPartnershipAutoHandler(client) {
       const classement = total;
 
       // 3) Annonce
-      const embed = new EmbedBuilder().setColor(0x57F287).setTitle(conf.titre || '✅ Nouveaux Partenariat').setAuthor({
-        name: message.author.tag,
-        iconURL: message.author.displayAvatarURL?.() || null,
-        url: match[0]
-      }).setThumbnail(message.author.displayAvatarURL?.() || null).setDescription(`${conf.description ? `${conf.description}\n\n` : ''}` + `Merci pour votre partenariat !` + (match[0] ? `\n\n🔗 ${match[0]}` : '')).addFields({
+      const embed = new EmbedBuilder().setColor(0x57F287).setTitle(conf.titre || '✅ Nouveaux Partenariat').setThumbnail(message.author.displayAvatarURL?.() || null).setDescription(`${conf.description ? `${conf.description}\n\n` : ''}` + `Merci pour votre partenariat !` + (match[0] ? `\n\n🔗 ${match[0]}` : '')).addFields({
         name: '📋 Total',
         value: `${total} partenariat${total > 1 ? 's' : ''}`,
         inline: true
