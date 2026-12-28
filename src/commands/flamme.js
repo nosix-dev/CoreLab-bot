@@ -91,7 +91,7 @@ const PANNEAU = [
 
 // Toutes les réponses de /flamme : texte, carte et boutons dans un même bloc (Components V2)
 function v2(userId, message, { rangees = [], secret = false, mentions = { parse: [] } } = {}) {
-    const conteneur = new ContainerBuilder().setAccentColor(0xe8510d);
+    const conteneur = new ContainerBuilder().setAccentColor(0x393A41);
     if (message) conteneur.addTextDisplayComponents(new TextDisplayBuilder().setContent(message));
     const f = userId && F.get(userId);
     if (f) {

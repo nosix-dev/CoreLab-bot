@@ -7,7 +7,7 @@ const {
 const builder = require('../core/serverBuilder');
 const ia = require('../core/serverBuilderAI');
 
-const COULEUR = 0xE8510D;
+const COULEUR = 0x393A41;
 const texte = t => new TextDisplayBuilder().setContent(t.slice(0, 3900));
 
 function ecran(guild, choix) {

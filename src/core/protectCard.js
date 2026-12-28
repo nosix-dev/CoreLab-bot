@@ -500,7 +500,7 @@ function nameOf(guild, kind, id) {
 // ── Panneau /protect-settings, style « Configuration » (onglets + lignes + bouton) ──
 // Components V2 : en-tête avec bouton Changelog, onglets de catégories, une ligne par module
 // (nom + état à gauche, bouton Activer/Désactiver ou Modifier à droite), pagination, boutons globaux.
-const PANEL_ACCENT = 0xE8510D;
+const PANEL_ACCENT = 0x393A41;
 const CHANGELOG_URL = 'https://corelab-4cn.pages.dev/docs#p-changelog';
 const PAGE_SIZE = 5; // limite Discord : 40 composants par message
 

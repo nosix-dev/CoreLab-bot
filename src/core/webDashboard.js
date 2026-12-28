@@ -691,7 +691,7 @@ const MODULES = [
       N('infraction_default_duration_minutes', 'Durée par défaut (minutes)', 1440, 1, 40320, { hint: 'Utilisée uniquement si l’action par défaut est « Timeout ».' }),
       T('infraction_default_reason', 'Raison par défaut', 500, { emptyDelete: true, hint: 'Vide = aucune raison pré-remplie.' }),
       S('honeypot_lang', 'Langue du message du salon piège', 'fr', O(['fr', 'Français'], ['en', 'English']), { section: 'HoneyPot' }),
-      { key: 'honeypot_color', label: 'Couleur du composant V2', type: 'color', def: '#e8510d', premium: true, section: 'Apparence du message', hint: 'Couleur de la bordure du message. Enregistre, puis clique sur « Régénérer le message » pour l’appliquer.' }
+      { key: 'honeypot_color', label: 'Couleur du composant V2', type: 'color', def: '#393a41', premium: true, section: 'Apparence du message', hint: 'Couleur de la bordure du message. Enregistre, puis clique sur « Régénérer le message » pour l’appliquer.' }
     ]
   },
   {
@@ -722,7 +722,7 @@ const MODULES = [
     fields: [
       CH('rules_channel_id', 'Salon du règlement', { hint: 'Normalement défini par /reglement.' }),
       T('rules_title', 'Titre du règlement', 256, { emptyDelete: true, hint: 'Vide = « 📜 Règlement du serveur ».' }),
-      { key: 'rules_color', label: 'Couleur du règlement', type: 'color', def: '#e8510d' },
+      { key: 'rules_color', label: 'Couleur du règlement', type: 'color', def: '#393a41' },
       N('rules_accept_delay', 'Délai avant de pouvoir accepter (secondes)', 0, 0, 3600, { hint: '0 = acceptation immédiate.' })
     ]
   },

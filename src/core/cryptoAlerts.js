@@ -125,7 +125,7 @@ function buildAlertEmbed(alerts, prices) {
   return new EmbedBuilder()
     .setTitle('📈 Cours crypto')
     .setDescription(lines.join('\n\n') || '*Aucune crypto suivie.*')
-    .setColor(0xE8510D)
+    .setColor(0x393A41)
     .setFooter({ text: `Mise à jour toutes les ${label} • Source : CoinGecko` })
     .setTimestamp();
 }

@@ -41,7 +41,7 @@ const TYPES = {
 };
 
 const STAFF_ROLES = [
-  { nom: 'Administration', couleur: '#e8510d', staff: true, perms: [P.ManageGuild, P.ManageChannels, P.ManageMessages, P.KickMembers, P.BanMembers, P.ModerateMembers] },
+  { nom: 'Administration', couleur: '#393a41', staff: true, perms: [P.ManageGuild, P.ManageChannels, P.ManageMessages, P.KickMembers, P.BanMembers, P.ModerateMembers] },
   { nom: 'Modération', couleur: '#2ecc71', staff: true, perms: [P.ManageMessages, P.KickMembers, P.ModerateMembers] },
 ];
 

@@ -23,7 +23,7 @@ const { buildRankingPayload } = require('../core/rankingCard');
 //  • Les clans gagnent des points quand leurs membres gagnent aux mini-jeux.
 // ─────────────────────────────────────────────────────────────────────────
 
-const COULEUR = 0xE8510D;
+const COULEUR = 0x393A41;
 const MAX_AMIS = 50;
 const MAX_MEMBRES_CLAN = 25;
 const COUT_CREATION_CLAN = 500;      // en 💠 (ignoré si l'économie est désactivée)

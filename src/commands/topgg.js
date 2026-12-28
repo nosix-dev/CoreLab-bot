@@ -64,7 +64,7 @@ function buildPanel(client, userId, notice = null) {
     ? top.map((t, i) => `${['🥇', '🥈', '🥉'][i] || `**${i + 1}.**`} <@${t.id}> — **${t.votes}** votes`).join('\n')
     : null;
 
-  const container = new ContainerBuilder().setAccentColor(0xE8510D);
+  const container = new ContainerBuilder().setAccentColor(0x393A41);
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`## 🗳️ Vote pour ${nom}`));
   if (notice) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(String(notice).slice(0, 500)));
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(statut + (u.pending > 0 ? `\n🎁 **${u.pending}** récompense(s) à récupérer : **+${xpAttente} XP**` : '')));

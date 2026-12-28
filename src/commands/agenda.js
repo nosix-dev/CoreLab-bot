@@ -38,7 +38,7 @@ const {
 } = require('../handlers/agendaImage');
 
 const V2 = MessageFlags.IsComponentsV2;
-const ACCENT_COLOR = 0xE8510D;
+const ACCENT_COLOR = 0x393A41;
 const EMOJI_TYPE = { reunion: '🟣', evenement: '🟡' };
 const JOURS_LONGS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 

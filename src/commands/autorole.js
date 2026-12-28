@@ -181,7 +181,7 @@ async function execute(interaction) {
     const embed = new EmbedBuilder()
       .setTitle('🎭 Autorôle à l\'arrivée')
       .setDescription(lignes.join('\n'))
-      .setColor(0xE8510D);
+      .setColor(0x393A41);
     return interaction.reply(toCV2Payload({ embeds: [embed], ephemeral: true }));
   }
 }

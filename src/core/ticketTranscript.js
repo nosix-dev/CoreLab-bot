@@ -353,7 +353,7 @@ async function sendTicketClosedLog({ channel, closer, cfg, reason = null }) {
         console.error(`[Ticket] Salon de logs invalide : ${logChannelId}`);
       } else {
         const embed = new EmbedBuilder()
-          .setColor(0xE8510D)
+          .setColor(0x393A41)
           .setTitle('🔒 Ticket fermé')
           .addFields(
             { name: 'Ticket', value: `#${channel.name}`, inline: true },

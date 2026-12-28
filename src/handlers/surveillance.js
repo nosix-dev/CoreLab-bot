@@ -218,7 +218,7 @@ async function publierConflit(message, M, A, B) {
   const nom = uid => M.find(m => m.uid === uid)?.name || uid;
   const extrait = M.slice(-6).map(m => `**${m.name}** : ${String(m.text).replace(/\s+/g, ' ').slice(0, 110) || '…'}`);
   const id = crypto.randomBytes(5).toString('hex');
-  const embed = new EmbedBuilder().setTitle('⚔️ Conflit possible entre deux membres').setColor(0xE8510D)
+  const embed = new EmbedBuilder().setTitle('⚔️ Conflit possible entre deux membres').setColor(0x393A41)
     .setDescription(`<@${A}> et <@${B}> se répondent sans arrêt dans ${message.channel} et le ton monte.\n[Aller à la conversation](${message.url})`)
     .addFields({ name: 'Derniers échanges', value: extrait.join('\n').slice(0, 1000) })
     .setFooter({ text: 'CoreLab ne sanctionne personne : au staff de choisir la suite.' }).setTimestamp();

@@ -34,7 +34,7 @@ const {
 const store = require('../core/inviteStore');
 const tracker = require('../handlers/inviteTracker');
 
-const COULEUR = 0xE8510D; // accent orange CoreLab
+const COULEUR = 0x393A41; // accent orange CoreLab
 const V2 = MessageFlags.IsComponentsV2;
 const EPHEMERE = MessageFlags.Ephemeral;
 const PAR_PAGE = 10;

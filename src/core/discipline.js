@@ -30,7 +30,7 @@ const kv = require('./db');
 const NOM = 'discipline_state.json';
 const TZ = 'Europe/Paris';
 const MIN = 60 * 1000;
-const COULEUR = 0xE8510D;
+const COULEUR = 0x393A41;
 const P = PermissionFlagsBits;
 
 const LIBELLE = { warn: 'Avertissement', timeout: 'Exclusion temporaire', kick: 'Expulsion', ban: 'Bannissement', quarantine: 'Quarantaine', strip_roles: 'Retrait des rôles' };

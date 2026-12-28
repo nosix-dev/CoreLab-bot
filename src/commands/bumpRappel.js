@@ -139,7 +139,7 @@ async function execute(interaction) {
     const embed = new EmbedBuilder()
       .setTitle('🔔 Rappel de bump')
       .setDescription(lignes.join('\n'))
-      .setColor(0xE8510D);
+      .setColor(0x393A41);
     return interaction.reply(toCV2Payload({ embeds: [embed], ephemeral: true }));
   }
 }

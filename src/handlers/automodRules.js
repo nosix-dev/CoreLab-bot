@@ -39,7 +39,7 @@ async function sendLog(message, cfg, title, rule, reason) {
   if (!id) return;
   const ch = message.guild.channels.cache.get(String(id));
   if (!ch || !ch.send) return;
-  const embed = new EmbedBuilder().setTitle(`🛡️ ${title}`).setColor(0xE8510D).setTimestamp()
+  const embed = new EmbedBuilder().setTitle(`🛡️ ${title}`).setColor(0x393A41).setTimestamp()
     .setDescription(`${message.author} (\`${message.author.id}\`) dans ${message.channel}\n**Règle :** ${rule}\n**Action :** ${reason}`)
     .addFields({ name: 'Message', value: String(message.content || '—').slice(0, 1000) });
   await ch.send({ embeds: [embed] }).catch(() => {});

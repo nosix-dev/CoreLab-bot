@@ -199,7 +199,7 @@ function buildMpBienvenue(member) {
     const cfg = getGuildConfig(member.guild.id);
     const message = applyPlaceholders((cfg.welcome_dm_message || '').trim() || MP_MESSAGE_DEFAUT, member, { mentionAsName: true });
     const embed = new EmbedBuilder()
-        .setColor(0xE8510D)
+        .setColor(0x393A41)
         .setTitle(`Bienvenue sur ${member.guild.name} !`)
         .setDescription(`${message}\n\nEnvie du même bot sur ton propre serveur ? Ajoute **CoreLab** avec le bouton ci-dessous.`)
         .setFooter({ text: 'CoreLab • Bot tout-en-un', iconURL: client.user.displayAvatarURL() })

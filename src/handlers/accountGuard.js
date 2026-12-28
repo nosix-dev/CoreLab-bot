@@ -129,7 +129,7 @@ function peutSupprimer(message) {
 
 async function alerteSalon(message, titre, texte) {
     try {
-        const embed = new EmbedBuilder().setTitle(titre).setDescription(texte).setColor(0xe8510d);
+        const embed = new EmbedBuilder().setTitle(titre).setDescription(texte).setColor(0x393A41);
         let payload = { embeds: [embed], content: `${message.author}`, allowedMentions: { users: [message.author.id] } };
         try {
             const { toCV2Payload } = require('../core/componentsV2');
@@ -173,7 +173,7 @@ async function traiterSecrets(message, cfg) {
         '**Régénère-le tout de suite** (le contenu a pu être vu avant la suppression).');
 
     const embed = new EmbedBuilder()
-        .setTitle('🔐 Fuite de secret bloquée').setColor(0xe8510d)
+        .setTitle('🔐 Fuite de secret bloquée').setColor(0x393A41)
         .addFields(
             { name: 'Membre', value: `${message.author} (${message.author.id})`, inline: true },
             { name: 'Salon', value: `${message.channel}`, inline: true },

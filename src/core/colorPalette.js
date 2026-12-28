@@ -14,7 +14,7 @@ const {
 // ticket (handlers/interactions.js), règlement (core/reglement.js)
 // ────────────────────────────────────────────────
 const PALETTE_COULEURS_APPARENCE = [
-    { emoji: '🟧', label: 'Orange CoreLab (Défaut)', value: 'E8510D' },
+    { emoji: '⬛', label: 'Gris CoreLab (Défaut)', value: '393A41' },
     { emoji: '⬜', label: 'Blanc', value: 'FFFFFF' },
     { emoji: '🔷', label: 'Turquoise', value: '8FC3C8' },
     { emoji: '🟥', label: 'Rouge', value: 'FF0000' },
@@ -46,7 +46,7 @@ function hexToColorInt(hex) {
 // 30 min (voir installColorPickerFallback). Désactivable avec COLOR_PICKER=off.
 // ────────────────────────────────────────────────
 const COLOR_PICKER_TYPE = 28;
-const COULEUR_DEFAUT = 0xE8510D;
+const COULEUR_DEFAUT = 0x393A41;
 const state = { disabledUntil: 0 };
 
 function pickerActif() {
@@ -111,7 +111,7 @@ function buildCouleurLabelComponents(couleurActuelleInt) {
 function buildLegacyCouleurLabels(couleurActuelleInt) {
     const couleurActuelle = couleurActuelleInt !== undefined && couleurActuelleInt !== null
         ? colorToHex(couleurActuelleInt)
-        : 'E8510D';
+        : '393A41';
 
     const couleurSelect = new StringSelectMenuBuilder()
         .setCustomId('couleur')

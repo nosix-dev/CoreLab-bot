@@ -13,7 +13,7 @@ const { chargerDonnees, sauvegarderDonnees } = require('../core/data');
 const { getGuildConfig } = require('../core/config');
 
 const FILE = 'votes_staff.json';
-const COLOR = 0xE8510D;
+const COLOR = 0x393A41;
 const STAFF_PERMISSIONS = [
   PermissionFlagsBits.Administrator,
   PermissionFlagsBits.ManageGuild,

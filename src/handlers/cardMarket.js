@@ -29,7 +29,7 @@ const { getItem, getRarity } = require('../core/collectionItems');
 const { getCardImage } = require('../core/pokemonCards');
 const { toCV2Payload } = require('../core/componentsV2');
 
-const COULEUR = 0xE8510D;
+const COULEUR = 0x393A41;
 const EPH = MessageFlags.Ephemeral;
 const PAS_DE_PING = { parse: [] };
 

@@ -82,7 +82,7 @@ function okEmbed(text) {
 function cardPayload(title, buffer, fileName) {
   const file = new AttachmentBuilder(buffer, { name: fileName });
   const container = new ContainerBuilder()
-    .setAccentColor(0xE8510D)
+    .setAccentColor(0x393A41)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(title))
     .addMediaGalleryComponents(
       new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${fileName}`)),
@@ -260,7 +260,7 @@ async function execute(interaction) {
 
     const embed = new EmbedBuilder()
       .setTitle(`📋 Profil RP de ${target.username}`)
-      .setColor(0xE8510D)
+      .setColor(0x393A41)
       .setThumbnail(target.displayAvatarURL({ extension: 'png', size: 256 }))
       .addFields(
         { name: '👤 Nom complet', value: `${profile.prenom} ${profile.nom.toUpperCase()}`, inline: true },

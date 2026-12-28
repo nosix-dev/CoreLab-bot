@@ -169,7 +169,7 @@ function buildStarboardDashboard(guild) {
   const on = v => v ? '🟢 Activé' : '🔴 Désactivé';
   const chan = id => id ? `<#${id}>` : '❌ Non configuré';
   const ignored = (cfg.starboard_ignored_channels || []).length ? cfg.starboard_ignored_channels.map(id => `<#${id}>`).join(', ') : 'Aucun';
-  return new EmbedBuilder().setTitle('⭐ Panneau de configuration — StarBoard').setDescription('Configure ici tout le StarBoard : salon photos, salon de destination, émoji, seuil et message d\'explication. Les messages qui reçoivent assez de réactions sont republiés dans le salon de destination.').setColor(0xE8510D).addFields({
+  return new EmbedBuilder().setTitle('⭐ Panneau de configuration — StarBoard').setDescription('Configure ici tout le StarBoard : salon photos, salon de destination, émoji, seuil et message d\'explication. Les messages qui reçoivent assez de réactions sont republiés dans le salon de destination.').setColor(0x393A41).addFields({
     name: 'Statut',
     value: on(cfg.starboard_enabled),
     inline: true
@@ -485,7 +485,7 @@ async function saveIgnoredChannels(interaction) {
 
 // ── Construction du message republié ──
 function buildStarboardEmbed(message) {
-  const embed = new EmbedBuilder().setColor(0xE8510D).setFooter({
+  const embed = new EmbedBuilder().setColor(0x393A41).setFooter({
     text: `ID: ${message.id}`
   }).setTimestamp(message.createdAt);
   const image = message.attachments.find(a => a.contentType?.startsWith('image/'));

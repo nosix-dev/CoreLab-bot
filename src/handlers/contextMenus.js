@@ -35,7 +35,7 @@ function historique(guild, user) {
     .map((w, i) => `\`${i + 1}\` ${String(w.reason).slice(0, 150)} (${date(Date.parse(w.date))})`);
   const sanctions = require('../core/sanctionsLog').lister(guild.id).filter(e => e.member?.id === user.id).slice(-10).reverse()
     .map(e => `**${e.type}**${e.revoked ? ' (levée)' : ''} : ${String(e.reason).slice(0, 150)} (${date(e.ts)})`);
-  return new EmbedBuilder().setColor(0xE8510D).setTitle(`Sanctions de ${user.username}`)
+  return new EmbedBuilder().setColor(0x393A41).setTitle(`Sanctions de ${user.username}`)
     .addFields(
       { name: `Avertissements (${warns.length})`, value: warns.slice(-10).join('\n').slice(0, 1024) || 'Aucun' },
       { name: '10 dernières sanctions', value: sanctions.join('\n').slice(0, 1024) || 'Aucune' }

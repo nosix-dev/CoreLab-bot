@@ -30,7 +30,7 @@ async function notifierSignaleurs(guild, action, decides, sanction = null) {
       const embed = new EmbedBuilder()
         .setTitle(resolu ? '✅ Signalement traité' : '📁 Signalement traité')
         .setDescription(lignes.join('\n'))
-        .setColor(resolu ? 0x43b581 : 0xe8510d)
+        .setColor(resolu ? 0x43b581 : 0x393A41)
         .setFooter({ text: 'Modération · CoreLab' })
         .setTimestamp();
       const user = await guild.client.users.fetch(d.reporterId);

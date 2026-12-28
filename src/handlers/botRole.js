@@ -13,7 +13,7 @@ const BOT_ROLE_NAME = '🛡️〢CoreLab';
 // Ancien nom du rôle (avant le renommage en CoreLab) : sert à renommer le rôle existant
 // au lieu d'en créer un second sur les serveurs où ScaraBot était déjà installé.
 const ANCIEN_BOT_ROLE_NAME = '🛡️〢ScaraBot';
-const BOT_ROLE_COLOR = 0xE8510D;
+const BOT_ROLE_COLOR = 0x393A41;
 
 // Crée (si besoin) et repositionne le rôle du bot sur un serveur donné.
 // Idempotent : ne recrée rien si le rôle existe déjà.

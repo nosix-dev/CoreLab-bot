@@ -42,7 +42,7 @@ const { chargerDonnees, sauvegarderDonnees } = require('../core/data');
 
 const FICHIER = 'interserveur.json';
 const RESEAU = 'CoreLab'; // nom du réseau affiché partout
-const COULEUR = 0xE8510D; // barre d'accent orange CoreLab
+const COULEUR = 0x393A41; // barre d'accent orange CoreLab
 const WEBHOOK_NAME = 'CoreLab Interserveur';
 const MSG_MIN_INTERVAL_MS = 2000; // anti-spam : 1 message relayé toutes les 2 s par membre
 const MAX_BLOQUES = 25;

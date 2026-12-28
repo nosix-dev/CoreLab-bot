@@ -45,7 +45,7 @@ async function execute(interaction, client) {
   const embed = new EmbedBuilder()
     .setTitle(`🤖 ${client.user.username}`)
     .setDescription(lignes.join('\n'))
-    .setColor(0xE8510D);
+    .setColor(0x393A41);
 
   const boutons = [
     new ButtonBuilder().setLabel('Ajouter le bot').setEmoji('🚀').setStyle(ButtonStyle.Link).setURL(require('../core/supportJoin').lienInvitationBot(client.user.id))

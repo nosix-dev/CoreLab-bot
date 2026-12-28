@@ -15,7 +15,7 @@ const { chargerDonnees, sauvegarderDonnees } = require('./data');
 const maintenance = require('./maintenance');
 
 const FICHIER = 'update_mode.json';
-const COULEUR = 0xE8510D;
+const COULEUR = 0x393A41;
 const DELAI_CHOIX = 60000;
 const MOTS_OFF = ['off', 'stop', 'fin', 'terminé', 'termine'];
 

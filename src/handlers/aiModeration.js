@@ -98,7 +98,7 @@ async function traiter(message) {
       }
     }
     await envoyerAlerte(message, smart, construireEmbed({
-      message, res, titre: `🧠 Modération IA — ${nomCat}`, couleur: 0xE8510D, action: actionTxt, repete
+      message, res, titre: `🧠 Modération IA — ${nomCat}`, couleur: 0x393A41, action: actionTxt, repete
     }));
     return;
   }

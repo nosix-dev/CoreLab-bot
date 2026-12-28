@@ -183,7 +183,7 @@ function buildTicketConfigEmbed(cfg, channelId) {
   return new EmbedBuilder()
     .setTitle('🎫 Gestion des tickets — ce salon')
     .setDescription('Gère les raisons de tickets de ce salon avec les boutons ci-dessous.')
-    .setColor(0xE8510D)
+    .setColor(0x393A41)
     .addFields({
       name: '📋 Raisons configurées',
       value: `\`${reasons.length}\``,

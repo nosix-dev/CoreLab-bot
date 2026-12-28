@@ -167,7 +167,7 @@ function hexToColorInt(hex) {
   return parseInt(clean, 16);
 }
 const allDefinedCommands = [makeCommand('premium', 'Découvrez les avantages de CoreLab Premium 💎', null, async interaction => {
-  const embed = new EmbedBuilder().setTitle('⭐ CoreLab Premium').setDescription('Débloquez des fonctionnalités avancées et des limites étendues :').setColor(0xE8510D).addFields({
+  const embed = new EmbedBuilder().setTitle('⭐ CoreLab Premium').setDescription('Débloquez des fonctionnalités avancées et des limites étendues :').setColor(0x393A41).addFields({
     name: '🤖 Assistant IA',
     value: `Messages illimités par jour (au lieu de ${MAX_MESSAGES_IA_GRATUIT_PAR_JOUR}/jour)`,
     inline: false
@@ -204,7 +204,7 @@ const allDefinedCommands = [makeCommand('premium', 'Découvrez les avantages de 
     name: '🌐 Serveurs actifs',
     value: String(interaction.client.guilds.cache.size),
     inline: true
-  }).setColor(0xE8510D).setFooter({
+  }).setColor(0x393A41).setFooter({
     text: 'CoreLab • Merci de nous faire confiance !',
     iconURL: interaction.client.user.displayAvatarURL()
   });
@@ -250,7 +250,7 @@ const allDefinedCommands = [makeCommand('premium', 'Découvrez les avantages de 
     persist('formulaires');
 
     // Panneau de gestion — questions + image + publication (comme le système de tickets)
-    const embed = new EmbedBuilder().setTitle('📋 Gestion du formulaire').setDescription(`Formulaire **${nom}**\n\n**Questions actuelles :** 0/50\n\n` + 'Ajoute des questions, puis publie le formulaire pour laisser les membres le remplir en cliquant sur un bouton (comme pour les tickets).').setColor(0xE8510D);
+    const embed = new EmbedBuilder().setTitle('📋 Gestion du formulaire').setDescription(`Formulaire **${nom}**\n\n**Questions actuelles :** 0/50\n\n` + 'Ajoute des questions, puis publie le formulaire pour laisser les membres le remplir en cliquant sur un bouton (comme pour les tickets).').setColor(0x393A41);
     return interaction.reply(toCV2Payload({
       embeds: [embed],
       components: buildFormManagerRows(formKey),
@@ -361,7 +361,7 @@ const allDefinedCommands = [makeCommand('premium', 'Découvrez les avantages de 
   const embed = new EmbedBuilder()
     .setTitle('📊 Niveau & Flamme')
     .setDescription(`Niveau **${level.level}** · **${xp.toLocaleString('fr-FR')} XP**`)
-    .setColor(0xE8510D);
+    .setColor(0x393A41);
   const sup = require('../core/supporter').info(userId);
   if (sup) embed.addFields({ name: 'Badge', value: `${sup.label} · **${sup.votes}** votes · +10 % d'XP`, inline: false });
   embed.addFields({ name: '🔥 Flamme', value: f ? `**${f.nom}** · ${flamme.stadeDe(f).nom} · niv. ${flamme.niveauDe(f.xp)} · humeur ${f.humeur}/100` : 'Aucune flamme. Utilise `/flamme créer`.', inline: false });
@@ -371,7 +371,7 @@ const allDefinedCommands = [makeCommand('premium', 'Découvrez les avantages de 
   await interaction.deferReply();
   const xpData = store.xpData?.[String(interaction.guild.id)] || {};
   const ranking = Object.entries(xpData).map(([id, xp]) => [id, Number(xp) || 0]).filter(([, xp]) => xp > 0).sort((a, b) => b[1] - a[1]);
-  const embed = new EmbedBuilder().setTitle('🏆 Classement XP').setColor(0xE8510D);
+  const embed = new EmbedBuilder().setTitle('🏆 Classement XP').setColor(0x393A41);
   const payload = { allowedMentions: { parse: [] } };
   let imageOnly = false;
   if (!ranking.length) {
@@ -1246,7 +1246,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
   }, {
     name: '💬 Message gagnant',
     value: state.winMessage || '*Par défaut (facultatif)*'
-  }).setColor(0xE8510D);
+  }).setColor(0x393A41);
   const buildRows = () => [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_lot').setLabel('Lot').setEmoji('🎁').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_duree').setLabel('Durée').setEmoji('⏳').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_gagnants').setLabel('Gagnants').setEmoji('🏆').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role').setLabel('Rôle').setEmoji('🔒').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_message').setLabel('Message').setEmoji('💬').setStyle(ButtonStyle.Secondary)), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_confirmer').setLabel('Confirmer').setEmoji('✅').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('cc_annuler').setLabel('Annuler').setEmoji('❌').setStyle(ButtonStyle.Danger))];
   // Panneau = carte image (comme /protect-settings) + boutons. Repli sur l'ancien embed si le rendu échoue.
   const buildPayload = () => {
@@ -1564,7 +1564,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
     }
   }
   // Suggestion (1re image en bannière, les suivantes en pièces jointes)
-  const suggestionEmbed = new EmbedBuilder().setTitle('💡 Suggestion').setDescription(suggestion).setColor(0xE8510D)
+  const suggestionEmbed = new EmbedBuilder().setTitle('💡 Suggestion').setDescription(suggestion).setColor(0x393A41)
     .setFooter({ text: `Proposée par ${interaction.member?.displayName || interaction.user.username}` }).setTimestamp();
   if (images[0]) suggestionEmbed.setImage(images[0].url);
   await channel.send(require('../core/componentsV2').toCV2Payload({ embeds: [suggestionEmbed] }));
@@ -1620,7 +1620,7 @@ const prefixCommands = {
     if (message.author.id !== '1252736157285093397') return;
     const totalServers = client.guilds.cache.size;
     const totalMembers = client.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
-    const embed = new EmbedBuilder().setColor(0xE8510D);
+    const embed = new EmbedBuilder().setColor(0x393A41);
     let files = [];
     try {
       const buffer = generateStatsCard({
@@ -1652,7 +1652,7 @@ const prefixCommands = {
     if (message.author.id !== '1252736157285093397') return;
     const users = store.premium.users || {};
     const lines = Object.entries(users).map(([id, entry]) => `<@${id}> — ${entry.active ? '✅ actif' : '❌ inactif'}${entry.expires_at ? ` (expire <t:${Math.floor(new Date(entry.expires_at).getTime() / 1000)}:R>)` : ''}`);
-    const embed = new EmbedBuilder().setTitle('⭐ Membres Premium').setDescription(lines.length ? lines.join('\n') : 'Aucun membre premium.').setColor(0xE8510D);
+    const embed = new EmbedBuilder().setTitle('⭐ Membres Premium').setDescription(lines.length ? lines.join('\n') : 'Aucun membre premium.').setColor(0x393A41);
     await message.channel.send(toCV2Payload({
       embeds: [embed]
     }));
@@ -1666,7 +1666,7 @@ const prefixCommands = {
       const lines = guilds.map((g, index) => `\`${index + 1}.\` **${g.name}** — ${g.memberCount} membres | ID : \`${g.id}\``);
       const embed = new EmbedBuilder().setTitle('🗑️ Quitter un serveur').setDescription(lines.length ? lines.slice(0, 50).join('\n') : 'Aucun serveur.').setFooter({
         text: 'Utilisez !delete <numéro> pour faire quitter CoreLab du serveur correspondant.'
-      }).setColor(0xE8510D);
+      }).setColor(0x393A41);
       return message.channel.send(toCV2Payload({
         embeds: [embed]
       }));

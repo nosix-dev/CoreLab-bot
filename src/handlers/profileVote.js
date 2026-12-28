@@ -18,7 +18,7 @@ const {
 } = require('discord.js');
 const store = require('../core/communityStore');
 
-const COULEUR = 0xE8510D;
+const COULEUR = 0x393A41;
 const EMOJIS_DEFAUT = { like: '❤️', pass: '❌' };
 const MAX_PUBLICATIONS = 500;
 const TAILLE_MAX = 8 * 1024 * 1024;

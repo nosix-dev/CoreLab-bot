@@ -86,7 +86,7 @@ async function publish(guild, user) {
   }
   const embed = new EmbedBuilder()
     .setTitle('🔐 Vérification')
-    .setColor(0xE8510D)
+    .setColor(0x393A41)
     .setDescription(`Bienvenue sur **${guild.name}** !\nPour accéder au serveur, clique sur **Me vérifier** : ${puzzle ? 'une fenêtre s’ouvre, place la pièce du puzzle.' : 'un code s\'affiche dans ce salon, recopie-le exactement.'}`)
     .setFooter({ text: `${cfg.captcha_max_attempts || 3} essai(s) · ${cfg.captcha_timeout_minutes || 5} minute(s) pour répondre` });
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('protect_captcha_start').setLabel('Me vérifier').setEmoji('🔐').setStyle(ButtonStyle.Success));

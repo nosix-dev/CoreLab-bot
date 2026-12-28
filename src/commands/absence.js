@@ -32,7 +32,7 @@ const { chargerDonnees, sauvegarderDonnees } = require('../core/data');
 
 const FICHIER = 'absences.json';
 const TZ = 'Europe/Paris';
-const COULEUR = 0xE8510D;
+const COULEUR = 0x393A41;
 const VERT = 0x3BA55D;
 const ROUGE = 0xED4245;
 const GRIS = 0x6B6878;

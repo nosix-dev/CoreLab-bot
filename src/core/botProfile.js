@@ -5,7 +5,7 @@
 // - integrationColor : couleur du nom           → display_name_colors
 // Envoi : PATCH /guilds/{guild.id}/members/@me { nick, display_name_font_id, display_name_effect_id, display_name_colors: [int] }
 
-const DEFAULT_PROFILE_COLOR = '#e8510d';
+const DEFAULT_PROFILE_COLOR = '#393a41';
 
 /* ---------- Polices natives Discord (display_name_font_id) ---------- */
 const DISCORD_PROFILE_FONT_IDS = {

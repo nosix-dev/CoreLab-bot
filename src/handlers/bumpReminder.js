@@ -187,7 +187,7 @@ async function traiterMessage(message) {
       ? remplacerVariables(cfg.bump_thanks_message, { user: utilisateur?.id ? `<@${utilisateur.id}>` : 'toi', next: `<t:${ts}:R>` })
       : `Merci${qui} d'avoir bumpé le serveur !\nProchain bump possible : <t:${ts}:R>`;
     const merci = new EmbedBuilder().setTitle('🙏 Merci pour le bump !')
-      .setDescription(texteMerci).setColor(0xE8510D);
+      .setDescription(texteMerci).setColor(0x393A41);
     await message.channel.send(toCV2Payload({
       embeds: [merci],
       allowedMentions: { users: utilisateur?.id ? [utilisateur.id] : [] },
@@ -222,7 +222,7 @@ async function envoyerRappel(guild, cfg) {
   const embed = new EmbedBuilder()
     .setTitle(cfg.bump_reminder_title || '🔔 C\'est l\'heure de bump !')
     .setDescription(description)
-    .setColor(0xE8510D);
+    .setColor(0x393A41);
 
   const envoye = await salon.send(toCV2Payload({
     content: mentions || undefined,
