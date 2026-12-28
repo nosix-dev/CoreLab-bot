@@ -684,6 +684,9 @@ client.on('interactionCreate', async interaction => {
     if (id.startsWith('prem_')) {
       return require('./src/commands/premiumPanel').routePremiumInteraction(interaction).catch(e => console.error('[Premium] interaction :', e.message));
     }
+    if (id.startsWith('srvinfo_')) {
+      return require('./src/commands/serverInfos').routeServerInfoInteraction(interaction).catch(e => console.error('[ServeurInfos] interaction :', e.message));
+    }
     if (id.startsWith('topgg_')) {
       return require('./src/commands/topgg').routeTopggInteraction(interaction).catch(e => console.error('[TopGG] interaction :', e.message));
     }
