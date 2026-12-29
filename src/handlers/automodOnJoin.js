@@ -11,7 +11,8 @@ const {
   ButtonBuilder,
   ButtonStyle,
   PermissionFlagsBits,
-  AuditLogEvent
+  AuditLogEvent,
+  MessageFlags
 } = require('discord.js');
 const { getGuildConfig } = require('../core/config');
 const { persist } = require('../core/data');
@@ -125,7 +126,7 @@ function registerAutomodOnJoinHandler(client) {
           if (!membre?.permissions.has(PermissionFlagsBits.ManageGuild)) {
             return i.reply({
               content: '❌ Il faut la permission **Gérer le serveur** sur ce serveur pour activer l\'AutoMod.',
-              ephemeral: true
+              flags: MessageFlags.Ephemeral
             });
           }
 
@@ -154,7 +155,9 @@ function registerAutomodOnJoinHandler(client) {
       });
 
       collector.on('end', (_c, reason) => {
-        if (reason === 'time') msg.edit({ components: [] }).catch(() => {});
+        if (reason === 'time') msg.edit({ components: [] }).catch(() => {
+          // Message déjà supprimé ou expiré -rien à faire
+        });
       });
     } catch (e) {
       console.error('Erreur guildCreate (proposition AutoMod) :', e);

@@ -1,0 +1,12 @@
+src/commands/autorole.js
+src/commands/bumpRappel.js
+src/commands/extended.js
+src/core/componentsV2.js
+src/handlers/automodOnJoin.js
+src/handlers/birthdays.js
+src/handlers/communityLfg.js
+src/handlers/customCommands.js
+src/handlers/networkAlerts.js
+src/handlers/protection.js
+src/handlers/sensitivePerms.js
+src/handlers/tempVoice.js

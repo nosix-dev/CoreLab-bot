@@ -4,7 +4,7 @@
 // CoreLab ne sanctionne JAMAIS automatiquement : l'équipe choisit (bannir, expulser, ignorer).
 // Réglages : net_share_bans, net_receive_alerts. Le nom des serveurs n'est jamais partagé.
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const { getGuildConfig } = require('../core/config');
 const { getProtectionLogChannelId } = require('../core/protectionLog');
 const store = require('../core/securityStore');
@@ -64,7 +64,7 @@ async function onButton(interaction) {
   const [, action, userId] = interaction.customId.split(':');
   const need = action === 'ban' ? PermissionFlagsBits.BanMembers : action === 'kick' ? PermissionFlagsBits.KickMembers : PermissionFlagsBits.ModerateMembers;
   if (!interaction.memberPermissions?.has(need) && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
-    return interaction.reply({ content: 'Tu n’as pas la permission nécessaire pour cette action.', ephemeral: true });
+    return interaction.reply({ content: 'Tu n’as pas la permission nécessaire pour cette action.', flags: MessageFlags.Ephemeral });
   }
   const done = async text => interaction.update({ embeds: interaction.message.embeds, components: [], content: text, allowedMentions: { parse: [] } });
   try {
@@ -78,7 +78,7 @@ async function onButton(interaction) {
     }
     return done(`✅ Ignoré par ${interaction.user.username}.`);
   } catch (e) {
-    return interaction.reply({ content: `Action impossible : ${e.message}`, ephemeral: true });
+    return interaction.reply({ content: `Action impossible : ${e.message}`, flags: MessageFlags.Ephemeral });
   }
 }
 

@@ -1,0 +1,5 @@
+src/activity/sdk.js
+src/commands/cryptoPanel.js
+src/core/webDashboard.js
+src/handlers/logs.js
+src/tasks/scheduledMessages.js

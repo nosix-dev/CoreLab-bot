@@ -662,7 +662,7 @@ async function executePanneau(interaction) {
   if (!interaction.guild) {
     return interaction.reply({
       content: 'Cette commande doit être utilisée dans un serveur.',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
   const gid = interaction.guild.id;

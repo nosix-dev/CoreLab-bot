@@ -3,7 +3,7 @@
 // (via un rôle) ou à un bot ajouté. Réglages : clés perm_* de bot_config.json (page du dashboard).
 
 const crypto = require('crypto');
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AuditLogEvent, PermissionFlagsBits } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AuditLogEvent, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const { getGuildConfig } = require('../core/config');
 const { getProtectionLogChannelId } = require('../core/protectionLog');
 const store = require('../core/securityStore');
@@ -158,10 +158,10 @@ async function autoRevertTick(client) {
 async function onButton(client, interaction) {
   const [, action, id] = interaction.customId.split(':');
   const a = store.getPermAlert(interaction.guildId, id);
-  if (!a) return interaction.reply({ content: 'Cette alerte est introuvable ou trop ancienne.', ephemeral: true });
+  if (!a) return interaction.reply({ content: 'Cette alerte est introuvable ou trop ancienne.', flags: MessageFlags.Ephemeral });
   const allowed = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
-  if (!allowed) return interaction.reply({ content: 'Il faut la permission « Gérer le serveur » pour répondre à cette alerte.', ephemeral: true });
-  if (a.status !== 'pending') return interaction.reply({ content: 'Cette alerte a déjà été traitée.', ephemeral: true });
+  if (!allowed) return interaction.reply({ content: 'Il faut la permission « Gérer le serveur » pour répondre à cette alerte.', flags: MessageFlags.Ephemeral });
+  if (a.status !== 'pending') return interaction.reply({ content: 'Cette alerte a déjà été traitée.', flags: MessageFlags.Ephemeral });
   if (action === 'ok') {
     a.status = 'ok';
     store.savePermAlerts();
@@ -173,7 +173,7 @@ async function onButton(client, interaction) {
     store.savePermAlerts();
     return interaction.update(buildMessage(a, `Annulé par ${interaction.user.username}.`));
   } catch (e) {
-    return interaction.reply({ content: `Impossible d’annuler : ${e.message}. Vérifie que mon rôle est au-dessus du rôle concerné.`, ephemeral: true });
+    return interaction.reply({ content: `Impossible d’annuler : ${e.message}. Vérifie que mon rôle est au-dessus du rôle concerné.`, flags: MessageFlags.Ephemeral });
   }
 }
 
