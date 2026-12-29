@@ -3,7 +3,8 @@
 // Source unique (commande et CoreBoard) : cfg.custom_commands_text, une ligne « nom | réponse ».
 const {
   PermissionFlagsBits, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  MediaGalleryBuilder, MediaGalleryItemBuilder
+  MediaGalleryBuilder, MediaGalleryItemBuilder,
+  ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder
 } = require('discord.js');
 const { persist } = require('../core/data');
 const { getGuildConfig } = require('../core/config');
@@ -27,9 +28,13 @@ function lireLigne(ligne) {
   if (ligne.startsWith('{')) {
     try {
       const o = JSON.parse(ligne);
+      const e = Array.isArray(o.e) ? o.e : null; // ancien format d'encadré
       return {
-        nom: String(o.n || ''), r: String(o.r || ''), i: lienValide(o.i) ? o.i : '',
-        b: (Array.isArray(o.b) ? o.b : []).filter(x => Array.isArray(x) && String(x[0] || '').trim() && lienValide(x[1])).slice(0, MAX_BOUTONS)
+        nom: String(o.n || ''), r: [o.r, e?.[1]].filter(Boolean).join('\\n'), i: lienValide(o.i) ? o.i : '',
+        b: (Array.isArray(o.b) ? o.b : []).filter(x => Array.isArray(x) && String(x[0] || '').trim() && lienValide(x[1])).slice(0, MAX_BOUTONS),
+        x: o.x || e ? 1 : 0, p: o.p ? 1 : 0,
+        c: /^#[0-9a-f]{6}$/i.test(o.c) ? o.c : '', t: String(o.t || e?.[0] || '').slice(0, 200),
+        th: lienValide(o.th) ? o.th : '', f: String(o.f || '').slice(0, 300)
       };
     } catch { return null; }
   }
@@ -44,11 +49,11 @@ function lire(cfg) {
     if (!c) continue;
     const nom = c.nom.trim().replace(/^\//, '').toLowerCase();
     const r = c.r.trim();
-    if (NOM_VALIDE.test(nom) && (r || c.i) && liste.size < MAX) liste.set(nom, { r, i: c.i, b: c.b });
+    if (NOM_VALIDE.test(nom) && (r || c.i || c.t) && liste.size < MAX) liste.set(nom, { ...c, nom: undefined, r });
   }
   return liste;
 }
-const ecrire = liste => [...liste].map(([n, c]) => (c.i || c.b.length ? JSON.stringify({ n, r: c.r, i: c.i, b: c.b }) : `${n} | ${c.r}`)).join('\n');
+const ecrire = liste => [...liste].map(([n, c]) => (c.i || c.b.length || c.x || c.p ? JSON.stringify({ n, ...c }) : `${n} | ${c.r}`)).join('\n');
 
 // Noms déjà pris par les commandes du bot (noms internes et noms affichés)
 function reserves(client) {
@@ -117,6 +122,7 @@ async function gerer(interaction) {
     if (lienBouton && !lienValide(lienBouton)) return dire('❌ Le lien du bouton doit commencer par `https://`.');
     const avant = liste.get(nom); // image et boutons déjà réglés conservés
     liste.set(nom, {
+      ...avant,
       r: o.getString('reponse').replace(/\r?\n/g, '\\n').trim(),
       i: image || avant?.i || '',
       b: texteBouton ? [[texteBouton.trim(), lienBouton]] : (avant?.b || [])
@@ -141,17 +147,39 @@ async function executer(interaction) {
   if (!nom) return;
   const cmd = cfg.custom_commands_enabled && lire(cfg).get(nom);
   if (!cmd) return interaction.reply(toCV2Payload({ content: '❌ Cette commande n’existe plus.', ephemeral: true }));
-  const content = cmd.r.replaceAll('\\n', '\n')
+  await interaction.reply(construire(cmd, interaction));
+}
+
+function construire(cmd, interaction) {
+  const remplir = t => String(t || '').replaceAll('\\n', '\n')
     .replaceAll('{membre}', `<@${interaction.user.id}>`)
     .replaceAll('{serveur}', interaction.guild.name)
     .replaceAll('{membres}', String(interaction.guild.memberCount));
-  const components = [];
-  if (cmd.i) components.push(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cmd.i)));
-  if (cmd.b.length) {
-    components.push(new ActionRowBuilder().addComponents(cmd.b.map(([label, url]) =>
-      new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(String(label).slice(0, 80)).setURL(url))));
+  const texte = contenu => new TextDisplayBuilder().setContent(contenu.slice(0, 3500));
+  const content = remplir(cmd.r);
+  const titre = cmd.x && cmd.t ? `## ${remplir(cmd.t)}` : '';
+  const corps = [titre, content].filter(Boolean).join('\n');
+  const image = cmd.i && new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cmd.i));
+  const rangee = cmd.b.length && new ActionRowBuilder().addComponents(cmd.b.map(([label, url]) =>
+    new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(String(label).slice(0, 80)).setURL(url)));
+  let components;
+  if (cmd.x) {
+    const boite = new ContainerBuilder().setCustomColor(cmd.c ? parseInt(cmd.c.slice(1), 16) : undefined);
+    if (corps && cmd.th) boite.addSectionComponents(new SectionBuilder().addTextDisplayComponents(texte(corps))
+      .setThumbnailAccessory(new ThumbnailBuilder().setURL(cmd.th)));
+    else if (corps) boite.addTextDisplayComponents(texte(corps));
+    if (image) boite.addMediaGalleryComponents(image);
+    if (rangee) boite.addActionRowComponents(rangee);
+    if (cmd.f) boite.addTextDisplayComponents(texte(`-# ${remplir(cmd.f)}`));
+    components = [boite];
+  } else {
+    components = [content && texte(content), image, rangee].filter(Boolean);
   }
-  await interaction.reply({ ...toCV2Payload({ content, components }), allowedMentions: { users: [interaction.user.id] } });
+  return {
+    components,
+    flags: MessageFlags.IsComponentsV2 | (cmd.p ? MessageFlags.Ephemeral : 0),
+    allowedMentions: { users: [interaction.user.id] }
+  };
 }
 
 function registerCustomCommands(client) {
@@ -168,4 +196,4 @@ function registerCustomCommands(client) {
   client.once('clientReady', () => { setTimeout(passe, 20000); setInterval(passe, 30000); });
 }
 
-module.exports = { registerCustomCommands, gerer, executer, synchroniser, lire };
+module.exports = { registerCustomCommands, gerer, executer, synchroniser, lire, construire };
