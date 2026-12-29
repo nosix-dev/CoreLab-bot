@@ -162,7 +162,10 @@ function construire(cmd, interaction) {
   const image = cmd.i && new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cmd.i));
   const rangee = cmd.b.length && new ActionRowBuilder().addComponents(cmd.b.map(([label, url]) =>
     new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(String(label).slice(0, 80)).setURL(url)));
-  const commun = { allowedMentions: { users: [interaction.user.id] } };
+  // Rôles écrits dans la réponse par un responsable du serveur ; jamais @everyone
+  const roles = [...new Set([...String(cmd.r).matchAll(/<@&(\d{17,20})>/g)].map(m => m[1]))]
+    .filter(id => id !== interaction.guild.id).slice(0, 20);
+  const commun = { allowedMentions: { users: [interaction.user.id], roles } };
   if (cmd.x === 2) {
     const embed = new EmbedBuilder().setCustomColor(cmd.c ? parseInt(cmd.c.slice(1), 16) : undefined);
     if (cmd.t) embed.setTitle(remplir(cmd.t).slice(0, 256));
@@ -171,7 +174,7 @@ function construire(cmd, interaction) {
     if (cmd.i) embed.setImage(cmd.i);
     if (cmd.f) embed.setFooter({ text: remplir(cmd.f).slice(0, 2048) });
     return {
-      ...commun, embeds: [embed], components: rangee ? [rangee] : [],
+      ...commun, embeds: [embed], content: roles.map(id => `<@&${id}>`).join(' ') || undefined, components: rangee ? [rangee] : [],
       flags: cmd.p ? MessageFlags.Ephemeral : 0,
       [Symbol.for('embedClassique')]: true // pas de conversion en Components V2
     };

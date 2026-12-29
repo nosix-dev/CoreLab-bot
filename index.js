@@ -522,7 +522,7 @@ let statusIndex = 0;
 function getStatuses(client) {
   const totalMembers = client.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
   return [{
-    name: '!help | v5.6.11',
+    name: '!help | v5.6.12',
     type: 0
   }];
 }
