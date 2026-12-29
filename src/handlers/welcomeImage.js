@@ -193,7 +193,7 @@ function lienInvitationBot(client) {
     return require('../core/supportJoin').lienInvitationBot(client.user.id);
 }
 
-const MP_VERT = 0x4CC438;
+const MP_COULEUR = 0x3D3D3D; // RGB 61, 61, 61
 const MP_BANNIERE = path.join(__dirname, '..', 'assets', 'banniere-bienvenue.png');
 
 function buildMpBienvenue(member) {
@@ -204,7 +204,7 @@ function buildMpBienvenue(member) {
     const separator = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
     const texte = t => new TextDisplayBuilder().setContent(t);
 
-    const container = new ContainerBuilder().setCustomColor(MP_VERT);
+    const container = new ContainerBuilder().setCustomColor(MP_COULEUR);
     const files = [];
     if (fs.existsSync(MP_BANNIERE)) {
         files.push(new AttachmentBuilder(MP_BANNIERE, { name: 'bienvenue-mp.png' }));
