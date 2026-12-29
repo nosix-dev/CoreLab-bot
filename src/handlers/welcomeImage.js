@@ -10,7 +10,6 @@ const {
     MediaGalleryItemBuilder,
     SeparatorBuilder,
     SeparatorSpacingSize,
-    EmbedBuilder,
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
@@ -194,23 +193,59 @@ function lienInvitationBot(client) {
     return require('../core/supportJoin').lienInvitationBot(client.user.id);
 }
 
+const MP_VERT = 0x4CC438;
+const MP_BANNIERE = path.join(__dirname, '..', 'assets', 'banniere-bienvenue.png');
+
 function buildMpBienvenue(member) {
-    const client = member.client;
     const cfg = getGuildConfig(member.guild.id);
-    const message = applyPlaceholders((cfg.welcome_dm_message || '').trim() || MP_MESSAGE_DEFAUT, member, { mentionAsName: true });
-    const embed = new EmbedBuilder()
-        .setColor(0x393A41)
-        .setTitle(`Bienvenue sur ${member.guild.name} !`)
-        .setDescription(`${message}\n\nEnvie du même bot sur ton propre serveur ? Ajoute **CoreLab** avec le bouton ci-dessous.`)
-        .setFooter({ text: 'CoreLab • Bot tout-en-un', iconURL: client.user.displayAvatarURL() })
-        .setTimestamp();
+    const perso = (cfg.welcome_dm_message || '').trim();
+    const message = perso && perso !== MP_MESSAGE_DEFAUT ? applyPlaceholders(perso, member, { mentionAsName: true }) : '';
+    const { SUPPORT_INVITE_URL } = require('../core/supportJoin');
+    const separator = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
+    const texte = t => new TextDisplayBuilder().setContent(t);
+
+    const container = new ContainerBuilder().setCustomColor(MP_VERT);
+    const files = [];
+    if (fs.existsSync(MP_BANNIERE)) {
+        files.push(new AttachmentBuilder(MP_BANNIERE, { name: 'bienvenue-mp.png' }));
+        container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://bienvenue-mp.png')));
+    }
+
+    container.addTextDisplayComponents(texte(`### Te voilà, ${member.toString()} !${message ? `\n${message}` : ''}`));
+    container.addTextDisplayComponents(texte('Envie de **CoreLab** sur ton propre serveur ? Trois étapes et il est protégé :'));
+    container.addSeparatorComponents(separator());
+    container.addTextDisplayComponents(texte(
+        '🛡️ **1.** Ajoute CoreLab à ton serveur\n' +
+        '⚙️ **2.** Ouvre `/protect` et active les protections voulues\n' +
+        `🎫 **3.** Bloqué ou une idée ? Demande-nous sur le [serveur support](<${SUPPORT_INVITE_URL}>)`
+    ));
+
     const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-            .setStyle(ButtonStyle.Link)
-            .setLabel('Ajouter CoreLab sur mon serveur')
-            .setURL(lienInvitationBot(client))
+        new ButtonBuilder().setCustomId(`mpbv_traduire:${member.guild.memberCount}`).setEmoji('🌐').setLabel('Translate').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setEmoji('➕').setLabel('Ajouter CoreLab').setStyle(ButtonStyle.Link).setURL(lienInvitationBot(member.client)),
     );
-    return { embeds: [embed], components: [row] };
+    const site = (process.env.DASHBOARD_URL || '').trim();
+    if (/^https?:\/\//i.test(site)) {
+        row.addComponents(new ButtonBuilder().setEmoji('🔗').setLabel('Site web').setStyle(ButtonStyle.Link).setURL(site));
+    }
+    container.addActionRowComponents(row);
+    container.addTextDisplayComponents(texte(`-# Tu es le membre n°${member.guild.memberCount} de ${member.guild.name}`));
+
+    return { components: [container], files, flags: MessageFlags.IsComponentsV2 };
+}
+
+// Bouton « Translate » du MP : version anglaise, visible seulement par la personne
+async function repondreTraductionMp(interaction) {
+    const { SUPPORT_INVITE_URL } = require('../core/supportJoin');
+    await interaction.reply({
+        content:
+            `**You're in!** You are member #${interaction.customId.split(':')[1]}.\n` +
+            'Want **CoreLab** on your own server? Three steps and it is protected:\n' +
+            '🛡️ **1.** Add CoreLab to your server\n' +
+            '⚙️ **2.** Open `/protect` and switch on the protections you want\n' +
+            `🎫 **3.** Stuck or got an idea? Ask us on the [support server](<${SUPPORT_INVITE_URL}>)`,
+        flags: MessageFlags.Ephemeral,
+    });
 }
 
 function programmerMpBienvenue(member) {
@@ -234,6 +269,11 @@ function programmerMpBienvenue(member) {
 }
 
 function registerWelcomeImageHandler(client) {
+    client.on('interactionCreate', async i => {
+        if (!i.isButton() || !i.customId.startsWith('mpbv_traduire:')) return;
+        await repondreTraductionMp(i).catch(e => console.error('Traduction du MP de bienvenue :', e.message));
+    });
+
     client.on('guildMemberAdd', async member => {
         try {
             if (member.user.bot) return;
