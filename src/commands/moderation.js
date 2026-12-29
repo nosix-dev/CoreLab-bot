@@ -24,6 +24,8 @@ const {
 const {
   toCV2Payload
 } = require("../core/componentsV2");
+// Un MP qui traîne ne doit jamais bloquer la sanction
+const avecDelai = (promesse, ms = 3000) => Promise.race([promesse, new Promise(r => setTimeout(r, ms))]);
 async function sendInfraction(guild, type, member, moderator, reason) {
   if (type !== 'Warn') require('../core/sanctionsLog').enregistrer(guild.id, { type: type.toLowerCase(), member, moderator, reason });
   const icons = {
@@ -87,17 +89,18 @@ const kick = {
     await interaction.deferReply({
       flags: MessageFlags.Ephemeral
     });
+    if (!member.kickable) return interaction.editReply('❌ Je ne peux pas expulser ce membre. Donne-moi la permission nécessaire et place mon rôle au-dessus du sien.');
     try {
-      await member.send(toCV2Payload({
+      await avecDelai(member.send(toCV2Payload({
         embeds: [new EmbedBuilder().setTitle('👢 Vous avez été expulsé').setDescription(`Vous avez été **expulsé** du serveur **${interaction.guild.name}**.`).addFields({
           name: 'Raison',
           value: reason
         }).setColor(0xffa500)]
-      }));
+      })));
     } catch (_) {}
     await member.kick(reason);
-    await sendInfraction(interaction.guild, 'Kick', member, interaction.user, reason);
     await interaction.editReply(`✅ ${member} a été expulsé.`);
+    await sendInfraction(interaction.guild, 'Kick', member, interaction.user, reason);
   }
 };
 
@@ -114,20 +117,21 @@ const ban = {
     await interaction.deferReply({
       flags: MessageFlags.Ephemeral
     });
+    if (!member.bannable) return interaction.editReply('❌ Je ne peux pas bannir ce membre. Donne-moi la permission nécessaire et place mon rôle au-dessus du sien.');
     try {
-      await member.send(toCV2Payload({
+      await avecDelai(member.send(toCV2Payload({
         embeds: [new EmbedBuilder().setTitle('🚫 Vous avez été banni').setDescription(`Vous avez été **banni** du serveur **${interaction.guild.name}**.`).addFields({
           name: 'Raison',
           value: reason
         }).setColor(0xff0000)]
-      }));
+      })));
     } catch (_) {}
     await member.ban({
       reason
     });
     require('../core/tempSanctions').oublier('tempBans', interaction.guild.id, member.id);
-    await sendInfraction(interaction.guild, 'Ban', member, interaction.user, reason);
     await interaction.editReply(`✅ ${member} a été banni.`);
+    await sendInfraction(interaction.guild, 'Ban', member, interaction.user, reason);
   }
 };
 

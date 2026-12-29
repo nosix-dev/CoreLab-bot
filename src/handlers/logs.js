@@ -246,8 +246,9 @@ function getLogChannel(guild, categorie, eventKey = null) {
         return null;
     }
     const me = guild.members.me;
-    if (!me || !channel.permissionsFor(me)?.has(PermissionFlagsBits.SendMessages)) {
-        if (ev && ev.enabled === true) diag(guild, eventKey, `le bot ne peut pas écrire dans #${channel.name}`);
+    const requises = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles];
+    if (!me || !channel.permissionsFor(me)?.has(requises)) {
+        if (ev && ev.enabled === true) diag(guild, eventKey, `il faut les permissions Voir le salon, Envoyer des messages, Intégrer des liens et Joindre des fichiers dans #${channel.name}`);
         return null;
     }
     return channel;

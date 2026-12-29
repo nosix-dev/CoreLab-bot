@@ -669,6 +669,14 @@ client.on('interactionCreate', async interaction => {
         console.error(`[interactionCreate] Interaction expirée pour /${interaction.commandName} (réseau lent probablement).`);
       } else {
         console.error(e);
+        // Sans réponse ici, Discord reste bloqué sur « CoreLab réfléchit… »
+        const content = e?.code === 50013
+          ? '❌ Il me manque une permission, ou mon rôle est placé trop bas.'
+          : '❌ Une erreur est survenue pendant cette commande.';
+        const envoi = interaction.deferred || interaction.replied
+          ? interaction.editReply({ content })
+          : interaction.reply({ content, flags: MessageFlags.Ephemeral });
+        envoi.catch(() => {});
       }
     }
     return;
