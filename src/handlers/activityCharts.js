@@ -2,7 +2,7 @@
 
 // ─────────────────────────────────────────────────────────────────────────
 // Graphiques (PNG) pour /server-stats et /user-stats.
-// Toujours en sombre (anthracite), comme les cartes de logs.
+// Version claire, comme les cartes de logs.
 // ─────────────────────────────────────────────────────────────────────────
 
 const path = require('path');
@@ -27,19 +27,19 @@ const W = 1000;
 const H = 440;
 const PLOT = { l: 84, r: W - 44, t: 100, b: H - 72 };
 
-// Palette « anthracite » : exactement celle des cartes de logs (toujours sombre, quel que soit /card-style)
+// Palette « anthracite » : exactement celle des cartes de logs (toujours claire, quel que soit /card-style)
 const C = {
-  bg: '#0e0f12',
-  card: '#16171b',
-  border: '#2a2c32',
-  grid: '#2a2c32',
-  area: '#16171b',
+  bg: '#cfd2da',
+  card: '#dee0e6',
+  border: '#bfc3cd',
+  grid: '#c6cad3',
+  area: '#dee0e6',
   green: '#246eff',      // barres / courbe (accent bleu des logs)
-  greenLight: '#bed2ff',
-  gold: '#f5c542',
-  text: '#f4f5f7',
-  muted: '#80848e',
-  dim: '#646872'
+  greenLight: '#1d4ed8',
+  gold: '#b7860b',
+  text: '#16181d',
+  muted: '#474c57',
+  dim: '#596070'
 };
 
 function roundRect(ctx, x, y, w, h, r) {

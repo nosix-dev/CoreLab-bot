@@ -287,8 +287,8 @@ try {
 async function renderMinimalCard(o, kind, card) {
   const MW = 1000; const MH = 280; const R = 30;
   const accent = validHex(card.accent) || '#e8510d';
-  const bgHex = validHex(card.bg) || '#121316';
-  const titleCol = validHex(card.titleColor) || validHex(card.textColor) || '#ffffff';
+  const bgHex = validHex(card.bg) || '#dee0e6';
+  const titleCol = validHex(card.titleColor) || validHex(card.textColor) || null;
   const ringCol = validHex(card.ringColor) || accent;
   const txt = t => (typeof t === 'string' && t.trim() && t.trim() !== '-' ? applyCardPlaceholders(t.trim(), o) : null);
   const titleHidden = typeof card.title === 'string' && card.title.trim() === '-';
@@ -300,7 +300,8 @@ async function renderMinimalCard(o, kind, card) {
   // fond (image du serveur facultative, sinon aplat sombre avec un léger dégradé)
   rrPath(ctx, 0, 0, MW, MH, R); ctx.clip();
   const g = ctx.createLinearGradient(0, 0, MW, MH);
-  g.addColorStop(0, shade(bgHex, 0.06)); g.addColorStop(1, shade(bgHex, -0.35));
+  const fondClair = parseInt(bgHex.slice(1, 3), 16) * 299 + parseInt(bgHex.slice(3, 5), 16) * 587 + parseInt(bgHex.slice(5, 7), 16) * 114 > 140000;
+  g.addColorStop(0, shade(bgHex, 0.06)); g.addColorStop(1, shade(bgHex, fondClair ? -0.06 : -0.35));
   ctx.fillStyle = g; ctx.fillRect(0, 0, MW, MH);
   const bgFile = findCardBackground(o.guildId, kind);
   const bgImg = bgFile ? await loadImage(bgFile.filePath).catch(() => null) : null;
@@ -340,7 +341,7 @@ async function renderMinimalCard(o, kind, card) {
     };
     let size = 76;
     while (size > 30 && draw(size, size * 0.06, false) > maxW) size -= 2;
-    ctx.fillStyle = titleCol; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    ctx.fillStyle = titleCol || (fondClair && !bgImg ? '#16181d' : '#ffffff'); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
     draw(size, size * 0.06, true);
     // petit trait d'accent sous le titre
     ctx.fillStyle = accent; rrPath(ctx, tx, acy + size * 0.2 + 26, 64, 5, 2.5); ctx.fill();

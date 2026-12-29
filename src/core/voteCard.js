@@ -120,26 +120,26 @@ async function genererCarteSondage(sondage) {
 
   // ---------- Fond : dÃ©gradÃ© gris foncÃ© -> gris anthracite ----------
   const degrade = ctx.createLinearGradient(0, 0, L, H);
-  degrade.addColorStop(0, '#33343A');
-  degrade.addColorStop(1, '#222328');
+  degrade.addColorStop(0, '#dee0e6');
+  degrade.addColorStop(1, '#cfd2da');
   ctx.fillStyle = degrade;
   ctx.fillRect(0, 0, L, H);
 
   // ---------- Contour de carte trÃ¨s arrondi ----------
-  ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+  ctx.strokeStyle = '#aeb2bd';
   ctx.lineWidth = 2;
   arrondi(ctx, M - 12, M - 12, L - (M - 12) * 2, H - (M - 12) * 2, 36);
   ctx.stroke();
 
   // ---------- Surtitre Â« VOTE Â» ----------
-  ctx.fillStyle = '#8A8C94';
+  ctx.fillStyle = '#596070';
   ctx.font = police(26, '600');
   ctx.textBaseline = 'top';
   const surtitre = (sondage.titre ? String(sondage.titre).toUpperCase() : 'VOTE');
   ctx.fillText(surtitre.slice(0, 24), M, M);
 
   // ---------- Question ----------
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#16181d';
   ctx.font = police(38, '700');
   const lignesQ = decouperTexte(ctx, sondage.question, LARG_TEXTE, 2);
   let y = M + 46;
@@ -158,7 +158,7 @@ async function genererCarteSondage(sondage) {
     const votes = o.voters.length;
     const pct = totalVotes ? Math.round(votes / totalVotes * 100) : 0;
     const gagnante = totalVotes > 0 && votes === Math.max(...sondage.options.map(op => op.voters.length));
-    const couleurTexte = gagnante ? '#FFFFFF' : '#9A9CA4';
+    const couleurTexte = gagnante ? '#16181d' : '#474c57';
 
     ctx.font = police(28, '600');
     const libelle = (i + 1) + ' Â· ' + o.label;
@@ -175,12 +175,12 @@ async function genererCarteSondage(sondage) {
     const BARRE_Y = y + 42;
     const BARRE_H = 14;
     arrondi(ctx, M, BARRE_Y, LARG_TEXTE, BARRE_H, BARRE_H / 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    ctx.fillStyle = 'rgba(22,24,29,0.12)';
     ctx.fill();
     if (pct > 0) {
       const w = Math.max(BARRE_H, Math.round(LARG_TEXTE * (totalVotes ? votes / totalVotes : 0)));
       arrondi(ctx, M, BARRE_Y, Math.min(w, LARG_TEXTE), BARRE_H, BARRE_H / 2);
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#16181d';
       ctx.fill();
     }
     y += HAUT_OPT;
@@ -193,12 +193,12 @@ async function genererCarteSondage(sondage) {
   ctx.fillText(String(totalVotes), M, y);
   const wChiffre = ctx.measureText(String(totalVotes)).width;
   ctx.font = police(26, '500');
-  ctx.fillStyle = '#B9BAC1';
+  ctx.fillStyle = '#474c57';
   ctx.fillText(totalVotes > 1 ? 'votes' : 'vote', M + wChiffre + 14, y + 38);
 
   // ---------- Pied : Â« CoreLab Â· Vote Â· clos dans X Â» ----------
   ctx.font = police(22, '500');
-  ctx.fillStyle = '#9A9CA4';
+  ctx.fillStyle = '#474c57';
   const statut = statutSondage(sondage);
   ctx.fillText('CoreLab Â· Vote Â· ' + statut, M, H - M - 24);
 
@@ -219,9 +219,9 @@ async function genererCarteSondage(sondage) {
       const w = img.width * echelle, h = img.height * echelle;
       ctx.drawImage(img, VX + (LARG_VIGNETTE - w) / 2, VY + (VH - h) / 2, w, h);
     } else {
-      ctx.fillStyle = '#3A3B41';
+      ctx.fillStyle = '#bfc3cd';
       ctx.fillRect(VX, VY, LARG_VIGNETTE, VH);
-      ctx.fillStyle = '#8A8C94';
+      ctx.fillStyle = '#596070';
       ctx.font = police(24, '600');
       ctx.fillText('Photo ' + (i + 1), VX + 24, VY + VH / 2 - 12);
     }

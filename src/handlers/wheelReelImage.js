@@ -44,9 +44,9 @@ const GAP = 10;
 const TOP = 112;
 const TH = 150;
 // Palette plate sombre commune à TOUTES les cartes du bot
-const BG = '#0e0f12';
-const CARD = '#16171b';
-const LINE = '#2a2c32';
+const BG = '#cfd2da';
+const CARD = '#dee0e6';
+const LINE = '#aeb2bd';
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -99,7 +99,7 @@ function drawTile(ctx, t, cx, opts = {}) {
   drawRich(ctx, t.emoji || '🃏', cx, y + h * 0.56, FONT, Math.round(52 * scale), { align: 'center' });
   const name = truncateRich(String(t.name).replace(/^Carte\s+/i, ''), 16);
   const size = fitSize(ctx, name, FONT_BOLD, Math.round(15 * scale), w - 14, 10);
-  drawRich(ctx, name, cx, y + h - 20, FONT_BOLD, size, { align: 'center', color: '#e6ecfa' });
+  drawRich(ctx, name, cx, y + h - 20, FONT_BOLD, size, { align: 'center', color: '#16181d' });
   ctx.globalAlpha = 1;
 }
 
@@ -121,9 +121,9 @@ async function generateReelFrame({ strip, center, title, user, final = false, gu
   ctx.stroke();
 
   ctx.textBaseline = 'alphabetic';
-  drawRich(ctx, title, 60, 80, FONT_BOLD, 26, { color: '#f4f5f7' });
+  drawRich(ctx, title, 60, 80, FONT_BOLD, 26, { color: '#16181d' });
   if (user) {
-    drawRich(ctx, truncateRich(user, 22), W - 60, 80, FONT, 19, { color: '#80848e', align: 'right' });
+    drawRich(ctx, truncateRich(user, 22), W - 60, 80, FONT, 19, { color: '#474c57', align: 'right' });
   }
 
   // Bande de cartes (dessinée sur un calque à part, puis estompée sur les bords)

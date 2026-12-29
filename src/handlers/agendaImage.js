@@ -34,20 +34,20 @@ const FONT = '"CalFont","JetBrains Mono","DejaVu Sans Mono","Liberation Mono","C
 const ZOOM = 1.2; // texte plus gros par rapport à la largeur de l'image
 const police = (taille, poids = 'normal') => `${poids} ${Math.round(taille * ZOOM)}px ${FONT}`;
 
-// Palette plate sombre commune à TOUTES les cartes du bot (fond #0e0f12, carte #16171b, accent bleu)
+// Palette plate claire commune à TOUTES les cartes du bot (fond #0e0f12, carte #16171b, accent bleu)
 const PAL = {
-  bg: '#0e0f12',
-  card: '#16171b',
-  band: '#16171b',
-  box: '#0e0f12',
-  line: '#2a2c32',
-  text: '#f4f5f7',
-  muted: '#80848e',
-  dim: '#646872',
-  ring: '#4b5563'
+  bg: '#cfd2da',
+  card: '#dee0e6',
+  band: '#dee0e6',
+  box: '#cfd2da',
+  line: '#bfc3cd',
+  text: '#16181d',
+  muted: '#474c57',
+  dim: '#596070',
+  ring: '#9096a3'
 };
 const ACCENT = '#246eff';
-const ACCENT_LIGHT = '#bed2ff';
+const ACCENT_LIGHT = '#1d4ed8';
 const ROUGE = '#ef4444';
 const SELECTION = '#fbbf24';
 
@@ -332,7 +332,7 @@ function generateAgendaWeek(o) {
       ctx.fillRect(colX(i), gy + 1, colW, H_GRILLE - 2);
     }
     if (selTs && ts === selTs) {
-      ctx.fillStyle = 'rgba(255,255,255,0.045)';
+      ctx.fillStyle = 'rgba(15,23,42,0.045)';
       ctx.fillRect(colX(i), gy + 1, colW, H_GRILLE - 2);
     }
   }
@@ -405,7 +405,7 @@ function generateAgendaWeek(o) {
   for (let h = h0; h <= h1; h++) {
     const ly = yHeures + H_PAD_H + (h - h0) * HH;
     if (h < h1) {
-      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillStyle = 'rgba(15,23,42,0.06)';
       ctx.fillRect(ix + gutter - 6, ly, INNER - gutter + 6, 1);
     }
     ctx.fillStyle = PAL.dim;
@@ -413,7 +413,7 @@ function generateAgendaWeek(o) {
   }
 
   // Séparateurs de colonnes
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.fillStyle = 'rgba(15,23,42,0.06)';
   for (let i = 0; i <= 7; i++) ctx.fillRect(colX(i), gy + 1, 1, H_GRILLE - 2);
 
   // Événements horaires
@@ -459,7 +459,7 @@ function generateAgendaWeek(o) {
       if (bh >= 48) {
         ctx.fillText(e.heure, bx + 11, by + 19);
         ctx.font = police(12);
-        ctx.fillStyle = '#e5e7eb';
+        ctx.fillStyle = PAL.text;
         ctx.fillText(ajuster(ctx, e.titre, bw - 18), bx + 11, by + 37);
       } else {
         ctx.fillText(ajuster(ctx, `${e.heure} ${e.titre}`, bw - 18), bx + 11, by + 20);
@@ -541,11 +541,11 @@ function generateAgendaMonth(o) {
 
     cheminArrondi(ctx, x, cy, largeurCase, CASE_H, 12);
     if (!dansMois) {
-      ctx.fillStyle = 'rgba(255,255,255,0.02)';
+      ctx.fillStyle = 'rgba(15,23,42,0.02)';
       ctx.fill();
       ctx.textAlign = 'left';
       ctx.font = police(13);
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillStyle = 'rgba(15,23,42,0.18)';
       ctx.fillText(String(numero < 1 ? joursMoisPrec + numero : numero - nbJours), x + 12, cy + 24);
       continue;
     }

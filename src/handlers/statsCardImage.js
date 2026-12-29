@@ -39,25 +39,25 @@ const PX = 48;
 const BAND_H = 112;
 const TILE_S = 72;
 
-// Palette plate sombre commune à TOUTES les cartes du bot (fond #0e0f12, carte #16171b, accent bleu)
+// Palette plate claire commune à TOUTES les cartes du bot (fond #0e0f12, carte #16171b, accent bleu)
 const P = {
-  bg: '#0e0f12',
-  card: '#16171b',
-  band: '#16171b',
-  line: '#2a2c32',
-  border: '#0e0f12',
-  box: '#0e0f12',
-  text: '#f4f5f7',
-  muted: '#80848e',
-  dim: '#646872',
+  bg: '#cfd2da',
+  card: '#dee0e6',
+  band: '#dee0e6',
+  line: '#bfc3cd',
+  border: '#aeb2bd',
+  box: '#cfd2da',
+  text: '#16181d',
+  muted: '#474c57',
+  dim: '#596070',
   accent: '#246eff',
-  accentLight: '#bed2ff',
-  violet: '#a78bfa',
-  green: '#2ecc71',
-  red: '#ff6b7a',
-  gold: '#f5c542',
-  silver: '#cbd5e1',
-  bronze: '#e8a15a'
+  accentLight: '#1d4ed8',
+  violet: '#7c5ce0',
+  green: '#15975a',
+  red: '#d93a4c',
+  gold: '#b7860b',
+  silver: '#7b8794',
+  bronze: '#a9651f'
 };
 
 const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };

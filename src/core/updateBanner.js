@@ -23,8 +23,8 @@ const H = 800;
 const ORANGE = '#e8510d';
 const ORANGE_CLAIR = '#ff8a45';
 const ORANGE_FONCE = '#c9420a';
-const GRIS = '#9a8d85';
-const BLANC = '#ffffff';
+const GRIS = '#5b524d';
+const BLANC = '#16181d';
 const MOIS = ['JAN.', 'FÉV.', 'MARS', 'AVR.', 'MAI', 'JUIN', 'JUIL.', 'AOÛT', 'SEPT.', 'OCT.', 'NOV.', 'DÉC.'];
 
 // ── Utilitaires texte ────────────────────────────────────────────────────
@@ -165,7 +165,7 @@ function point(ctx, x, y, r) {
   ctx.save();
   ctx.shadowColor = 'rgba(255,150,80,0.9)';
   ctx.shadowBlur = 24;
-  ctx.fillStyle = '#ffd7bd';
+  ctx.fillStyle = '#c9420a';
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -206,17 +206,17 @@ function tuile(ctx, x, y, taille, rot, dessin, { orange = false } = {}) {
     g.addColorStop(1, '#c9420a');
     ctx.fillStyle = g;
   } else {
-    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.fillStyle = 'rgba(22,24,29,0.07)';
   }
   arrondi(ctx, -taille / 2, -taille / 2, taille, taille, r);
   ctx.fill();
   ctx.shadowBlur = 0;
   if (!orange) {
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.strokeStyle = 'rgba(22,24,29,0.14)';
     ctx.stroke();
   }
-  ctx.strokeStyle = orange ? '#2a0f05' : 'rgba(255,225,205,0.78)';
+  ctx.strokeStyle = orange ? '#2a0f05' : 'rgba(120,60,30,0.7)';
   ctx.fillStyle = ctx.strokeStyle;
   ctx.lineWidth = orange ? 9 : 4;
   ctx.lineCap = 'round';
@@ -296,11 +296,11 @@ function carte(ctx, cx, cy, w, h, rot, dessin) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(rot);
-  ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.shadowColor = 'rgba(30,34,44,0.22)';
   ctx.shadowBlur = 50;
   ctx.shadowOffsetY = 16;
   arrondi(ctx, -w / 2, -h / 2, w, h, 30);
-  ctx.fillStyle = '#17100f';
+  ctx.fillStyle = '#dee0e6';
   ctx.fill();
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
@@ -343,8 +343,8 @@ function ligne(ctx, x, y, largeur, texte, couleur, barree = false) {
 }
 
 function etiquette(ctx, x, y, w, texte) {
-  barre(ctx, x, y, w, 40, 'rgba(255,255,255,0.20)');
-  ligne(ctx, x + 16, y, w - 32, texte, '#ffffff');
+  barre(ctx, x, y, w, 40, 'rgba(22,24,29,0.12)');
+  ligne(ctx, x + 16, y, w - 32, texte, '#16181d');
 }
 
 function generateUpdateBanner(data) {
@@ -385,7 +385,7 @@ function generateUpdateBanner(data) {
   ctx.clip();
 
   // Fond + grille + halos
-  ctx.fillStyle = '#0b0707';
+  ctx.fillStyle = '#cfd2da';
   ctx.fillRect(0, 0, W, H);
   ctx.lineWidth = 1;
   ctx.strokeStyle = 'rgba(255,140,70,0.055)';
@@ -394,7 +394,7 @@ function generateUpdateBanner(data) {
   let g = ctx.createRadialGradient(W / 2, 250, 30, W / 2, 250, 780);
   g.addColorStop(0, 'rgba(232,81,13,0.34)');
   g.addColorStop(0.55, 'rgba(140,45,8,0.12)');
-  g.addColorStop(1, 'rgba(11,7,7,0)');
+  g.addColorStop(1, 'rgba(207,210,218,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
@@ -427,7 +427,7 @@ function generateUpdateBanner(data) {
   ctx.lineWidth = 2;
   ctx.strokeStyle = 'rgba(255,125,55,0.6)';
   ctx.stroke();
-  ctx.fillStyle = ORANGE_CLAIR;
+  ctx.fillStyle = '#9a3208';
   espace(ctx, pastille, (W - wp) / 2 + 32, 79, 3);
 
   // Titre : ligne 1 (orange, énorme) + ligne 2 (blanc, italique)
@@ -467,9 +467,9 @@ function generateUpdateBanner(data) {
     const x0 = -w / 2;
     for (let i = 0; i < 3; i++) {
       const y = -h / 2 + 60 + i * 88;
-      if (i) { c.fillStyle = 'rgba(255,255,255,0.05)'; c.fillRect(x0 + 28, y - 44, w - 56, 2); }
+      if (i) { c.fillStyle = 'rgba(22,24,29,0.08)'; c.fillRect(x0 + 28, y - 44, w - 56, 2); }
       c.font = police(500, 24);
-      c.fillStyle = '#8c7f78';
+      c.fillStyle = '#5b524d';
       c.fillText(T[i], x0 + 34, y + 8);
       c.save();
       c.translate(x0 + 170, y);
@@ -483,10 +483,10 @@ function generateUpdateBanner(data) {
       c.lineJoin = 'round';
       if (ICONES[ICO[i]]) ICONES[ICO[i]](c, 32);
       c.restore();
-      const a = puce(c, x0 + 224, y, '@CoreLab', 'rgba(232,81,13,0.24)', '#ffb48a');
+      const a = puce(c, x0 + 224, y, '@CoreLab', 'rgba(232,81,13,0.24)', '#a8380a');
       const bx = x0 + 224 + a + 14;
       etiquette(c, bx, y, 218, ajout(i));
-      puce(c, bx + 228, y, couper(c, cible(items[i]), 215), 'rgba(255,170,110,0.15)', '#ffd2b3');
+      puce(c, bx + 228, y, couper(c, cible(items[i]), 215), 'rgba(255,170,110,0.15)', '#8f3a12');
     }
   });
 
@@ -494,24 +494,24 @@ function generateUpdateBanner(data) {
   carte(ctx, 1435, 662, 640, 300, 0.035, (c, w, h) => {
     const x0 = -w / 2, y0 = -h / 2;
     c.font = police(500, 24);
-    c.fillStyle = '#8c7f78';
+    c.fillStyle = '#5b524d';
     c.fillText('12:11', x0 + 34, y0 + 66);
-    const a = puce(c, x0 + 122, y0 + 58, '@CoreLab', 'rgba(232,81,13,0.24)', '#ffb48a');
+    const a = puce(c, x0 + 122, y0 + 58, '@CoreLab', 'rgba(232,81,13,0.24)', '#a8380a');
     etiquette(c, x0 + 122 + a + 14, y0 + 58, w - a - 180, ajout(3));
     arrondi(c, x0 + 28, y0 + 104, w - 56, 70, 16);
     c.fillStyle = 'rgba(210,60,70,0.20)';
     c.fill();
-    c.fillStyle = '#e06a72';
+    c.fillStyle = '#b8323d';
     c.font = police(900, 40);
     c.fillText('−', x0 + 50, y0 + 153);
-    ligne(c, x0 + 100, y0 + 139, w - 150, avant, '#ffc9cd', true);
+    ligne(c, x0 + 100, y0 + 139, w - 150, avant, '#a32633', true);
     arrondi(c, x0 + 28, y0 + 190, w - 56, 70, 16);
     c.fillStyle = 'rgba(47,179,106,0.22)';
     c.fill();
-    c.fillStyle = '#3ddc84';
+    c.fillStyle = '#15804a';
     c.font = police(900, 40);
     c.fillText('+', x0 + 50, y0 + 239);
-    ligne(c, x0 + 100, y0 + 225, w - 150, apres, '#c6f7d9');
+    ligne(c, x0 + 100, y0 + 225, w - 150, apres, '#146c3c');
   });
 
   ctx.restore();

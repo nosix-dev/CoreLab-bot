@@ -9,11 +9,11 @@ for (const [fichier, nom] of [['Inter-Black.otf', 'FlammeBlack'], ['Inter-Bold.o
     GlobalFonts.registerFromPath(path.join(__dirname, '..', 'assets', fichier), nom);
 }
 
-const ORANGE = '#e8510d', CLAIR = '#ff9b21', GRIS = '#8f9bb3';
+const ORANGE = '#e8510d', CLAIR = '#c2660a', GRIS = '#474c57', ENCRE = '#16181d';
 const DECORS = {
-    nuit: { nom: 'Étoilé', fond: '#090a1c' },
-    foret: { nom: 'Forêt', fond: '#07120d' },
-    aurore: { nom: 'Aurore', fond: '#0d0a19' },
+    nuit: { nom: 'Étoilé', fond: '#d9dbea' },
+    foret: { nom: 'Forêt', fond: '#d6e2dc' },
+    aurore: { nom: 'Aurore', fond: '#e0dae9' },
 };
 const NB_BADGES = 7;
 
@@ -27,7 +27,7 @@ const trait = (ctx, couleur, largeur, dessin) => {
     ctx.strokeStyle = couleur; ctx.lineWidth = largeur; ctx.lineCap = 'round';
     ctx.beginPath(); dessin(); ctx.stroke();
 };
-const texte = (ctx, t, x, y, taille, couleur = '#fff', police = 'FlammeBold') => {
+const texte = (ctx, t, x, y, taille, couleur = ENCRE, police = 'FlammeBold') => {
     ctx.font = `${taille}px ${police}`; ctx.fillStyle = couleur; ctx.fillText(String(t), x, y);
 };
 
@@ -81,16 +81,16 @@ function bouclier(ctx, x, y, actif) {
         ctx.lineTo(x, y + dy); ctx.lineTo(x - dx * e * 0.86, y + 8); ctx.lineTo(x - dx * e, y - dy + 8);
         ctx.closePath(); ctx.fill();
     };
-    forme(20, 24, 1, actif ? ORANGE : '#0f1322');
-    forme(20, 18, 0.7, actif ? '#1d0f0a' : '#141a2b');
-    goutte(ctx, x, y - 11, y + 11, actif ? CLAIR : '#0b0e19');
+    forme(20, 24, 1, actif ? ORANGE : '#e6e9f0');
+    forme(20, 18, 0.7, actif ? '#ffe9dc' : '#dde1ea');
+    goutte(ctx, x, y - 11, y + 11, actif ? CLAIR : '#c6ccd8');
 }
 
 // Les trois emplacements : cristal, joker, décor (allumés quand on en possède)
 function emplacement(ctx, x, type, actif) {
-    rond(ctx, x, 300, 57, 57, 12, '#0f1424');
-    trait(ctx, actif ? ORANGE : '#242d45', 1.5, () => ctx.roundRect(x, 300, 57, 57, 12));
-    const c = x + 28.5, m = 328.5, couleur = actif ? CLAIR : '#2b344d';
+    rond(ctx, x, 300, 57, 57, 12, '#cfd2da');
+    trait(ctx, actif ? ORANGE : '#d5dae4', 1.5, () => ctx.roundRect(x, 300, 57, 57, 12));
+    const c = x + 28.5, m = 328.5, couleur = actif ? CLAIR : '#b9c0ce';
     trait(ctx, couleur, 3, () => {
         if (type === 'cristal') {
             ctx.moveTo(c, m - 13); ctx.lineTo(c + 10, m); ctx.lineTo(c, m + 13); ctx.lineTo(c - 10, m); ctx.closePath();
@@ -107,12 +107,12 @@ function carte(f) {
     const canvas = createCanvas(1200, 450);
     const ctx = canvas.getContext('2d');
     const stade = stadeDe(f), niveau = niveauDe(f.xp);
-    const decor = DECORS[f.decor] || { nom: 'Clair', fond: '#070a14' };
+    const decor = DECORS[f.decor] || { nom: 'Clair', fond: '#dee0e6' };
 
     ctx.beginPath(); ctx.roundRect(0, 0, 1200, 450, 32); ctx.clip();
     ctx.fillStyle = decor.fond; ctx.fillRect(0, 0, 1200, 450);
     for (let i = 0; i < 40; i++) {
-        disque(ctx, (i * 397 + 61) % 1200, (i * 211 + 17) % 450, 1 + (i % 3) * 0.8, 'rgba(255,255,255,0.28)');
+        disque(ctx, (i * 397 + 61) % 1200, (i * 211 + 17) % 450, 1 + (i % 3) * 0.8, 'rgba(22,24,29,0.12)');
     }
     mascotte(ctx, f, stade);
 
@@ -120,17 +120,17 @@ function carte(f) {
     const nom = f.nom.toUpperCase();
     let taille = 54;
     do { ctx.font = `${taille}px FlammeBlack`; } while (ctx.measureText(nom).width > 660 && --taille > 24);
-    texte(ctx, nom, 450, 84, taille, '#fff', 'FlammeBlack');
+    texte(ctx, nom, 450, 84, taille, ENCRE, 'FlammeBlack');
     texte(ctx, `${stade.nom}${f.voie ? ` · Voie ${C.VOIES[f.voie].nom}` : ''}`.toUpperCase(), 450, 120, 20, CLAIR);
 
     // Niveau et XP
     const max = niveau >= C.NIVEAU_MAX;
     const debut = xpPour(niveau), fin = xpPour(niveau + 1);
-    texte(ctx, `NIV. ${niveau}`, 450, 186, 40, '#fff', 'FlammeBlack');
+    texte(ctx, `NIV. ${niveau}`, 450, 186, 40, ENCRE, 'FlammeBlack');
     ctx.textAlign = 'right';
     texte(ctx, max ? 'NIVEAU MAX' : `${f.xp - debut} / ${fin - debut} XP`, 1110, 186, 22, GRIS);
     ctx.textAlign = 'left';
-    rond(ctx, 450, 201, 660, 24, 12, '#1b233b');
+    rond(ctx, 450, 201, 660, 24, 12, '#bfc3cd');
     const ratio = max ? 1 : Math.min(1, (f.xp - debut) / (fin - debut));
     if (ratio > 0) {
         const barre = ctx.createLinearGradient(450, 0, 1110, 0);
@@ -165,7 +165,7 @@ function carte(f) {
     [['Bûches', f.buches], ['Cristaux', f.cristaux], ['Jokers', f.jokers], ['Duels', f.duelsGagnes || 0]].forEach(([k, v], i) => {
         const x = 690 + i * 108;
         texte(ctx, k.toUpperCase(), x, 317, 14, GRIS);
-        texte(ctx, v, x, 350, 30, '#fff', 'FlammeBlack');
+        texte(ctx, v, x, 350, 30, ENCRE, 'FlammeBlack');
     });
 
     // Badges et quêtes

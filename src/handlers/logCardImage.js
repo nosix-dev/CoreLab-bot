@@ -319,9 +319,11 @@ const PAL = {
 // Accent par défaut des cartes anthracite (les types « rouge / orange… » gardent leur couleur)
 const ANTHRACITE_ACCENT = { accent: '#246eff', light: '#bed2ff' };
 
-// Style plat sombre (carte unie, bordure fine, accent bleu). false = ancien style anthracite.
+// Style plat clair (carte unie blanche, bordure fine, accent bleu). false = ancien style anthracite.
 const FLAT = true;
-const PAL_FLAT = { bg: '#0e0f12', card: '#16171b', border: '#0e0f12', text: '#f4f5f7', muted: '#80848e', dim: '#646872', box: '#0e0f12', line: '#2a2c32', ring: '#4b5563', dark: true };
+const PAL_FLAT = { bg: '#cfd2da', card: '#dee0e6', border: '#aeb2bd', text: '#16181d', muted: '#474c57', dim: '#596070', box: '#cfd2da', line: '#bfc3cd', ring: '#9096a3', dark: false };
+// Palette sombre gardée uniquement quand le serveur met une image ou un fond foncé (texte lisible)
+const PAL_FLAT_DARK = { bg: '#0e0f12', card: '#16171b', border: '#0e0f12', text: '#f4f5f7', muted: '#80848e', dim: '#646872', box: '#0e0f12', line: '#2a2c32', ring: '#4b5563', dark: true };
 
 function drawBlockStyled(ctx, pal, b, x, y, maxW) {
   drawRich(ctx, clean(b.label), x, y + 18, FONT, S.label, { color: pal.muted });
@@ -726,7 +728,10 @@ function generateTileBandCard(spec) {
   let th = (!spec.theme || spec.theme === 'green') ? { ...baseTh, ...ANTHRACITE_ACCENT } : baseTh;
   // spec.custom : couleurs choisies par le serveur (carte de bienvenue / au revoir), toutes facultatives
   const cu = spec.custom || {};
-  let pal = FLAT ? PAL_FLAT : PAL.anthracite;
+  // Fond foncé, image de fond ou texte clair choisis par le serveur : on garde une base sombre
+  const clair = h => { const n = parseInt(String(h).replace('#', ''), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140; };
+  const sombre = !!spec.bgImage || (cu.bg ? !clair(cu.bg) : !!cu.textColor && clair(cu.textColor));
+  let pal = FLAT ? (sombre ? PAL_FLAT_DARK : PAL_FLAT) : PAL.anthracite;
   if (cu.accent) th = { ...th, accent: cu.accent };
   if (cu.bg) pal = { ...pal, bg: cu.bg, box: mixHex(cu.bg, '#ffffff', 0.06), line: mixHex(cu.bg, '#ffffff', 0.1), border: mixHex(cu.bg, '#ffffff', 0.12) };
   if (cu.textColor) pal = { ...pal, text: cu.textColor, muted: mixHex(cu.textColor, pal.bg, 0.4), dim: mixHex(cu.textColor, pal.bg, 0.55) };

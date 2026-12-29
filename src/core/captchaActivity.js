@@ -78,10 +78,10 @@ async function welcomeCard(guild, user) {
       g.closePath();
     };
     rr(1, 1, 638, 218, 18);
-    g.fillStyle = '#16171b';
+    g.fillStyle = '#dee0e6';
     g.fill();
     g.lineWidth = 2;
-    g.strokeStyle = '#2a2c32';
+    g.strokeStyle = '#aeb2bd';
     g.stroke();
     const hash = user.avatar ? `avatars/${user.id}/${user.avatar}.png?size=256` : `embed/avatars/${Number((BigInt(user.id) >> 22n) % 6n)}.png`;
     const res = await fetch(`https://cdn.discordapp.com/${hash}`, { signal: AbortSignal.timeout(4000) }).catch(() => null);
@@ -102,9 +102,9 @@ async function welcomeCard(guild, user) {
       g.font = `bold ${size}px Inter, sans-serif`;
       g.fillText(String(s).slice(0, 40), 210, y, 400);
     };
-    text(`BIENVENUE SUR ${guild.name.toUpperCase()}`, 82, 20, '#bed2ff');
-    text(user.global_name || user.username, 128, 38, '#f4f5f7');
-    text(`Membre n° ${guild.memberCount}`, 164, 20, '#80848e');
+    text(`BIENVENUE SUR ${guild.name.toUpperCase()}`, 82, 20, '#1d4ed8');
+    text(user.global_name || user.username, 128, 38, '#16181d');
+    text(`Membre n° ${guild.memberCount}`, 164, 20, '#474c57');
     return c.toDataURL('image/png');
   } catch (e) {
     console.error('[Captcha] carte de bienvenue :', e.message);

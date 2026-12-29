@@ -31,7 +31,8 @@ const TFX = require('./textEffects');
 const { decodeGif } = require('./gifDecode');
 
 const CW = 1024, CH = 384, MAXL = 20;
-const DEFAULT_BG = ['#1b1d22', '#2f343d'];
+const DEFAULT_BG = ['#dee0e6', '#cfd2da'];
+const ANCIEN_BG = ['#1b1d22', '#2f343d']; // ancien fond sombre par défaut de l'éditeur
 const ACCENT = '#e8510d';
 
 /* ─────────── polices (mêmes que l'éditeur du site) ─────────── */
@@ -94,6 +95,9 @@ function normalize(raw) {
   if (typeof raw === 'string' && raw) { try { raw = JSON.parse(raw); } catch (e) { return null; } }
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.layers)) return null;
   const SIZES = ['1024x384', '1200x400', '1000x500', '800x800'];
+  // Modèle resté sur l'ancien fond par défaut : fond clair, et le texte blanc devient foncé
+  const ancien = raw.bgMode !== 'image' && (!Array.isArray(raw.bg) || String(raw.bg).toLowerCase() === String(ANCIEN_BG));
+  if (ancien) raw = { ...raw, bg: DEFAULT_BG, layers: raw.layers.map(L => (L && L.type === 'text' && (!L.color || /^#f{3}(f{3})?$/i.test(L.color)) ? { ...L, color: '#16181d' } : L)) };
   const sz = Array.isArray(raw.size) ? raw.size.join('x') : '';
   const size = SIZES.indexOf(sz) > -1 ? sz.split('x').map(Number) : [CW, CH];
   return {
