@@ -4,7 +4,7 @@
 const {
   PermissionFlagsBits, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   MediaGalleryBuilder, MediaGalleryItemBuilder,
-  ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder
+  ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder, EmbedBuilder
 } = require('discord.js');
 const { persist } = require('../core/data');
 const { getGuildConfig } = require('../core/config');
@@ -32,7 +32,7 @@ function lireLigne(ligne) {
       return {
         nom: String(o.n || ''), r: [o.r, e?.[1]].filter(Boolean).join('\\n'), i: lienValide(o.i) ? o.i : '',
         b: (Array.isArray(o.b) ? o.b : []).filter(x => Array.isArray(x) && String(x[0] || '').trim() && lienValide(x[1])).slice(0, MAX_BOUTONS),
-        x: o.x || e ? 1 : 0, p: o.p ? 1 : 0,
+        x: o.x === 2 ? 2 : (o.x || e ? 1 : 0), // 1 = Components V2, 2 = embed p: o.p ? 1 : 0,
         c: /^#[0-9a-f]{6}$/i.test(o.c) ? o.c : '', t: String(o.t || e?.[0] || '').slice(0, 200),
         th: lienValide(o.th) ? o.th : '', f: String(o.f || '').slice(0, 300)
       };
@@ -162,6 +162,20 @@ function construire(cmd, interaction) {
   const image = cmd.i && new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cmd.i));
   const rangee = cmd.b.length && new ActionRowBuilder().addComponents(cmd.b.map(([label, url]) =>
     new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(String(label).slice(0, 80)).setURL(url)));
+  const commun = { allowedMentions: { users: [interaction.user.id] } };
+  if (cmd.x === 2) {
+    const embed = new EmbedBuilder().setCustomColor(cmd.c ? parseInt(cmd.c.slice(1), 16) : undefined);
+    if (cmd.t) embed.setTitle(remplir(cmd.t).slice(0, 256));
+    if (content) embed.setDescription(content.slice(0, 4096));
+    if (cmd.th) embed.setThumbnail(cmd.th);
+    if (cmd.i) embed.setImage(cmd.i);
+    if (cmd.f) embed.setFooter({ text: remplir(cmd.f).slice(0, 2048) });
+    return {
+      ...commun, embeds: [embed], components: rangee ? [rangee] : [],
+      flags: cmd.p ? MessageFlags.Ephemeral : 0,
+      [Symbol.for('embedClassique')]: true // pas de conversion en Components V2
+    };
+  }
   let components;
   if (cmd.x) {
     const boite = new ContainerBuilder().setCustomColor(cmd.c ? parseInt(cmd.c.slice(1), 16) : undefined);
@@ -178,7 +192,7 @@ function construire(cmd, interaction) {
   return {
     components,
     flags: MessageFlags.IsComponentsV2 | (cmd.p ? MessageFlags.Ephemeral : 0),
-    allowedMentions: { users: [interaction.user.id] }
+    ...commun
   };
 }
 

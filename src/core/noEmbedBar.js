@@ -42,6 +42,7 @@ function convertir(payload) {
   // Les webhooks de salon n'acceptent pas tous les Components V2 : on n'y touche pas.
   const interaction = cible instanceof d.BaseInteraction || cible instanceof d.InteractionWebhook;
   if (!interaction && (cible instanceof d.Webhook || cible instanceof d.WebhookClient)) return;
+  if (options[Symbol.for('embedClassique')]) return; // embed demandé tel quel
   if (options.poll || options.stickers?.length || options.forward) return;
 
   let existant = options[EXISTANT];
