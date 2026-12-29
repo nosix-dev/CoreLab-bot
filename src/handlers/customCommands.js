@@ -18,6 +18,10 @@ const NOM_VALIDE = /^[\p{Ll}\p{N}_-]{1,32}$/u;
 const signatures = new Map(); // guildId -> dernier état synchronisé
 const files = new Map();      // guildId -> synchronisation en cours
 
+const FICHIER = /^up:[0-9a-f]{16}\.(png|jpg|gif|webp)$/;
+const imageValide = u => FICHIER.test(u || '') || lienValide(u);
+const dossierImages = () => require('../core/persistentPath').dossierPersistant('src/data/cmd_images', 'cmd_images');
+
 function lienValide(u) {
   if (typeof u !== 'string' || u.length > 500 || /\s/.test(u)) return false;
   try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; }
@@ -30,11 +34,11 @@ function lireLigne(ligne) {
       const o = JSON.parse(ligne);
       const e = Array.isArray(o.e) ? o.e : null; // ancien format d'encadré
       return {
-        nom: String(o.n || ''), r: [o.r, e?.[1]].filter(Boolean).join('\\n'), i: lienValide(o.i) ? o.i : '',
+        nom: String(o.n || ''), r: [o.r, e?.[1]].filter(Boolean).join('\\n'), i: imageValide(o.i) ? o.i : '',
         b: (Array.isArray(o.b) ? o.b : []).filter(x => Array.isArray(x) && String(x[0] || '').trim() && lienValide(x[1])).slice(0, MAX_BOUTONS),
         x: o.x === 2 ? 2 : (o.x || e ? 1 : 0), // 1 = Components V2, 2 = embed p: o.p ? 1 : 0,
         c: /^#[0-9a-f]{6}$/i.test(o.c) ? o.c : '', t: String(o.t || e?.[0] || '').slice(0, 200),
-        th: lienValide(o.th) ? o.th : '', f: String(o.f || '').slice(0, 300)
+        th: imageValide(o.th) ? o.th : '', f: String(o.f || '').slice(0, 300)
       };
     } catch { return null; }
   }
@@ -150,7 +154,20 @@ async function executer(interaction) {
   await interaction.reply(construire(cmd, interaction));
 }
 
-function construire(cmd, interaction) {
+function construire(source, interaction) {
+  // « up:fichier » : image envoyée depuis le dashboard, jointe au message
+  const files = [];
+  const adresse = v => {
+    if (!FICHIER.test(v || '')) return v;
+    const name = v.slice(3);
+    const chemin = require('path').join(dossierImages(), String(interaction.guild.id).replace(/\D/g, ''), name);
+    if (!require('fs').existsSync(chemin)) return '';
+    if (!files.some(f => f.name === name)) files.push({ attachment: chemin, name });
+    return `attachment://${name}`;
+  };
+  const cmd = { ...source, i: adresse(source.i), th: adresse(source.th) };
+  if (!cmd.x) cmd.th = '';
+  if (!cmd.x && files.length > (cmd.i ? 1 : 0)) files.splice(0, files.length, ...files.filter(f => cmd.i.endsWith(f.name)));
   const remplir = t => String(t || '').replaceAll('\\n', '\n')
     .replaceAll('{membre}', `<@${interaction.user.id}>`)
     .replaceAll('{serveur}', interaction.guild.name)
@@ -165,7 +182,7 @@ function construire(cmd, interaction) {
   // Rôles écrits dans la réponse par un responsable du serveur ; jamais @everyone
   const roles = [...new Set([...String(cmd.r).matchAll(/<@&(\d{17,20})>/g)].map(m => m[1]))]
     .filter(id => id !== interaction.guild.id).slice(0, 20);
-  const commun = { allowedMentions: { users: [interaction.user.id], roles } };
+  const commun = { files, allowedMentions: { users: [interaction.user.id], roles } };
   if (cmd.x === 2) {
     const embed = new EmbedBuilder().setCustomColor(cmd.c ? parseInt(cmd.c.slice(1), 16) : undefined);
     if (cmd.t) embed.setTitle(remplir(cmd.t).slice(0, 256));

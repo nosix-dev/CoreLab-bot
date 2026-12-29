@@ -947,7 +947,7 @@ function dashboardApiPage(pathname) {
     'ticket-settings': 'tickets', transcripts: 'tickets', transcript: 'tickets',
     reports: 'discipline', 'quarantine-setup': 'discipline', mod: 'discipline',
     announcements: 'announcements', embeds: 'embeds', messages: 'embeds', dm: 'dm', roles: 'roles', giveaways: 'giveaways',
-    community: 'community', notifs: 'social', radar: 'security', 'honeypot-media': 'honeypot', 'welcome-logo': 'welcome',
+    community: 'community', notifs: 'social', radar: 'security', 'honeypot-media': 'honeypot', 'welcome-logo': 'welcome', 'cmd-image': 'customcommands',
     audit: 'logs', staff: 'stafftools', absences: 'stafftools', invites: 'invites'
   };
   if (aliases[first]) return aliases[first];
@@ -3594,6 +3594,27 @@ async function route(req, res, { client }, url) {
       console.error('[WebDashboard] quarantaine :', e.message);
       return J(500, { error: 'quarantine' });
     }
+  }
+
+  /* ---------- Images des commandes personnalisées (envoi de fichier) ---------- */
+  const ci = p.match(/^\/api\/guilds\/(\d+)\/cmd-image$/);
+  if (ci) {
+    if (!sess.guilds.some(g => g.id === ci[1])) return J(403, { error: 'forbidden' });
+    if (!client.guilds.cache.has(ci[1])) return J(404, { error: 'bot_absent' });
+    if (req.method !== 'POST') return J(405, { error: 'method' });
+    let buf;
+    try { buf = await readRaw(req, 8 * 1024 * 1024); } catch { return J(413, { error: 'too_big', message: 'Image trop lourde (8 Mo maximum).' }); }
+    const ext = sniffImage(buf);
+    if (!ext) return J(400, { error: 'invalid_image', message: 'Choisis une image PNG, JPG, GIF ou WebP.' });
+    const fs = require('fs'), path = require('path');
+    const dir = path.join(dossierPersistant('src/data/cmd_images', 'cmd_images'), ci[1]);
+    const name = `${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}.${ext}`;
+    fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(path.join(dir, name)) && fs.readdirSync(dir).length >= 100) {
+      return J(400, { error: 'quota', message: 'Limite de 100 images atteinte sur ce serveur.' });
+    }
+    fs.writeFileSync(path.join(dir, name), buf);
+    return J(200, { ok: true, name });
   }
 
   const m = p.match(/^\/api\/guilds\/(\d+)(?:\/(meta)|\/modules\/(\w+)|\/preview\/(welcome|goodbye)|\/card-bg\/(welcome|goodbye)|\/card-banner\/(welcome|goodbye)|\/(activity)|\/honeypot\/(generate|regenerate|refresh)|\/honeypot-media\/(banner|thumbnail)|\/(welcome-logo)|\/(welcome-test))?$/);
