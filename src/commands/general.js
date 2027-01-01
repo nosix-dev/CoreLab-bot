@@ -1229,6 +1229,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
     winMessage: null,
     condition: null
   };
+  let choixRole = false; // true : le panneau affiche la liste des rôles à la place des boutons
   const buildEmbed = () => new EmbedBuilder().setTitle('🎉 Configuration du giveaway').setDescription('Clique sur un bouton pour définir chaque information, puis confirme.').addFields({
     name: '🎁 Lot',
     value: state.prize || '*Non défini*'
@@ -1251,7 +1252,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
     name: '📋 Condition',
     value: state.condition || '*Aucune (facultatif)*'
   }).setColor(0x393A41);
-  const buildRows = () => [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_lot').setLabel('Lot').setEmoji('🎁').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_duree').setLabel('Durée').setEmoji('⏳').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_gagnants').setLabel('Gagnants').setEmoji('🏆').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role').setLabel('Rôle').setEmoji('🔒').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_message').setLabel('Message').setEmoji('💬').setStyle(ButtonStyle.Secondary)), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_condition').setLabel('Condition').setEmoji('📋').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_confirmer').setLabel('Confirmer').setEmoji('✅').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('cc_annuler').setLabel('Annuler').setEmoji('❌').setStyle(ButtonStyle.Danger))];
+  const buildRows = () => choixRole ? [new ActionRowBuilder().addComponents(new (require('discord.js').RoleSelectMenuBuilder)().setCustomId('cc_role_liste').setPlaceholder('🔒 Choisis le rôle requis').setMinValues(1).setMaxValues(1).setDefaultRoles(state.roleId ? [state.roleId] : [])), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_role_aucun').setLabel('Aucun rôle').setEmoji('🗑️').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role_retour').setLabel('Retour').setEmoji('↩️').setStyle(ButtonStyle.Secondary))] : [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_lot').setLabel('Lot').setEmoji('🎁').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_duree').setLabel('Durée').setEmoji('⏳').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_gagnants').setLabel('Gagnants').setEmoji('🏆').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role').setLabel('Rôle').setEmoji('🔒').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_message').setLabel('Message').setEmoji('💬').setStyle(ButtonStyle.Secondary)), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_condition').setLabel('Condition').setEmoji('📋').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_confirmer').setLabel('Confirmer').setEmoji('✅').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('cc_annuler').setLabel('Annuler').setEmoji('❌').setStyle(ButtonStyle.Danger))];
   // Panneau = carte image (comme /protect-settings) + boutons. Repli sur l'ancien embed si le rendu échoue.
   const buildPayload = () => {
     try {
@@ -1337,21 +1338,20 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
       return s.update(buildPayload());
     }
     if (i.customId === 'cc_role') {
-      const s = await demanderTexte(i, 'cc_modal_role', '🔒 Rôle requis (facultatif)', 'Mentionne le rôle ou son ID (vide = aucun)', TextInputStyle.Short, state.roleId ? `<@&${state.roleId}>` : '', false);
-      if (!s) return;
-      const brut = s.fields.getTextInputValue('valeur').trim();
-      if (!brut) {
-        state.roleId = null;
-      } else {
-        const idMatch = brut.match(/\d{15,25}/);
-        const role = idMatch ? interaction.guild.roles.cache.get(idMatch[0]) : null;
-        if (!role) return s.reply({
-          content: '❌ Rôle introuvable.',
-          flags: MessageFlags.Ephemeral
-        });
-        state.roleId = role.id;
-      }
-      return s.update(buildPayload());
+      choixRole = true;
+      return i.update(buildPayload());
+    }
+    if (i.customId === 'cc_role_liste') {
+      // @everyone = tout le monde, donc aucune restriction
+      const id = i.values[0];
+      state.roleId = id === interaction.guild.id ? null : id;
+      choixRole = false;
+      return i.update(buildPayload());
+    }
+    if (i.customId === 'cc_role_aucun' || i.customId === 'cc_role_retour') {
+      if (i.customId === 'cc_role_aucun') state.roleId = null;
+      choixRole = false;
+      return i.update(buildPayload());
     }
     if (i.customId === 'cc_message') {
       const s = await demanderTexte(i, 'cc_modal_message', '💬 Message gagnant (facultatif)', 'Message envoyé au(x) gagnant(s)', TextInputStyle.Paragraph, state.winMessage);
