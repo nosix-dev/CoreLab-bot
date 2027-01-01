@@ -316,7 +316,7 @@ async function generateGiveawayResultImage({ prize, winners, participantsCount =
  * bandeau titre + pastille de statut + tuiles). Synchrone, aucun réseau.
  * @param {{prize?:string|null, durationLabel?:string|null, winnersCount?:number|null, roleName?:string|null, winMessage?:string|null}} o
  */
-function generateGiveawayConfigImage({ prize = null, durationLabel = null, winnersCount = null, roleName = null, winMessage = null, guildId = null }) {
+function generateGiveawayConfigImage({ prize = null, durationLabel = null, winnersCount = null, roleName = null, winMessage = null, condition = null, guildId = null }) {
   const cc = require('../core/compactCard');
   if (cc.isCompact(guildId)) {
     const required = [prize, durationLabel, winnersCount];
@@ -332,12 +332,15 @@ function generateGiveawayConfigImage({ prize = null, durationLabel = null, winne
         { label: 'Gagnants', value: winnersCount ? String(winnersCount) : 'Non défini', dot: dot(!!winnersCount) },
         { label: 'Rôle requis', value: roleName || 'Aucun', dot: dot(!!roleName) }
       ],
-      quotes: [{ label: 'Message gagnant', text: winMessage || 'Par défaut', dim: !winMessage, maxLines: 2 }],
+      quotes: [
+        { label: 'Message gagnant', text: winMessage || 'Par défaut', dim: !winMessage, maxLines: 2 },
+        { label: 'Condition', text: condition || 'Aucune', dim: !condition, maxLines: 3 }
+      ],
       pills: [{ text: ready ? 'PRÊT' : 'INCOMPLET', tone: ready ? 'ok' : 'bad' }]
     });
   }
   const PAD = 30, GAP = 12, HEAD = 118, TILE_H = 104, COLS = 3;
-  const H = HEAD + TILE_H * 2 + GAP + PAD;
+  const H = HEAD + TILE_H * 3 + GAP * 2 + PAD;
   const canvas = createCanvas(W, H);
   const ctx = themedCtx(canvas.getContext('2d'), guildId, THEME_OPTS);
   ctx.textBaseline = 'alphabetic';
@@ -371,7 +374,8 @@ function generateGiveawayConfigImage({ prize = null, durationLabel = null, winne
     ['DURÉE',           durationLabel,                      !!durationLabel,  'Non définie',  1],
     ['GAGNANTS',        winnersCount ? String(winnersCount) : null, !!winnersCount, 'Non défini', 1],
     ['RÔLE REQUIS',     roleName,                           !!roleName,       'Aucun',        1],
-    ['MESSAGE GAGNANT', winMessage,                         !!winMessage,     'Par défaut',   2]
+    ['MESSAGE GAGNANT', winMessage,                         !!winMessage,     'Par défaut',   2],
+    ['CONDITION',       condition,                          !!condition,      'Aucune',       3]
   ];
   const tileW = (W - PAD * 2 - GAP * (COLS - 1)) / COLS;
   let col = 0, row = 0;

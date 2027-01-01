@@ -22,6 +22,7 @@ const SKU_CUSTOMISATION = ID_SKU_CUSTOMISATION;
 const SKU_TOTAL = ID_SKU_TOTAL;
 if (!stockage.premium.customUsers) stockage.premium.customUsers = {};
 if (!stockage.premium.totalUsers) stockage.premium.totalUsers = {};
+if (!stockage.premium.gifts) stockage.premium.gifts = {};
 function estActif(entree) {
   if (!entree) return false;
   if (entree.expires_at) {
@@ -31,6 +32,43 @@ function estActif(entree) {
   }
   return !!entree.active;
 }
+
+// ── Abonnements offerts (/offrir) ──
+// Rangés à part des abonnements Discord : un achat, une résiliation ou un essai
+// ne peut donc pas écraser un cadeau.
+const CLES_ABONNEMENT = { premium: 'users', perso: 'customUsers', total: 'totalUsers' };
+
+function cadeauActif(id, type) {
+  return estActif(stockage.premium.gifts[String(id)]?.[type]);
+}
+
+// Entrée à afficher : entre l'abonnement Discord et le cadeau, celui qui dure le plus longtemps.
+function entreeEffective(id, type) {
+  const abo = stockage.premium[CLES_ABONNEMENT[type]]?.[String(id)];
+  if (!cadeauActif(id, type)) return abo;
+  const cadeau = stockage.premium.gifts[String(id)][type];
+  if (!estActif(abo)) return cadeau;
+  if (!abo.expires_at) return abo;
+  return new Date(abo.expires_at) > new Date(cadeau.expires_at) ? abo : cadeau;
+}
+
+// Ajoute `mois` au cadeau en cours (ou à partir de maintenant) et renvoie la nouvelle date de fin.
+function offrirAbonnement(idUtilisateur, type, mois) {
+  const id = String(idUtilisateur);
+  const depart = cadeauActif(id, type) ? new Date(stockage.premium.gifts[id][type].expires_at) : new Date();
+  const fin = new Date(depart);
+  fin.setUTCMonth(fin.getUTCMonth() + mois);
+  // 31 janvier + 1 mois = fin février, et non début mars
+  if (fin.getUTCDate() !== depart.getUTCDate()) fin.setUTCDate(0);
+  stockage.premium.gifts[id] = {
+    ...stockage.premium.gifts[id],
+    nombre: (stockage.premium.gifts[id]?.nombre || 0) + 1,
+    [type]: { active: true, expires_at: fin.toISOString(), updated_at: new Date().toISOString() }
+  };
+  persister('premium');
+  return { fin, numero: stockage.premium.gifts[id].nombre };
+}
+
 function estProprietaire(idUtilisateur) {
   const id = String(idUtilisateur);
   const listeProprietaires = Array.isArray(IDS_PROPRIETAIRES) ? IDS_PROPRIETAIRES : [...IDS_PROPRIETAIRES];
@@ -44,7 +82,7 @@ function estProprietaire(idUtilisateur) {
 function estPremiumTotal(idUtilisateur) {
   const id = String(idUtilisateur);
   if (estProprietaire(id)) return true;
-  return estActif(stockage.premium.totalUsers[id]);
+  return cadeauActif(id, 'total') || estActif(stockage.premium.totalUsers[id]);
 }
 function definirPremiumTotal(idUtilisateur, actif, dateExpiration = null) {
   stockage.premium.totalUsers[String(idUtilisateur)] = {
@@ -63,7 +101,7 @@ function estPremium(idUtilisateur) {
   const id = String(idUtilisateur);
   if (estProprietaire(id)) return true;
   if (estPremiumTotal(id)) return true;
-  return estActif(stockage.premium.users[id]);
+  return cadeauActif(id, 'premium') || estActif(stockage.premium.users[id]);
 }
 function definirPremium(idUtilisateur, actif, dateExpiration = null) {
   stockage.premium.users[String(idUtilisateur)] = {
@@ -84,7 +122,7 @@ function estPremiumCustomisation(idUtilisateur) {
   const id = String(idUtilisateur);
   if (estProprietaire(id)) return true;
   if (estPremiumTotal(id)) return true;
-  return estActif(stockage.premium.customUsers[id]);
+  return cadeauActif(id, 'perso') || estActif(stockage.premium.customUsers[id]);
 }
 function definirPremiumCustomisation(idUtilisateur, actif, dateExpiration = null) {
   stockage.premium.customUsers[String(idUtilisateur)] = {
@@ -180,6 +218,8 @@ module.exports = {
   construireMessageTotal,
   construireLigneAbonnements,
   estProprietaire,
+  offrirAbonnement,
+  entreeEffective,
   // alias anglais — pour compatibilité avec index.js et extended.js
   isPremium: estPremium,
   setPremium: definirPremium,

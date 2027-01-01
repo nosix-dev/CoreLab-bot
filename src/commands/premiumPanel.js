@@ -88,9 +88,9 @@ function actif(entree) {
 }
 const ts = ms => Math.floor(ms / 1000);
 const entrees = id => ({
-  total: stockage.premium.totalUsers?.[id],
-  prem: stockage.premium.users?.[id],
-  perso: stockage.premium.customUsers?.[id]
+  total: premium.entreeEffective(id, 'total'),
+  prem: premium.entreeEffective(id, 'premium'),
+  perso: premium.entreeEffective(id, 'perso')
 });
 const acces = (id, tier) => (tier === 'custom' ? premium.estPremiumCustomisation(id) : premium.estPremium(id));
 const aUnAcces = id => premium.estPremium(id) || premium.estPremiumCustomisation(id);
@@ -130,9 +130,9 @@ function essaiDisponible(id) {
 // ── Mur des soutiens ──
 function soutiens() {
   const e = stockage.premium;
-  const ids = new Set([...Object.keys(e.users || {}), ...Object.keys(e.customUsers || {}), ...Object.keys(e.totalUsers || {})]);
+  const ids = new Set([...Object.keys(e.users || {}), ...Object.keys(e.customUsers || {}), ...Object.keys(e.totalUsers || {}), ...Object.keys(e.gifts || {})]);
   return [...ids].filter(id => donnees.wall[id] && !premium.estProprietaire(id) &&
-    (actif(e.users?.[id]) || actif(e.customUsers?.[id]) || actif(e.totalUsers?.[id])));
+    Object.values(entrees(id)).some(actif));
 }
 
 // ── Briques d'interface ──
@@ -303,6 +303,11 @@ async function routePremiumInteraction(interaction) {
     const ok = await interaction.deleteReply().then(() => true).catch(() => false);
     if (!ok) await interaction.editReply(payload(conteneur().addTextDisplayComponents(texte('-# Panneau fermé.')))).catch(() => { });
     return;
+  }
+
+  // Bouton du message cadeau : réponse à part, pour que la carte reste affichée
+  if (id === 'prem_gift') {
+    return interaction.reply({ ...buildMine(client, uid), flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
   }
 
   if (id === 'prem_family') {

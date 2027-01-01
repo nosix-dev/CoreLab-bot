@@ -1226,7 +1226,8 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
     durationLabel: null,
     winnersCount: null,
     roleId: null,
-    winMessage: null
+    winMessage: null,
+    condition: null
   };
   const buildEmbed = () => new EmbedBuilder().setTitle('🎉 Configuration du giveaway').setDescription('Clique sur un bouton pour définir chaque information, puis confirme.').addFields({
     name: '🎁 Lot',
@@ -1246,8 +1247,11 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
   }, {
     name: '💬 Message gagnant',
     value: state.winMessage || '*Par défaut (facultatif)*'
+  }, {
+    name: '📋 Condition',
+    value: state.condition || '*Aucune (facultatif)*'
   }).setColor(0x393A41);
-  const buildRows = () => [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_lot').setLabel('Lot').setEmoji('🎁').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_duree').setLabel('Durée').setEmoji('⏳').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_gagnants').setLabel('Gagnants').setEmoji('🏆').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role').setLabel('Rôle').setEmoji('🔒').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_message').setLabel('Message').setEmoji('💬').setStyle(ButtonStyle.Secondary)), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_confirmer').setLabel('Confirmer').setEmoji('✅').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('cc_annuler').setLabel('Annuler').setEmoji('❌').setStyle(ButtonStyle.Danger))];
+  const buildRows = () => [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_lot').setLabel('Lot').setEmoji('🎁').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_duree').setLabel('Durée').setEmoji('⏳').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_gagnants').setLabel('Gagnants').setEmoji('🏆').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role').setLabel('Rôle').setEmoji('🔒').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_message').setLabel('Message').setEmoji('💬').setStyle(ButtonStyle.Secondary)), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_condition').setLabel('Condition').setEmoji('📋').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_confirmer').setLabel('Confirmer').setEmoji('✅').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('cc_annuler').setLabel('Annuler').setEmoji('❌').setStyle(ButtonStyle.Danger))];
   // Panneau = carte image (comme /protect-settings) + boutons. Repli sur l'ancien embed si le rendu échoue.
   const buildPayload = () => {
     try {
@@ -1258,7 +1262,8 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
         durationLabel: state.durationLabel,
         winnersCount: state.winnersCount,
         roleName,
-        winMessage: state.winMessage
+        winMessage: state.winMessage,
+        condition: state.condition
       });
       const container = new ContainerBuilder();
       container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://concours-config.png')));
@@ -1285,9 +1290,9 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
     filter: i => i.user.id === interaction.user.id,
     time: 10 * 60 * 1000
   });
-  const demanderTexte = async (i, customId, titre, label, style = TextInputStyle.Short, valeurActuelle = '') => {
+  const demanderTexte = async (i, customId, titre, label, style = TextInputStyle.Short, valeurActuelle = '', obligatoire = true) => {
     const modal = new ModalBuilder().setCustomId(customId).setTitle(titre);
-    const input = new TextInputBuilder().setCustomId('valeur').setLabel(label).setStyle(style).setRequired(true);
+    const input = new TextInputBuilder().setCustomId('valeur').setLabel(label).setStyle(style).setRequired(obligatoire);
     if (valeurActuelle) input.setValue(String(valeurActuelle));
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await i.showModal(modal);
@@ -1332,7 +1337,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
       return s.update(buildPayload());
     }
     if (i.customId === 'cc_role') {
-      const s = await demanderTexte(i, 'cc_modal_role', '🔒 Rôle requis (facultatif)', 'Mentionne le rôle ou son ID (vide = aucun)', TextInputStyle.Short, state.roleId ? `<@&${state.roleId}>` : '');
+      const s = await demanderTexte(i, 'cc_modal_role', '🔒 Rôle requis (facultatif)', 'Mentionne le rôle ou son ID (vide = aucun)', TextInputStyle.Short, state.roleId ? `<@&${state.roleId}>` : '', false);
       if (!s) return;
       const brut = s.fields.getTextInputValue('valeur').trim();
       if (!brut) {
@@ -1352,6 +1357,12 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
       const s = await demanderTexte(i, 'cc_modal_message', '💬 Message gagnant (facultatif)', 'Message envoyé au(x) gagnant(s)', TextInputStyle.Paragraph, state.winMessage);
       if (!s) return;
       state.winMessage = s.fields.getTextInputValue('valeur').trim().slice(0, 500);
+      return s.update(buildPayload());
+    }
+    if (i.customId === 'cc_condition') {
+      const s = await demanderTexte(i, 'cc_modal_condition', '📋 Condition (facultatif)', 'Condition pour participer (vide = aucune)', TextInputStyle.Paragraph, state.condition || '', false);
+      if (!s) return;
+      state.condition = s.fields.getTextInputValue('valeur').trim().slice(0, 300) || null;
       return s.update(buildPayload());
     }
     if (i.customId === 'cc_annuler') {
@@ -1801,6 +1812,7 @@ function concoursPayload(entry, gagnants = null) {
     `💼 | **Organisé par :** <@${entry.hostId}>`
   ];
   if (entry.roleId) lignes.push(`🔒 | **Rôle requis :** <@&${entry.roleId}>`);
+  if (entry.condition) lignes.push(`📋 | **Condition :** ${entry.condition.replace(/\s*\n+\s*/g, ' • ')}`);
   const container = new ContainerBuilder()
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## 🎁 | ${entry.prize}`))
     .addSeparatorComponents(new SeparatorBuilder())
@@ -1819,6 +1831,7 @@ async function creerConcours(client, guild, channel, host, state) {
     winnersCount: state.winnersCount,
     roleId: state.roleId || null,
     winMessage: state.winMessage || null,
+    condition: state.condition || null,
     channelId: channel.id,
     messageId: null,
     hostId: host.id,
