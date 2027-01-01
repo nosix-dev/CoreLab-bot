@@ -8,7 +8,10 @@ let lastLanguage = null;
 async function registerCommands(client) {
     loadCommands(client);
     const language = commandLanguage();
-    const body = localizeCommandMetadata([...client.commands.values()].map(c => c.data.toJSON()), { language });
+    const toutes = [...client.commands.values()];
+    const enJson = liste => localizeCommandMetadata(liste.map(c => c.data.toJSON()), { language });
+    const body = enJson(toutes.filter(c => !c.serveurSupportUniquement));
+    const privees = enJson(toutes.filter(c => c.serveurSupportUniquement));
     const rest = new REST({ version: '10' }).setToken(client.token || process.env.TOKEN2 || process.env.TOKEN);
     const appId = client.application?.id || client.user?.id;
     if (!appId) {
@@ -19,6 +22,14 @@ async function registerCommands(client) {
     const existing = await rest.get(Routes.applicationCommands(appId));
     const entryPoints = existing.filter(c => c.type === 4);
     await rest.put(Routes.applicationCommands(appId), { body: [...body, ...require('./contextMenus').definitions(), ...entryPoints] });
+    // Commandes privées : créées une par une sur le serveur support (sans écraser les autres)
+    try {
+        const guildId = await require('../core/supportJoin').idServeurSupport();
+        for (const commande of privees) {
+            await rest.post(Routes.applicationGuildCommands(appId, guildId), { body: commande });
+        }
+        console.log(`✅  ${privees.length} commande(s) privée(s) sur le serveur support`);
+    } catch (e) { console.error('❌ Commandes du serveur support :', e.message); }
     lastLanguage = language;
     console.log(`✅  ${body.length} commandes synchronisées (langue : ${language === 'en' ? 'English' : 'Français'})`);
     watchCommandLanguage(client);

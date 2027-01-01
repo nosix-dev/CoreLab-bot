@@ -69,6 +69,16 @@ function offrirAbonnement(idUtilisateur, type, mois) {
   return { fin, numero: stockage.premium.gifts[id].nombre };
 }
 
+// Retire les cadeaux actifs (un type, ou tous si `type` est vide). Renvoie les types retirés.
+// Ne touche pas aux abonnements achetés sur Discord.
+function annulerAbonnement(idUtilisateur, type = null) {
+  const id = String(idUtilisateur);
+  const retires = (type ? [type] : Object.keys(CLES_ABONNEMENT)).filter(t => cadeauActif(id, t));
+  for (const t of retires) delete stockage.premium.gifts[id][t];
+  if (retires.length) persister('premium');
+  return retires;
+}
+
 function estProprietaire(idUtilisateur) {
   const id = String(idUtilisateur);
   const listeProprietaires = Array.isArray(IDS_PROPRIETAIRES) ? IDS_PROPRIETAIRES : [...IDS_PROPRIETAIRES];
@@ -219,6 +229,7 @@ module.exports = {
   construireLigneAbonnements,
   estProprietaire,
   offrirAbonnement,
+  annulerAbonnement,
   entreeEffective,
   // alias anglais — pour compatibilité avec index.js et extended.js
   isPremium: estPremium,
