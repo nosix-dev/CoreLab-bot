@@ -1065,19 +1065,45 @@ async function runEco(interaction, sub) {
       if (realCard) finalEmbed.setImage(realCard.url);
     }
     try {
-      // Plus d'embed : la carte de la roue + un texte simple (+ vraie carte Pokémon en lien d'image)
+      // Components V2 : texte + image en thème clair (remplace le GIF une fois la roue arrêtée)
+      const { ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder } = require('discord.js');
       const d = finalEmbed.toJSON();
-      const parts = [];
-      if (d.title) parts.push(`**${d.title}**`);
-      if (d.description) parts.push(d.description);
-      if (d.fields?.length) parts.push(d.fields.map(f => `**${f.name} :** ${f.value}`).join(' • '));
-      if (d.footer?.text) parts.push(`-# ${d.footer.text}`);
-      if (realCard?.url) parts.push(realCard.url);
-      // On ne touche pas au GIF, on change seulement le texte.
-      const payload = { content: parts.join('\n').slice(0, 2000), embeds: [] };
-      return await interaction.editReply(payload);
+      const single = tours === 1 ? results[0] : null;
+      const plain = n => Number(n).toLocaleString('fr-FR').replace(/\u202f/g, ' ');
+      const tiles = single
+        ? [
+          ['Rareté', bestRarity.label],
+          ['Catégorie', CATEGORIES[single.item.category].label],
+          ['Rachat boutique', plain(getSellValue(single.item, settings.sellRatio))],
+          ...(realCard ? [['Édition', realCard.set || '—']] : [])
+        ]
+        : [['Tours', String(tours)], ['Meilleure rareté', bestRarity.label], ['Nouveaux objets', String(results.filter(r => r.isNew).length)]];
+      const png = await require('../handlers/wheelResultImage').wheelResultImage({
+        title: 'La roue s’arrête !',
+        name: best.item.name,
+        badge: single?.isNew ? 'Nouvel objet !' : null,
+        rarityId: bestRarity.id,
+        cardUrl: realCard?.url,
+        tiles
+      });
+      const fileName = `resultat-${interaction.id}.png`;
+      const intro = single ? d.description.replace(`${band}\n\n`, '') : d.description;
+      const container = new ContainerBuilder()
+        .setAccentColor(d.color)
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(intro.slice(0, 3500)))
+        .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${fileName}`)))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${footer}`));
+      return await interaction.editReply({
+        content: null,
+        embeds: [],
+        components: [container],
+        flags: MessageFlags.IsComponentsV2,
+        files: [new AttachmentBuilder(png, { name: fileName })],
+        attachments: []
+      });
     } catch (e) {
       console.error('[Eco][Roue] Impossible d\'afficher le résultat :', e.message);
+      await interaction.editReply({ content: `${finalEmbed.data.description}\n-# ${footer}`.slice(0, 2000) }).catch(() => { });
       return;
     }
   }
