@@ -21,6 +21,7 @@ const DOSSIERS = {
     ticket_images: ['src/data/ticket_images', 'ticket_images'],
     protect_images: ['src/data/protect_images', 'protect_images'],
     scheduled_images: ['src/data/scheduled_images', 'scheduled_images'],
+    giveaway_images: ['src/data/giveaway_images', 'giveaway_images'],
 };
 const EXCLUS_RACINE = new Set(['package.json', 'package-lock.json', 'update.json']); // gérés par le dépôt
 const EXT_OK = /\.(json|png|jpe?g|gif|webp|mp4)$/i;

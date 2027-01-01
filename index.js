@@ -1025,7 +1025,9 @@ client.on('interactionCreate', async interaction => {
     else entry.participants.push(interaction.user.id);
     setGuildBucket(interaction.guild.id, 'giveaways', bucket);
     // La carte est mise à jour pour afficher le nombre de participants
-    await interaction.update(require('./src/commands/general').editionConcours(entry));
+    // Avec une image, le renvoi du fichier peut dépasser les 3 s accordées par Discord
+    await interaction.deferUpdate();
+    await interaction.editReply(require('./src/commands/general').editionConcours(entry));
     return interaction.followUp({
       content: retrait ? '➖ Tu ne participes plus.' : '✅ Tu participes au giveaway !',
       flags: MessageFlags.Ephemeral

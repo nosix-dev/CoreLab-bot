@@ -156,6 +156,9 @@ async function sauvegarderImagePlanificationLocalement(guildId, scheduleId, atta
   fs.writeFileSync(cheminFichier, buffer);
   return cheminFichier; // chemin complet, attendu par src/tasks/index.js (entry.imagePath)
 }
+const DOSSIER_IMAGES_GIVEAWAY = dossierPersistant('src/data/giveaway_images', 'giveaway_images');
+const EXTENSIONS_IMAGE_GIVEAWAY = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
+const TAILLE_MAX_IMAGE_GIVEAWAY = 8 * 1024 * 1024;
 function resolveTwitchChannelName(url) {
   const match = url.trim().match(/twitch\.tv\/([a-zA-Z0-9_]+)/i);
   return match ? match[1] : null;
@@ -1227,7 +1230,8 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
     winnersCount: null,
     roleId: null,
     winMessage: null,
-    condition: null
+    condition: null,
+    image: null // { buffer, ext }
   };
   let choixRole = false; // true : le panneau affiche la liste des rôles à la place des boutons
   const buildEmbed = () => new EmbedBuilder().setTitle('🎉 Configuration du giveaway').setDescription('Clique sur un bouton pour définir chaque information, puis confirme.').addFields({
@@ -1252,7 +1256,7 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
     name: '📋 Condition',
     value: state.condition || '*Aucune (facultatif)*'
   }).setColor(0x393A41);
-  const buildRows = () => choixRole ? [new ActionRowBuilder().addComponents(new (require('discord.js').RoleSelectMenuBuilder)().setCustomId('cc_role_liste').setPlaceholder('🔒 Choisis le rôle requis').setMinValues(1).setMaxValues(1).setDefaultRoles(state.roleId ? [state.roleId] : [])), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_role_aucun').setLabel('Aucun rôle').setEmoji('🗑️').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role_retour').setLabel('Retour').setEmoji('↩️').setStyle(ButtonStyle.Secondary))] : [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_lot').setLabel('Lot').setEmoji('🎁').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_duree').setLabel('Durée').setEmoji('⏳').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_gagnants').setLabel('Gagnants').setEmoji('🏆').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role').setLabel('Rôle').setEmoji('🔒').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_message').setLabel('Message').setEmoji('💬').setStyle(ButtonStyle.Secondary)), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_condition').setLabel('Condition').setEmoji('📋').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_confirmer').setLabel('Confirmer').setEmoji('✅').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('cc_annuler').setLabel('Annuler').setEmoji('❌').setStyle(ButtonStyle.Danger))];
+  const buildRows = () => choixRole ? [new ActionRowBuilder().addComponents(new (require('discord.js').RoleSelectMenuBuilder)().setCustomId('cc_role_liste').setPlaceholder('🔒 Choisis le rôle requis').setMinValues(1).setMaxValues(1).setDefaultRoles(state.roleId ? [state.roleId] : [])), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_role_aucun').setLabel('Aucun rôle').setEmoji('🗑️').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role_retour').setLabel('Retour').setEmoji('↩️').setStyle(ButtonStyle.Secondary))] : [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_lot').setLabel('Lot').setEmoji('🎁').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_duree').setLabel('Durée').setEmoji('⏳').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_gagnants').setLabel('Gagnants').setEmoji('🏆').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_role').setLabel('Rôle').setEmoji('🔒').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_message').setLabel('Message').setEmoji('💬').setStyle(ButtonStyle.Secondary)), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('cc_condition').setLabel('Condition').setEmoji('📋').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_image').setLabel('Image').setEmoji('🖼️').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('cc_confirmer').setLabel('Confirmer').setEmoji('✅').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('cc_annuler').setLabel('Annuler').setEmoji('❌').setStyle(ButtonStyle.Danger))];
   // Panneau = carte image (comme /protect-settings) + boutons. Repli sur l'ancien embed si le rendu échoue.
   const buildPayload = () => {
     try {
@@ -1268,11 +1272,18 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
       });
       const container = new ContainerBuilder();
       container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://concours-config.png')));
+      const fichiers = [new AttachmentBuilder(card, { name: 'concours-config.png' })];
+      if (state.image) {
+        const nom = `apercu${state.image.ext}`;
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent('**🖼️ Image du giveaway**'));
+        container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${nom}`)));
+        fichiers.push(new AttachmentBuilder(state.image.buffer, { name: nom }));
+      }
       container.addTextDisplayComponents(new TextDisplayBuilder().setContent('-# Clique sur un bouton pour définir chaque information, puis confirme.'));
       container.addActionRowComponents(...buildRows());
       return {
         components: [container],
-        files: [new AttachmentBuilder(card, { name: 'concours-config.png' })],
+        files: fichiers,
         attachments: [],
         flags: MessageFlags.IsComponentsV2
       };
@@ -1364,6 +1375,39 @@ makeCommand('partenariat', '🤝 Système de partenariat automatique (détection
       if (!s) return;
       state.condition = s.fields.getTextInputValue('valeur').trim().slice(0, 300) || null;
       return s.update(buildPayload());
+    }
+    if (i.customId === 'cc_image') {
+      await i.reply({
+        content: '🖼️ Envoie ton image en pièce jointe dans ce salon (2 minutes). Écris `retirer` pour enlever l’image, ou `annuler` pour ne rien changer.',
+        flags: MessageFlags.Ephemeral
+      });
+      const recus = await interaction.channel.awaitMessages({
+        filter: m => m.author.id === interaction.user.id && (m.attachments.size > 0 || ['annuler', 'retirer'].includes(m.content.trim().toLowerCase())),
+        max: 1,
+        time: 2 * 60 * 1000
+      });
+      const msg = recus.first();
+      const repondre = content => i.editReply({ content }).catch(() => { });
+      if (!msg) return repondre('⏱️ Aucune image reçue.');
+      const piece = msg.attachments.first();
+      let resultat = '✅ Image inchangée.';
+      if (piece) {
+        const ext = EXTENSIONS_IMAGE_GIVEAWAY[piece.contentType?.split(';')[0].toLowerCase()];
+        if (!ext) return repondre('❌ Ce fichier n’est pas une image (PNG, JPG, GIF ou WebP).');
+        if (piece.size > TAILLE_MAX_IMAGE_GIVEAWAY) return repondre('❌ Image trop lourde (8 Mo maximum).');
+        const res = await fetch(piece.url).catch(() => null);
+        if (!res?.ok) return repondre('❌ Impossible de télécharger l’image, réessaie.');
+        state.image = { buffer: Buffer.from(await res.arrayBuffer()), ext };
+        resultat = '✅ Image ajoutée.';
+      } else if (msg.content.trim().toLowerCase() === 'retirer') {
+        state.image = null;
+        resultat = '🗑️ Image retirée.';
+      }
+      await msg.delete().catch(() => { });
+      // Le giveaway a pu être confirmé ou annulé pendant l'attente
+      if (collector.ended) return repondre('❌ Ce panneau est fermé, l’image n’a pas été prise en compte.');
+      await interaction.editReply(buildPayload());
+      return repondre(resultat);
     }
     if (i.customId === 'cc_annuler') {
       collector.stop('annule');
@@ -1818,7 +1862,18 @@ function concoursPayload(entry, gagnants = null) {
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(lignes.map(l => `> ${l}`).join('\n')))
     .addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`concours_join_${entry.id}`).setLabel('Participer').setEmoji('🎉').setStyle(ButtonStyle.Success).setDisabled(fin)));
-  return { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
+  // Image facultative, sous la condition et au-dessus du bouton Participer.
+  // Le fichier est renvoyé à chaque modification du message.
+  const files = [];
+  const chemin = entry.image ? path.join(DOSSIER_IMAGES_GIVEAWAY, entry.image) : null;
+  if (chemin && fs.existsSync(chemin)) {
+    const nom = `giveaway${path.extname(entry.image)}`;
+    files.push(new AttachmentBuilder(chemin, { name: nom }));
+    const bouton = container.components.pop();
+    container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${nom}`)));
+    container.components.push(bouton);
+  }
+  return { components: [container], files, flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
 }
 // Pour modifier un message déjà publié (les anciens concours en image sont convertis)
 const editionConcours = (entry, gagnants) => ({ ...concoursPayload(entry, gagnants), content: null, embeds: [], attachments: [] });
@@ -1839,6 +1894,10 @@ async function creerConcours(client, guild, channel, host, state) {
     endsAt,
     active: true
   };
+  if (state.image) {
+    entry.image = `${guild.id}_${giveawayId}${state.image.ext}`;
+    fs.writeFileSync(path.join(DOSSIER_IMAGES_GIVEAWAY, entry.image), state.image.buffer);
+  }
   entry.messageId = (await channel.send(concoursPayload(entry))).id;
   const bucket = getGuildBucket(guild.id, 'giveaways', []);
   bucket.push(entry);
