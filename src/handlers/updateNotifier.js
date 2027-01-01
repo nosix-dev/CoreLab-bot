@@ -82,6 +82,15 @@ const MIMES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'
  */
 function resolveBanner(data, version) {
   if (data.image === false) return null;
+  // Sans image personnalisée : bannière CoreLab avec le numéro de version.
+  if (!data.image) {
+    try {
+      const { banniereVersion } = require('../core/banniereVersion');
+      return { url: 'attachment://update-banner.png', file: { name: 'update-banner.png', mime: 'image/png', data: banniereVersion(version) } };
+    } catch (e) {
+      console.warn('[Update] Bannière avec version impossible :', e.message);
+    }
+  }
   // Bannière par défaut : assets/update_banner.png.
   const perso = data.image || (fs.existsSync(path.join(ROOT, 'assets', 'update_banner.png')) ? 'assets/update_banner.png' : '');
   if (perso) {
