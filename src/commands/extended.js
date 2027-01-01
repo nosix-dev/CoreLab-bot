@@ -59,6 +59,7 @@ const {
 } = require('../core/i18n');
 const {
   isPremium,
+  isCustomization,
   requirePremium,
   requireCustomization,
   buildSubscriptionRow
@@ -718,7 +719,7 @@ async function executePanneau(interaction) {
         const catKey = i.customId.slice('config_tab_'.length);
         const targetCat = CONFIG_CATEGORIES[catKey];
         if (!TAB_GROUPS[catKey] && !targetCat) return;
-        if (targetCat?.premium && !isPremium(i.user.id)) {
+        if (targetCat?.premium && !isPremium(i.user.id) && !isCustomization(i.user.id)) {
           const premiumEmbed = new EmbedBuilder().setTitle(t(gid, 'config_premium_category_title')).setDescription(`${t(gid, 'config_premium_category_desc')}\n\n${buildPremiumInfoText()}`.slice(0, 4000)).setColor(0x393A41);
           // deferUpdate() a déjà été fait : on répond par un followUp éphémère
           return await i.followUp(configPayload(premiumEmbed, [buildSubscriptionRow()], {

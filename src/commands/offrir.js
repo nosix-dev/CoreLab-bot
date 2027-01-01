@@ -7,7 +7,7 @@ const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const premium = require('../core/premium');
 const { ID_PROPRIETAIRE_BOT } = require('../core/constants');
 
-const NOMS = { premium: '⭐ Premium Standard', perso: '🎨 Premium Ultra', total: '💎 Premium Pro' };
+const NOMS = { premium: '⭐ Premium Standard', perso: '🎨 Premium Pro', total: '💎 Premium Ultra' };
 const CHOIX = Object.entries(NOMS).map(([value, name]) => ({ name, value }));
 
 const data = new SlashCommandBuilder()
